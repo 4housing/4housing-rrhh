@@ -33,6 +33,12 @@ Sirve de base para el cuestionario que se va a resolver con RRHH.
    - Cuando se carga la planilla de producción se indica el proyecto; no hay inconveniente. El registro de bonos y la planilla deberían coincidir y la app puede revisarlo (**confirmado** como control, no como una sola cosa).
 4. **Histórico:** administración sube lo de Tango para generar el historial; también valores hora (convenio UOM), sueldos históricos y cómo se actualizan, para que la app haga la actualización y genere el Excel para cargar en Tango (a ver después).
 
+### Actualización por IPC de los administrativos (detalle, **confirmado** por administración)
+- El IPC mensual se carga en la app de **Compras**, solapa **Índices**.
+- Antes la actualización era mensual (con mucha inflación); ahora es **trimestral**. Administración fija **a partir de qué mes** rige el esquema trimestral, y desde ahí la app suma los últimos 3 meses y repite cada 3.
+- **A chequear:** si «acumulado» es la **suma simple** de los 3 meses o el **compuesto** ((1+a)(1+b)(1+c)−1; con 3 % tres meses seguidos: 9,27 % compuesto contra 9 % suma simple). Cómo redondean. Si se aplica sobre el último valor actualizado.
+- **A verificar (técnico):** la app de RRHH no puede leer hoy la tabla de Compras (cada sector ve lo suyo). La forma segura es una función de solo lectura que devuelva solo los índices, como se hizo con la planificación. No se sabe todavía cómo guarda Compras esa solapa.
+
 ## 4. Lo que ya existe y no hay que rehacer
 Libro de bonos (histórico por bono, proyecto y persona), módulo de Asientos, motor de costo por tipo de hora, importador de informes de Delta, control del F.931, Fichadas y aprobación de extras, Novedades para Delta (lo formal) y Vacaciones (3a).
 
