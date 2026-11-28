@@ -47,3 +47,13 @@ Objetivo: que lo liquidado coincida con lo registrado, y que cualquier diferenci
 3. **Vacaciones 3b:** vínculo usuario ↔ legajo, saldo calculado con ingreso + antigüedad reconocida (cargada por RRHH), historial armado desde novedades, pedidos del empleado, aprobación del jefe y de RRHH, generación de novedades.
 4. **Control de punta a punta** (sección 4) con los meses ya importados.
 5. **Recibos:** lectura de un PDF de ejemplo y comparación.
+
+## 6. Auditoría de tablas (2026-11-28)
+Revisión de qué tablas toca realmente la app (se buscó cada nombre en `index.html` y `js/`). **No se verificó contra la base real** si tienen datos. Nada se borra sin tu confirmación y el SQL lo corre una persona a mano.
+| Estado | Tablas | Comentario |
+|---|---|---|
+| En uso | `rrhh_periodos`, `rrhh_empleados`, `rrhh_conceptos`, `rrhh_lotes`, `rrhh_liquidacion_filas`, `rrhh_f931`, `rrhh_bonos`, `rrhh_bonos_persona`, `rrhh_horarios`, `rrhh_legajo_fichadas`, `rrhh_feriados`, `rrhh_fichadas`, `rrhh_partes_dia`, `rrhh_novedades_carga`, `rrhh_vac_saldos`, `rrhh_vac_pedidos` | Las leen o escriben pantallas. |
+| Se escribe pero **ninguna pantalla la lee** | `rrhh_novedades` (importadas de Delta, entran por la función de importación) | Falta usarla: serviría para el control de justificaciones y para armar el historial de vacaciones. Candidata a **aprovechar**, no a borrar. |
+| **Sin ningún uso hoy** | `rrhh_diccionario`, `rrhh_costo_mensual`, `rrhh_valor_hora`, `rrhh_imputacion_mensual` | Se crearon en el esquema oficial para etapas futuras (diccionario de equivalencias, costo mensual, valor hora, imputación a proyectos). **Antes de depurar:** ver si «Datos» (valor hora, sueldos) y los bonos por proyecto las van a usar. Si no, se pueden eliminar con un SQL reversible. |
+**Conclusión:** de las 21 tablas, 16 se usan, 1 se escribe pero no se lee y 4 no se usan. Ninguna de las nuevas de esta etapa (fichadas, novedades, vacaciones) está de más. Antes de crear tablas para «Datos», revisar si `rrhh_valor_hora` y `rrhh_costo_mensual` ya alcanzan.
+
