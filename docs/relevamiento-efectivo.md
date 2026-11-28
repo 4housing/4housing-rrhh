@@ -90,3 +90,17 @@ Estructura del libro (sin importes ni datos de personas; lo que sigue es lo que 
 - **Presupuesto:** en **dólares**; por eso el costo se dolariza para compararlo.
 - **Cargas sociales** (explicación de por qué 25 % y 50 %): los administrativos cobran la mitad por recibo y la mitad en efectivo, y las cargas son el 50 % del recibo, es decir el **25 % del total** (de ahí el 25 %). Los operarios cobran casi todo por recibo, así que se les estima el **50 %**. Son parámetros: se cargan editables.
 - **Administrativo u operario:** sale de los legajos. **Operarios** = operarios y operarios de limpieza. **Administrativos** = administración, ventas, compras y técnica. **A verificar:** en el informe de conceptos de la 1ª quincena (solo UOM) el campo «Departamento» trae «GERENCIA OPERACIONES» y «GERENCIA ADMIN Y FINANZAS», y el convenio es «UOMRA» o «FUERA DE CONVENIO»; no se ve esa clasificación en esos campos. Hace falta el padrón completo (ambas empresas) para ver los valores reales y armar la correspondencia **departamento → operario / administrativo**. Propuesta para no crear tablas: guardar esa correspondencia como entradas de tipo «regla» en la tabla `rrhh_diccionario` (hoy sin uso), editable desde la app.
+
+## 12. Planilla actual de vacaciones («Vacaciones 2025-2026», 2026-11-28)
+Lo que se **leyó** de la planilla que usa hoy RRHH (sin nombres ni datos de personas). Es la base para el historial y el saldo del módulo de vacaciones.
+- **Estructura:** una fila por legajo con los **días que corresponden por año** (columnas 2023, 2024, 2025), el total, hasta **dos solicitudes** (inicio, fin, cantidad de días pedidos) con el saldo después de cada una, una columna «adicional de 7 días por arreglo o antigüedad sin registrar» y observaciones. Hay una nota «actualizar SICOSS». 37 personas.
+- **Días por año (valores observados):** 7, 14, 21 y 28 (múltiplos de 7); también valores sueltos en ingresos parciales (4, 11).
+- **Reglas que figuran en las observaciones de RRHH:**
+  - Ingreso en el año: **proporcional, 1 día de licencia por cada 20 días trabajados**.
+  - **Adicional de días por arreglo o antigüedad** (por ejemplo 7 días); puede tomarse fraccionado con autorización.
+  - **Excepciones de fraccionamiento** autorizadas (por ejemplo tomar 4 de 7 días y el resto después).
+  - **Vacaciones liquidadas y trabajadas** (se pagan sin tomarlas), de años anteriores o del año.
+  - **Descuento de días de vacaciones por faltas injustificadas** (excepción).
+  - El saldo **se acumula entre años** (se toman primero los más viejos).
+- **Cómo se cuentan los días:** casi siempre **corridos** entre inicio y fin, ambos incluidos (por ejemplo, del 26/1 al 1/2 son 7 días). Hay unos pocos períodos donde los días pedidos no coinciden con las fechas (a revisar).
+- **Consecuencias para el módulo:** además de «tomadas» hacen falta movimientos de **«liquidadas»** y de **«descuento por faltas»**; el saldo por año ya cabe en `rrhh_vac_saldos` (más una columna de adicional); el historial 2023-2026 se puede **cargar de esta planilla con un archivo SQL entregado fuera del repo** (tiene nombres y datos de personas). Falta saber la **empresa** de cada legajo.
