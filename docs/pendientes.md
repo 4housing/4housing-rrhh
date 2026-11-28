@@ -255,3 +255,8 @@ completo NO se versiona porque contiene valores de control de octubre.
 - **Sin tablas nuevas:** `sql/rrhh_09_anomalias.sql` agrega columnas a `rrhh_partes_dia` (resolución, motivo, autorizó, fecha, quién y cuándo). Correr a mano ANTES de publicar.
 - **Pendiente de confirmar con RRHH:** cómo se refleja una llegada tarde autorizada en Delta (hipótesis: novedad de horas justificadas, HSJUS); hoy la app registra la decisión pero no genera esa novedad. Si la tolerancia o el criterio de «horario raro» cambian, se ajusta en `calcularDia`. Los días de sábado y feriado con una sola fichada también aparecen (se pagan en efectivo y no van a Delta).
 
+## Calendario: extras con marca y tres columnas (2026-11-28)
+- **Pedido de administración:** en el calendario las extras no se leían; una marca con el detalle en el cursor, y al final tres columnas para controlar contra el recibo.
+- **Ahora:** cada día muestra solo las horas y una marca ● (azul = extra al 50 %, violeta = extra al 100 %, naranja = extra de sábado, domingo o feriado); el cursor dice cuántas y cómo se pagan. Al final: **Extra 50 %** y **Extra 100 %** (lunes a viernes, **van por recibo**) y **Sáb/Dom/Fer.** (**efectivo**, no pasa por el recibo), con una fila TOTAL. Nombres como «Apellido, Car.»; entra casi sin desplazar en una tablet. Lógica en `extrasDia` (`js/rrhh-fichadas.js`, probada).
+- **Regla usada** (confirmada por administración como probable): extras de lunes a viernes por recibo; sábado, domingo y feriado en efectivo.
+

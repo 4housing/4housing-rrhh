@@ -44,3 +44,18 @@ Libro de bonos (histórico por bono, proyecto y persona), módulo de Asientos, m
 
 ## 5. Pendiente
 Cuestionario ordenado para resolver con RRHH (se arma cuando administración termine de contar todo el sistema). Las preguntas abiertas hasta ahora están en `docs/diccionario-fichadas-novedades.md` (1 a 35) y se integran ahí.
+
+## 6. Lo que mostró el archivo «Circuito de sueldos» (2026-11-28)
+- **Empleados:** fuera de convenio (mensualizados, se ajustan mensualmente por IPC) y convenio UOM (jornalizados, cobran por quincena según fichadas; se ajustan por convenio UOM).
+- **Circuito en Tango** (según el archivo): carga de novedades de vacaciones en Sueldos → los empleados fichan → exportar fichadas → en **Control de personal**: se carga la **Previsión de ausencias** (ej. licencia por enfermedad) y la **Previsión de anormalidades** (ej. llegada tarde por trámite personal), se hace la **lectura de fichadas**, se **generan los partes**, se analizan y revisan los partes y se generan de nuevo → **generación de novedades a Sueldos** (origen: partes diarios).
+- **Consecuencia para «Resolver anomalías»:** la justificación de una llegada tarde se carga en Delta como **Previsión de anormalidades** *antes* de leer las fichadas, no como novedad HSJUS (la hipótesis anterior). Falta ver el formato de esa carga para que la app lo deje listo.
+- **Vacaciones:** se cargan en el legajo para evitar luego cargar la anormalidad. Hay una nota «App del celu» (la idea del acceso desde el teléfono).
+- **Otros archivos del circuito** (nombres que figuran): 02 Sueldos Adm 2025-2026 (IPC mes a mes), 03 Sueldos UOM 2025, 04 Copart Administrativos V02 (comisiones alquileres y ventas, hogar, descuentos varios).
+
+## 7. Feriados 9 y 11 de noviembre: pagos en efectivo (informe «Liquidación de conceptos individuales»)
+- Hay un pago por persona (tipo «no remunerativo») para 14 legajos. **No varía con la hora de salida**: personas con salidas muy distintas cobraron el mismo monto, y varios legajos comparten exactamente el mismo importe. Parece un monto fijo por persona (o por categoría) por los dos días, no por horas. A confirmar con RRHH (preguntas 1 y 35).
+- Las horas extra de lunes a viernes sí salen por recibo (concepto 3000 «Hs extras 50 %»).
+
+## 8. Fecha de ingreso (vacaciones)
+El informe «Resumen de conceptos liquidados» de Delta ya trae **fecha de ingreso, fecha de egreso, motivo de egreso y antigüedad actual (años)** por legajo. La app hoy no las guarda (y no debe guardar el C.U.I.L., que viene en el mismo archivo). Sirve como fuente para vacaciones.
+

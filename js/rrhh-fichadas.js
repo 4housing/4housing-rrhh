@@ -240,6 +240,16 @@
    * Qué se ve en la celda de una persona y un día del calendario. p: parte con { pagado, marcas, n, esperadoMin, justificacion, codigos }.
    * → { texto, clase: 'ok'|'vac'|'justificada'|'injustificada'|'unica'|'fer'|'vacio', extras:'+1,5 h 50 % · +2 h 100 %', menos:'−1 h' }
    */
+  /**
+   * Cómo se reparten las extras de un día según cómo se pagan (pedido de administración):
+   *  · lunes a viernes sin feriado: extra al 50 % y al 100 % → van por RECIBO de sueldo;
+   *  · sábado, domingo o feriado: todas las extras (50 % y 100 %) → se pagan en EFECTIVO, no pasan por el recibo.
+   * → { sem50, sem100, efectivo } en minutos.
+   */
+  function extrasDia(p) {
+    const e50 = (p.pagado && p.pagado['EXTRA 50%']) || 0, e100 = (p.pagado && p.pagado['EXTRA 100%']) || 0, g = diaSemana(p.fecha);
+    return (g === 0 || g === 6 || (p.marcas || []).includes('feriado')) ? { sem50: 0, sem100: 0, efectivo: e50 + e100 } : { sem50: e50, sem100: e100, efectivo: 0 };
+  }
   function celdaCalendario(p) {
     const cods = p.codigos || [], normal = p.pagado['NORMAL 1'] || 0, e50 = p.pagado['EXTRA 50%'] || 0, e100 = p.pagado['EXTRA 100%'] || 0;
     const extras = [e50 ? '+' + duracion(e50) + ' 50 %' : '', e100 ? '+' + duracion(e100) + ' 100 %' : ''].filter(Boolean).join(' · ');
@@ -254,8 +264,11 @@
     if (p.marcas.includes('sin_horario')) return { texto: '·', clase: 'ok', extras: '', menos: '' };
     const feriado = p.marcas.includes('feriado');
     const menos = p.esperadoMin && normal < p.esperadoMin ? '−' + duracion(p.esperadoMin - normal) : '';
-    return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos };
+    const x = extrasDia(p), marcas = [x.sem50 ? '50' : '', x.sem100 ? '100' : '', x.efectivo ? 'efec' : ''].filter(Boolean);     // la celda muestra solo una marca; el detalle va en el cursor
+    const detalle = [x.sem50 ? 'Extra 50 %: ' + duracion(x.sem50) + ' (va por recibo)' : '', x.sem100 ? 'Extra 100 %: ' + duracion(x.sem100) + ' (va por recibo)' : '',
+      x.efectivo ? 'Extras de sábado, domingo o feriado: ' + [e50 ? duracion(e50) + ' al 50 %' : '', e100 ? duracion(e100) + ' al 100 %' : ''].filter(Boolean).join(' + ') + ' (efectivo, no va por recibo)' : ''].filter(Boolean);
+    return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });

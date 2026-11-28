@@ -153,11 +153,12 @@ test('describirCambios: dice qué se modificó, qué había antes, por quién y 
 });
 
 test('celdaCalendario: horas en verde, extras en azul chico, menos horas en rojo, ausencias por tipo', () => {
-  const c = (p, extra) => F.celdaCalendario({ pagado: {}, marcas: [], n: 2, esperadoMin: 480, ...p, ...(extra || {}) });
-  assert.deepEqual(c({ pagado: { 'NORMAL 1': 480 } }), { texto: '8', clase: 'ok', extras: '', menos: '' });
-  assert.deepEqual(c({ pagado: { 'NORMAL 1': 480, 'EXTRA 50%': 90 } }), { texto: '8', clase: 'ok', extras: '+1,5 h 50 %', menos: '' });
+  const c = (p, extra) => F.celdaCalendario({ fecha: '2030-03-04', pagado: {}, marcas: [], n: 2, esperadoMin: 480, ...p, ...(extra || {}) });
+  const cuatro = o => ({ texto: o.texto, clase: o.clase, extras: o.extras, menos: o.menos });
+  assert.deepEqual(cuatro(c({ pagado: { 'NORMAL 1': 480 } })), { texto: '8', clase: 'ok', extras: '', menos: '' });
+  assert.deepEqual(cuatro(c({ pagado: { 'NORMAL 1': 480, 'EXTRA 50%': 90 } })), { texto: '8', clase: 'ok', extras: '+1,5 h 50 %', menos: '' });
   assert.equal(c({ pagado: { 'NORMAL 1': 480, 'EXTRA 50%': 60, 'EXTRA 100%': 120 } }).extras, '+1 h 50 % · +2 h 100 %');
-  assert.deepEqual(c({ pagado: { 'NORMAL 1': 420 } }), { texto: '7', clase: 'ok', extras: '', menos: '−1 h' });                  // trabajó una hora menos
+  assert.deepEqual(cuatro(c({ pagado: { 'NORMAL 1': 420 } })), { texto: '7', clase: 'ok', extras: '', menos: '−1 h' });                  // trabajó una hora menos
   assert.equal(c({ pagado: { 'NORMAL 1': 210 } }).menos, '−4,5 h');
   assert.equal(c({ pagado: { 'NORMAL 1': 480, 'EXTRA 50%': 17 } }).extras, '+17 min 50 %');                                    // minutos exactos (unidad 1)
   assert.equal(c({ pagado: { 'NORMAL 1': 412 } }).menos, '−1 h 8 min'); assert.equal(c({ pagado: { 'NORMAL 1': 452 } }).menos, '−28 min');
@@ -211,3 +212,20 @@ test('describirCambios incluye la resolución con motivo y quién autorizó', ()
   assert.ok(r.modificado); assert.ok(r.lineas.some(l => /Justificada: Turno médico · autorizó Supervisor Prueba el 05\/03\/2030/.test(l)));
   assert.ok(!F.describirCambios({ fichadasDia: [], antes: ahora, ahora, resolucion: { resolucion: 'completada', motivo: 'x' } }).modificado);   // «completada» ya figura como fichada agregada
 });
+
+test('extrasDia: lunes a viernes va por recibo; sábado, domingo y feriado van en efectivo', () => {
+  const base = { pagado: { 'EXTRA 50%': 90, 'EXTRA 100%': 60 }, marcas: [] };
+  assert.deepStrictEqual(F.extrasDia({ ...base, fecha: '2030-03-04' }), { sem50: 90, sem100: 60, efectivo: 0 });           // lunes
+  assert.deepStrictEqual(F.extrasDia({ ...base, fecha: '2030-03-09' }), { sem50: 0, sem100: 0, efectivo: 150 });           // sábado
+  assert.deepStrictEqual(F.extrasDia({ ...base, fecha: '2030-03-10' }), { sem50: 0, sem100: 0, efectivo: 150 });           // domingo
+  assert.deepStrictEqual(F.extrasDia({ ...base, fecha: '2030-03-05', marcas: ['feriado'] }), { sem50: 0, sem100: 0, efectivo: 150 });   // martes feriado
+  assert.deepStrictEqual(F.extrasDia({ fecha: '2030-03-04', pagado: {}, marcas: [] }), { sem50: 0, sem100: 0, efectivo: 0 });
+});
+test('celdaCalendario: marcas de extra y detalle para el cursor', () => {
+  const c = F.celdaCalendario({ fecha: '2030-03-04', pagado: { 'NORMAL 1': 480, 'EXTRA 50%': 90 }, marcas: ['extra'], n: 2, esperadoMin: 480, codigos: [] });
+  assert.deepStrictEqual(c.marcas, ['50']); assert.ok(c.detalle.some(l => /Extra 50 %: 1,5 h \(va por recibo\)/.test(l)));
+  const s = F.celdaCalendario({ fecha: '2030-03-09', pagado: { 'EXTRA 50%': 330, 'EXTRA 100%': 120 }, marcas: ['fin_de_semana'], n: 2, esperadoMin: 0, codigos: [] });
+  assert.deepStrictEqual(s.marcas, ['efec']); assert.ok(s.detalle[0].includes('efectivo'));
+  assert.deepStrictEqual(F.celdaCalendario({ fecha: '2030-03-04', pagado: { 'NORMAL 1': 480 }, marcas: [], n: 2, esperadoMin: 480, codigos: [] }).marcas, []);
+});
+
