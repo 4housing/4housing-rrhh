@@ -59,3 +59,14 @@ Cuestionario ordenado para resolver con RRHH (se arma cuando administración ter
 ## 8. Fecha de ingreso (vacaciones)
 El informe «Resumen de conceptos liquidados» de Delta ya trae **fecha de ingreso, fecha de egreso, motivo de egreso y antigüedad actual (años)** por legajo. La app hoy no las guarda (y no debe guardar el C.U.I.L., que viene en el mismo archivo). Sirve como fuente para vacaciones.
 
+
+## 9. Cómo se calculan los bonos de montaje y posventa (planillas «Bonos Montaje» y «Bonos Posventa», 2026-11-28)
+Estructura del libro (sin importes ni datos de personas; lo que sigue es lo que se **leyó** de las fórmulas, a confirmar con administración):
+- **Planificación → Plantilla:** Planificación informa quién va, con fecha de llegada, inicio y fin en obra y salida. La Plantilla arma un calendario por persona y cuenta **días de semana, sábados, domingos, feriados y horas extra** en el período.
+- **Valores** (se actualiza mes a mes por Gerencia, según presupuesto): por **categoría** define el valor del bono. *Semana* = un porcentaje del sueldo de la categoría (parámetros 20 % y 25 %, uno por tipo de bono, a confirmar cuál es cuál); *Sábado* = valor hora × 8 × 1,5; *Domingo* = valor hora × 8 × 2.
+- **Nómina / Fichas de legajos / Sueldos** (los actualiza RRHH mes a mes: altas y cambios de categoría): vinculan a cada persona con su categoría y por lo tanto con los valores anteriores.
+- **Bonos** (el cálculo): por persona, **bono = (días de semana ÷ 5) × valor semana + sábados × valor sábado + domingos × valor domingo (solo si se confirma que trabajan sábado o domingo) + feriados × valor día + horas extra × valor hora × 1,5**. Además calcula el bono diario proporcional, el sueldo diario, el sueldo de los días laborables y un cociente bono/sueldo, y días de descanso.
+- **Resumen al pie:** sueldos administrativos y operarios, días de descanso, **cargas sociales** (administrativos y operarios), **bonos en efectivo** y **gastos de montaje**, para llegar al **costo total del proyecto** y compararlo con el presupuesto.
+- **Pagos:** por persona, el bono del proyecto menos los pagos 1 a 4 = saldo.
+- **Privacidad:** la hoja de planificación y las fichas traen D.N.I., fecha de nacimiento, vencimiento del D.N.I., nacionalidad y la nómina el C.U.I.L. **La app no debe guardar nada de eso**: solo legajo, categoría, fechas y días.
+- **Dudas para el cuestionario (sección C):** qué porcentaje corresponde a cada tipo de bono; qué es «ida» y «vuelta» (¿se pagan?); de dónde sale el presupuesto contra el que se compara; qué incluye «gastos de montaje»; por qué algunos usan «sobre sueldo neto» y otros «sobre sueldo neto más copar» (según legajo mayor o menor a 100); cuándo se «confirma que trabajan sábado o domingo».
