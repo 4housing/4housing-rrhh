@@ -10,7 +10,7 @@
 
   const MARCAS = { ausente: 'Ausente', fichada_unica: 'Una sola fichada', tarde: 'Llegó tarde', salida_temprana: 'Salió temprano', extra: 'Horas extra', fin_de_semana: 'Fin de semana',
     feriado: 'Feriado', revisar_feriado: 'Revisar feriado', mas_de_dos: 'Más de 2 fichadas', sin_horario: 'Sin horario', dia_sin_horario: 'Día sin horario' };
-  const ESTADO = { ok: 'Sin novedades', extra: 'Extra por aprobar', revisar: 'Por revisar', revisado: 'Revisado' };
+  const ESTADO = { ok: 'Sin novedades', extra: 'Extra por aprobar', revisar: 'Por revisar', revisado: 'Revisado', resuelta: 'Resuelta' };
   const horasTxt = min => (min ? (min / 60).toFixed(2).replace('.', ',') : '');
   const ORDEN = { rrhh_novedades_carga: ['fecha', 'legajo', 'id'], rrhh_fichadas: ['fecha', 'legajo', 'hora'], rrhh_partes_dia: ['fecha', 'legajo'], rrhh_empleados: ['legajo'], rrhh_legajo_fichadas: ['legajo'], rrhh_horarios: ['codigo'], rrhh_feriados: ['fecha'] };
   async function traerTodo(sb, tabla, columnas, filtrar) {
@@ -37,7 +37,7 @@
     const puedeEditar = PERM.editar.has('liquidacion');
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { mes: mesHoy, q: hoy.getDate() <= 15 ? '1' : '2', fichadas: [], novGuard: [], legajos: new Map(), horarios: new Map(), feriados: new Set(), nombres: new Map(), perfiles: new Map(), dias: new Map(), just: new Map(),
-      partes: [], filtro: 'decision', vista: 'partes', limExtras: (() => { try { return Number(localStorage.getItem('rrhh-fichadas-extras-altas')) || 30; } catch (e) { return 30; } })(), abierto: null, sel: new Set(), extFiltro: 'pend', extSemana: 'todas', gridEx: null, lectura: null, uid: null, grid: null, gridRes: null, resumen: [] };
+      partes: [], filtro: 'decision', vista: 'partes', limExtras: (() => { try { return Number(localStorage.getItem('rrhh-fichadas-extras-altas')) || 30; } catch (e) { return 30; } })(), abierto: null, selA: new Set(), anoFiltro: 'pend', anoTipo: 'todas', anoMotivo: '', anoAutorizo: '', anoFecha: '', gridAn: null, sel: new Set(), extFiltro: 'pend', extSemana: 'todas', gridEx: null, lectura: null, uid: null, grid: null, gridRes: null, resumen: [] };
 
     $main.innerHTML = `
       <div class="card" id="fi-carga">
@@ -62,6 +62,7 @@
       <div class="barra" id="fi-tabs"></div>
       <div id="fi-resumen"></div>
       <div class="barra" id="fi-extrabar" style="display:none"></div>
+      <div id="fi-anobar" style="display:none"></div>
       <div id="fi-tabla"><div class="empty">Cargando…</div></div>
       <div id="fi-panel"></div>
       <p class="nota" id="fi-nota"></p>`;
@@ -119,18 +120,19 @@
       const legajos = new Map(est.legajos);
       for (const f of efectivas) if (!legajos.has(f.legajo)) legajos.set(f.legajo, { horario: null, unidad: 30, habilitado: true });   // con fichadas pero sin configurar: se ve como «sin horario»
       est.partes = F.armarPartes({ fichadas: efectivas, legajos, horarios: est.horarios, feriados: est.feriados, desde, hasta }).map(p => {
-        const rev = est.dias.get(p.legajo + '|' + p.fecha), codigos = codigosDe(p.legajo + '|' + p.fecha), c = F.clasificar(p, codigos);
+        const rev = est.dias.get(p.legajo + '|' + p.fecha), codigos = codigosDe(p.legajo + '|' + p.fecha), c = F.clasificar(p, codigos, rev ? rev.resolucion : null);
         const revisado = !!(rev && rev.estado === 'revisado');
         const dia = est.fichadas.filter(f => f.legajo === p.legajo && f.fecha === p.fecha);
         let cambios = { modificado: false, lineas: [] }, antesHoras = [];
-        if (dia.some(f => f.origen === 'manual' || f.anulada) || (rev && (rev.extra50_aprobada_min != null || rev.extra100_aprobada_min != null))) {
+        if (dia.some(f => f.origen === 'manual' || f.anulada) || (rev && (rev.extra50_aprobada_min != null || rev.extra100_aprobada_min != null || rev.resolucion === 'justificada' || rev.resolucion === 'no_justificada'))) {
           const cfg = legajos.get(p.legajo) || {};
           const antes = F.calcularDia({ fecha: p.fecha, horas: dia.filter(f => f.origen === 'tango').map(f => f.hora), horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) });
           antesHoras = antes.horas;
-          cambios = F.describirCambios({ fichadasDia: dia, antes, ahora: p, aprobacion: rev, quien: uid => est.perfiles.get(uid) || 'RRHH', cuando });
+          cambios = F.describirCambios({ fichadasDia: dia, antes, ahora: p, aprobacion: rev, resolucion: rev, quien: uid => est.perfiles.get(uid) || 'RRHH', cuando });
         }
         return { ...p, cambios, antesHoras, persona: est.nombres.get(p.legajo) || '(sin padrón)', id: p.legajo + '|' + p.fecha, revisado, aprob50: rev ? rev.extra50_aprobada_min : null, aprob100: rev ? rev.extra100_aprobada_min : null,
-          codigos: codigos || [], clase: c.clase, justificacion: c.justificacion, estadoTxt: revisado ? ESTADO.revisado : ESTADO[c.clase] };
+          codigos: codigos || [], clase: c.clase, justificacion: c.justificacion, resolucion: rev ? rev.resolucion || null : null,
+          estadoTxt: revisado ? ESTADO.revisado : (rev && (rev.resolucion === 'justificada' || rev.resolucion === 'no_justificada') && c.clase === 'ok') ? ESTADO.resuelta : ESTADO[c.clase] };
       });
       est.resumen = F.resumenPersonas(est.partes, { extrasAltasMin: est.limExtras * 60 }).map(r => ({ ...r, persona: est.nombres.get(r.legajo) || '(sin padrón)' }));
       pintar();
@@ -146,7 +148,7 @@
     }
     function pintarTabs() {
       const fer = soloFeriado();
-      $('fi-tabs').innerHTML = [['partes', 'Partes por día'], ['extras', 'Aprobar extras'], ['calendario', 'Calendario'], ['resumen', 'Resumen del período']].map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + t + '</button>').join('')
+      $('fi-tabs').innerHTML = [['partes', 'Partes por día'], ['extras', 'Aprobar extras'], ['anomalias', 'Resolver anomalías'], ['calendario', 'Calendario'], ['resumen', 'Resumen del período']].map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + t + '</button>').join('')
         + '<span class="sp"></span>' + (est.vista === 'resumen' ? '<label style="flex-direction:row;align-items:center;gap:6px">Extras llamativas desde (h) <input type="number" min="0" step="1" id="fi-lim" value="' + est.limExtras + '" style="width:70px"></label>' : '')
         + (puedeEditar && fer.length ? '<button type="button" class="btn sec" id="fi-bulk-fer" title="Los marca como vistos; no aprueba horas">Marcar como revisados los feriados trabajados (' + fer.length + ' días)</button>' : '');
       $('fi-lbl-filtro').style.display = est.vista === 'partes' ? '' : 'none';
@@ -157,8 +159,8 @@
         + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados</div>';
       pintarTabs();
       est.abierto && est.vista === 'resumen' ? (est.abierto = null, $('fi-panel').innerHTML = '') : 0;
-      $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none';
-      est.vista === 'partes' ? pintarPartes() : est.vista === 'extras' ? pintarExtras() : est.vista === 'calendario' ? pintarCalendario() : pintarResumen();
+      $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
+      est.vista === 'partes' ? pintarPartes() : est.vista === 'extras' ? pintarExtras() : est.vista === 'anomalias' ? pintarAnomalias() : est.vista === 'calendario' ? pintarCalendario() : pintarResumen();
       if (est.abierto && est.vista !== 'resumen') abrir(est.abierto);
     }
     function pintarPartes() {
@@ -265,6 +267,95 @@
           + '<button type="button" class="btn sec" data-fx="no"' + (sel.length ? '' : ' disabled') + '>No aprobar los tildados</button>' : '');
       $('fx-filtro').value = est.extFiltro; $('fx-semana').value = est.extSemana; void pend;
     }
+    /* ---------------- resolver anomalías: fichada única, llegada tarde y salida temprana (etapa 1: las registra RRHH; el supervisor autoriza por fuera) ---------------- */
+    const hoyIso = fechaIso(new Date());
+    const pendAn = x => x.a.items.length > 0 && x.p.resolucion !== 'justificada' && x.p.resolucion !== 'no_justificada';
+    const TIPO_AN = { fichada_unica: ['fichada_unica'], horario: ['tarde', 'salida_temprana'] };
+    const filasAnom = () => est.partes.map(p => ({ p, a: F.anomaliasDe(p) })).filter(x => x.a.items.length || x.p.resolucion)
+      .filter(x => est.anoFiltro === 'todas' || (est.anoFiltro === 'pend' ? pendAn(x) : !pendAn(x)))
+      .filter(x => est.anoTipo === 'todas' || x.a.items.some(i => TIPO_AN[est.anoTipo].includes(i.tipo)))
+      .map(x => ({ ...x.p, pendAn: pendAn(x), anom: x.a.items.map(i => i.corto).join(' · ') || (x.p.resolucion === 'completada' ? 'Fichada completada' : ''), anomLargo: x.a.items.map(i => i.largo).join('\n'), completar: x.a.completar,
+        previstoTxt: x.p.previsto || '', estadoAn: pendAn(x) ? 'Pendiente' : F.RESOLUCIONES[x.p.resolucion] || '' }));
+    const anoMsg = (t, c) => { const e = $('an-msg'); if (e) { e.className = 'est ' + (c || ''); e.textContent = t || ''; } };
+    function barraAnom() {
+      const sel = est.partes.filter(p => est.selA.has(p.id)).length, vis = est.gridAn ? est.gridAn.filtradas().length : 0;
+      const op = (v, t, cur) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
+      $('fi-anobar').innerHTML = '<div class="barra"><label>Mostrar<select id="an-filtro">' + op('pend', 'Pendientes', est.anoFiltro) + op('hechas', 'Ya resueltas', est.anoFiltro) + op('todas', 'Todas', est.anoFiltro) + '</select></label>'
+        + '<label>Tipo<select id="an-tipo">' + op('todas', 'Todas', est.anoTipo) + op('fichada_unica', 'Fichada única', est.anoTipo) + op('horario', 'Llegada tarde o salida temprana', est.anoTipo) + '</select></label>'
+        + '<button type="button" class="btn sec" data-fa="vis">Tildar los ' + vis + ' visibles</button><button type="button" class="btn sec" data-fa="nada">Destildar todo</button>'
+        + '<span class="sp"></span><button type="button" class="btn sec" data-fa="planilla" title="Excel con las anomalías pendientes que se ven en la tabla (filtrá por persona o por supervisor), con columnas para que el supervisor autorice y firme">Planilla para el supervisor</button></div>'
+        + (puedeEditar ? '<div class="barra"><label>Motivo (obligatorio)<input type="text" id="an-motivo" maxlength="200" size="26" value="' + attr(est.anoMotivo) + '" placeholder="p. ej. Turno médico"></label>'
+          + '<label>Autorizó (supervisor)<input type="text" id="an-autorizo" maxlength="100" size="16" value="' + attr(est.anoAutorizo) + '"></label>'
+          + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label><span class="sp"></span>'
+          + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó">Justificar los tildados (' + sel + ')</button>'
+          + '<button type="button" class="btn sec" data-fa="no"' + (sel ? '' : ' disabled') + ' title="Queda registrado que se vio y no se justifica">Rechazar los tildados</button>'
+          + '<button type="button" class="btn sec" data-fa="comp"' + (sel ? '' : ' disabled') + ' title="Agrega la fichada que falta con la hora sugerida (solo para fichada única). Hace falta motivo">Completar los tildados</button></div>' : '')
+        + '<div class="est" id="an-msg" style="margin-bottom:8px"></div>';
+    }
+    function pintarAnomalias() {
+      const btn = (a, t, id, tip) => '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-an="' + a + '" data-id="' + esc(id) + '"' + (tip ? ' title="' + attr(tip) + '"' : '') + '>' + t + '</button>';
+      const cols = [
+        { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.selA.has(p.id) ? 'tildado' : ''), valor: p => (est.selA.has(p.id) ? 0 : 1),
+          html: p => '<input type="checkbox" data-sela="' + esc(p.id) + '"' + (est.selA.has(p.id) ? ' checked' : '') + (puedeEditar && p.pendAn ? '' : ' disabled') + ' aria-label="Tildar este día">' },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona, html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
+        { k: 'acc', titulo: '', cls: 'izq', min: 236, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('just', 'Justificar', p.id) + btn('no', 'Rechazar', p.id)) },
+        { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
+        { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
+        { k: 'anom', titulo: 'Anomalía', cls: 'izq', min: 150, fijo: true, texto: p => p.anom, html: p => '<span title="' + attr((p.anomLargo ? p.anomLargo + '\n' : '') + (p.previstoTxt ? 'Horario previsto: ' + p.previstoTxt : '')) + '">' + esc(p.anom) + '</span>' },
+        { k: 'estadoAn', titulo: 'Estado', cls: 'izq', min: 86, fijo: true, html: p => '<span title="' + attr([p.resolucion ? F.RESOLUCIONES[p.resolucion] : '', (est.dias.get(p.id) || {}).motivo || '', (est.dias.get(p.id) || {}).autorizo ? 'Autorizó ' + (est.dias.get(p.id) || {}).autorizo : ''].filter(Boolean).join(' · ')) + '">' + esc(p.estadoAn) + '</span>' }];
+      est.columnas = cols.filter(c => c.titulo);
+      est.gridAn = Tabla.crear({ el: $('fi-tabla'), id: 'fichadas-anomalias-v1', compacta: true, columnas: cols, esc, filaAttrs: p => 'data-pk="' + esc(p.id) + '" style="cursor:pointer' + (p.pendAn ? ';background:#fbf6e6' : '') + '"',
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' días', '', '', '', '', ''] });
+      est.gridAn.render(filasAnom()); barraAnom();
+      $('fi-nota').innerHTML = '<b>Cómo se resuelve:</b> cada fila es un día con una sola fichada, llegada tarde o salida temprana. Completá <b>Motivo</b> y <b>Autorizó</b> arriba (una vez) y usá los botones de la fila: <b>Completar</b> agrega la fichada que falta (con la hora sugerida del horario; queda como «Modificado»), '
+        + '<b>Justificar</b> registra que el supervisor lo autorizó y <b>Rechazar</b> que se vio y no se justifica; ambos sacan la anomalía de pendientes. Para varios a la vez, tildalos. «Planilla para el supervisor» baja un Excel para que lo autorice y firme. '
+        + 'Esto registra la decisión en la app; cómo se refleja en Delta (por ejemplo con una novedad de horas justificadas) está pendiente de confirmar con RRHH. Pasá el cursor por la anomalía para ver el horario previsto.';
+    }
+    async function resolverAnom(dias, modo) {
+      const motivo = (est.anoMotivo || '').trim(), aut = (est.anoAutorizo || '').trim(), fec = est.anoFecha || hoyIso;
+      if (!dias.length) { anoMsg('Tildá al menos un día.', 'av'); return; }
+      if (modo !== 'des') {
+        if (!motivo) { anoMsg('Escribí el motivo (arriba) antes de resolver.', 'mal'); return; }
+        if (modo === 'just' && !aut) { anoMsg('Escribí quién autorizó (el supervisor) para justificar.', 'mal'); return; }
+      }
+      const verbo = { just: 'Justificar', no: 'Rechazar', comp: 'Completar la fichada de', des: 'Deshacer la resolución de' }[modo];
+      if (dias.length > 1 && !window.confirm(verbo + ' ' + dias.length + ' días' + (modo === 'comp' ? ' (solo los que tienen una sola fichada)' : '') + '. ¿Seguir?')) return;
+      try {
+        const ahora = new Date().toISOString(), filasDb = []; let omitidos = 0;
+        for (const p of dias) {
+          if (modo === 'comp') { const c = F.anomaliasDe(p).completar; if (!c) { omitidos++; continue; } await agregar(p, c.hora, motivo); }
+          filasDb.push(modo === 'des'
+            ? { legajo: p.legajo, fecha: p.fecha, resolucion: null, motivo: null, autorizo: null, autorizo_fecha: null, resuelto_por: est.uid, resuelto_en: ahora }
+            : { legajo: p.legajo, fecha: p.fecha, resolucion: modo === 'comp' ? 'completada' : modo === 'just' ? 'justificada' : 'no_justificada', motivo, autorizo: aut || null, autorizo_fecha: aut ? fec : null, resuelto_por: est.uid, resuelto_en: ahora });
+        }
+        for (let i = 0; i < filasDb.length; i += 200) {
+          const { data, error } = await sb.from('rrhh_partes_dia').upsert(filasDb.slice(i, i + 200), { onConflict: 'legajo,fecha' }).select();
+          if (error) throw new Error(/resolucion|autorizo|motivo/i.test(error.message) ? error.message + ' — ¿se corrió sql/rrhh_09_anomalias.sql en Supabase?' : error.message);
+          (data || []).forEach(d => est.dias.set(d.legajo + '|' + d.fecha, d));
+        }
+        dias.forEach(p => est.selA.delete(p.id)); recalcular();
+        anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + '.', 'ok');
+      } catch (e) { anoMsg('No se pudo guardar: ' + e.message, 'mal'); }
+    }
+    $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; });
+    $('fi-anobar').addEventListener('change', ev => {
+      if (ev.target.id !== 'an-filtro' && ev.target.id !== 'an-tipo') return;
+      if (ev.target.id === 'an-filtro') est.anoFiltro = ev.target.value; else est.anoTipo = ev.target.value;
+      est.gridAn.render(filasAnom()); barraAnom();
+    });
+    $('fi-anobar').addEventListener('click', ev => {
+      const b = ev.target.closest('button[data-fa]'); if (!b || !est.gridAn) return;
+      const k = b.dataset.fa, vis = est.gridAn.filtradas();
+      if (k === 'vis') { vis.filter(p => p.pendAn).forEach(p => est.selA.add(p.id)); est.gridAn.render(filasAnom()); barraAnom(); }
+      else if (k === 'nada') { est.selA.clear(); est.gridAn.render(filasAnom()); barraAnom(); }
+      else if (k === 'planilla') {
+        const pend = vis.filter(p => p.pendAn); if (!pend.length) { anoMsg('No hay anomalías pendientes a la vista para la planilla.', 'av'); return; }
+        const aoa = [['Fecha', 'Legajo', 'Persona', 'Anomalía', 'Fichadas', 'Horario previsto', '¿Autoriza? (Sí / No)', 'Motivo', 'Supervisor (nombre y firma)']]
+          .concat(pend.map(p => [p.fecha.split('-').reverse().join('/') + ' (' + p.dia + ')', p.legajo, p.persona, p.anom, (p.horas || []).join(' · '), p.previstoTxt, '', '', '']));
+        const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [{ wch: 16 }, { wch: 8 }, { wch: 28 }, { wch: 30 }, { wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 30 }, { wch: 30 }];
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Planilla supervisor'); XLSX.writeFile(wb, 'planilla_supervisor_anomalias.xlsx');
+      } else resolverAnom(est.partes.filter(p => est.selA.has(p.id)), k);
+    });
     /** «Almeida, Carlos Ismael» → «Almeida, Car.» (apellido + 3 letras del nombre: distingue a dos personas con el mismo apellido). El nombre completo va en el cursor. */
     const nombreCorto = n => { const m = /^([^,]+),\s*(\S+)/.exec(n || ''); return m ? m[1].trim() + ', ' + (m[2].length > 3 ? m[2].slice(0, 3) + '.' : m[2]) : (n || ''); };
     const fechaCorta = p => p.dia + ' ' + p.fecha.split('-').reverse().slice(0, 2).join('/');
@@ -305,6 +396,8 @@
       est.gridEx.render(filasExtras()); barraExtras();
     });
     $('fi-tabla').addEventListener('change', ev => {
+      const ca = ev.target.closest('input[data-sela]');
+      if (ca) { if (ca.checked) est.selA.add(ca.dataset.sela); else est.selA.delete(ca.dataset.sela); barraAnom(); return; }
       const c = ev.target.closest('input[data-sel]'); if (!c) return;
       if (c.checked) est.sel.add(c.dataset.sel); else est.sel.delete(c.dataset.sel);
       barraExtras();
@@ -333,6 +426,7 @@
       else if (b.id === 'fi-bulk-fer') marcarFeriados();
     });
     $('fi-tabla').addEventListener('click', ev => {
+      const an = ev.target.closest('button[data-an]'); if (an) { const p = est.partes.find(x => x.id === an.dataset.id); if (p) resolverAnom([p], an.dataset.an); return; }
       const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) decidirExtras([p], ex.dataset.ex); return; }
       const tr = ev.target.closest('tr[data-pk], td[data-pk]'); if (tr && !ev.target.closest('.th-t,.th-f,.btn-mini,input,button')) abrir(tr.dataset.pk);
     });
@@ -465,9 +559,9 @@
           ...r.celdas.map(x => (x ? [x.c.texto, x.c.extras, x.c.menos].filter(Boolean).join(' ') : '')), r.resumen ? horasTxt(r.resumen.normalMin) : '', r.resumen ? horasTxt(r.resumen.extra50Min + r.resumen.extra100Min) : '']));
         const wbc = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wbc, XLSX.utils.aoa_to_sheet(aoa), 'Calendario'); XLSX.writeFile(wbc, 'calendario_fichadas.xlsx'); return;
       }
-      const g = est.vista === 'partes' ? est.grid : est.vista === 'extras' ? est.gridEx : est.gridRes; if (!g) return; const fl = g.filtradas(), cols = est.columnas;
+      const g = est.vista === 'partes' ? est.grid : est.vista === 'extras' ? est.gridEx : est.vista === 'anomalias' ? est.gridAn : est.gridRes; if (!g) return; const fl = g.filtradas(), cols = est.columnas;
       const aoa = [cols.map(c => String(c.titulo).replace(/\n/g, ' ')), ...fl.map(f => cols.map(c => { const v = c.texto ? c.texto(f) : f[c.k]; return v == null ? '' : v; }))];
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.vista === 'partes' ? 'Partes' : est.vista === 'extras' ? 'Extras' : 'Resumen'); XLSX.writeFile(wb, est.vista === 'partes' ? 'partes_diarios.xlsx' : est.vista === 'extras' ? 'extras.xlsx' : 'resumen_del_periodo.xlsx');
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.vista === 'partes' ? 'Partes' : est.vista === 'extras' ? 'Extras' : est.vista === 'anomalias' ? 'Anomalias' : 'Resumen'); XLSX.writeFile(wb, est.vista === 'partes' ? 'partes_diarios.xlsx' : est.vista === 'extras' ? 'extras.xlsx' : est.vista === 'anomalias' ? 'anomalias.xlsx' : 'resumen_del_periodo.xlsx');
     });
     $('fi-log').addEventListener('click', () => {
       const m = est.partes.filter(p => p.cambios.modificado);

@@ -96,8 +96,9 @@
       const real = solape(e, s, bd, bh) - (descEn(Math.max(e, bd), Math.min(s, bh)));
       const completo = e <= bd + tolD && s >= bh - tH;
       sumar(base.tipo, completo ? res.esperadoMin || real : redondearAbajo(real, unidad));
-      if (e > bd + tolD) { res.marcas.push('tarde'); res.sugerencias.push({ accion: 'reemplazar', de: res.entrada, hora: base.desde, motivo: 'Llegada tarde perdonada' }); }
-      if (s < bh - tH) res.marcas.push('salida_temprana');
+      res.previsto = base.desde + '–' + base.hasta;
+      if (e > bd + tolD) { res.marcas.push('tarde'); res.tardeMin = e - bd; res.sugerencias.push({ accion: 'reemplazar', de: res.entrada, hora: base.desde, motivo: 'Llegada tarde perdonada' }); }
+      if (s < bh - tH) { res.marcas.push('salida_temprana'); res.tempranoMin = bh - s; }
     }
     // tramos extra y tramos «normal» adicionales: minutos dentro del tramo (con la tolerancia de inicio) redondeados a la unidad
     for (const t of tramos.filter(x => x !== base)) {
@@ -153,9 +154,12 @@
   const EXTRAS_ALTAS_MIN = 1800;                                    // más de 30 h de extras en el período = llamativo (se puede cambiar en la pantalla)
   /** 'revisar' = pide una decisión (falta algo, llegó tarde, feriado…) · 'extra' = solo hay horas extra por aprobar · 'ok' = no hace falta mirarlo.
    *  Una ausencia con novedad ese día (enfermedad, ART, vacaciones…) ya está resuelta. */
-  function clasificar(parte, codigos) {
+  const RESOLUCIONES = { completada: 'Completada', justificada: 'Justificada', no_justificada: 'Rechazada' };
+  const DE_ANOMALIA = ['fichada_unica', 'tarde', 'salida_temprana'];
+  function clasificar(parte, codigos, resolucion) {
     const cod = (codigos || []).find(c => JUSTIFICACION[c]), justificacion = cod ? JUSTIFICACION[cod] : null;
-    const accion = parte.marcas.some(m => ACCION.includes(m) && !(m === 'ausente' && justificacion));
+    const resuelta = resolucion === 'justificada' || resolucion === 'no_justificada';     // alguien ya decidió sobre fichada única, llegada tarde o salida temprana
+    const accion = parte.marcas.some(m => ACCION.includes(m) && !(m === 'ausente' && justificacion) && !(resuelta && DE_ANOMALIA.includes(m)));
     const extra = ['EXTRA 50%', 'EXTRA 100%'].some(k => (parte.pagado[k] || 0) > 0);
     return { clase: accion ? 'revisar' : extra ? 'extra' : 'ok', justificacion };
   }
@@ -185,6 +189,22 @@
 
   /* ------------------------ qué se modificó y qué había antes ------------------------ */
   const horasFmt = min => (min / 60).toFixed(2).replace('.', ',');
+  /**
+   * Anomalías que se resuelven en la solapa «Resolver anomalías»: una sola fichada, llegada tarde y salida temprana.
+   * → { items:[{tipo, corto, largo}], completar:{hora, motivo}|null }   (completar = hora sugerida para la fichada que falta; solo para fichada única)
+   */
+  const lapso = min => (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : ''));
+  function anomaliasDe(p) {
+    const items = [];
+    if (p.marcas.includes('fichada_unica')) {
+      const sug = (p.sugerencias || []).find(x => x.accion === 'agregar'), falta = sug ? sug.motivo.replace(/^Falta la /, '') : (hm(p.horas[0]) < 12 * 60 ? 'salida' : 'entrada');
+      items.push({ tipo: 'fichada_unica', corto: 'Falta ' + falta, largo: 'Una sola fichada (' + p.horas[0] + '): falta la ' + falta });
+    }
+    if (p.marcas.includes('tarde')) items.push({ tipo: 'tarde', corto: 'Tarde ' + lapso(p.tardeMin || 0), largo: 'Entró ' + p.entrada + (p.previsto ? ' (previsto ' + p.previsto.split('–')[0] + ')' : '') + ': llegó tarde ' + lapso(p.tardeMin || 0) });
+    if (p.marcas.includes('salida_temprana')) items.push({ tipo: 'salida_temprana', corto: 'Salió antes ' + lapso(p.tempranoMin || 0), largo: 'Salió ' + p.salida + (p.previsto ? ' (previsto ' + p.previsto.split('–')[1] + ')' : '') + ': se fue ' + lapso(p.tempranoMin || 0) + ' antes' });
+    const sug = p.marcas.includes('fichada_unica') ? (p.sugerencias || []).find(x => x.accion === 'agregar') : null;
+    return { items, completar: sug ? { hora: sug.hora, motivo: sug.motivo } : null };
+  }
   const TIPOS_HORA = [['NORMAL 1', 'Normal'], ['EXTRA 50%', 'Extra 50 %'], ['EXTRA 100%', 'Extra 100 %']];
   /**
    * Compara lo que vino de Tango con lo que quedó. op: { fichadasDia:[{hora,origen,anulada,motivo,creado_por,creado_en,anulada_por,anulada_en}], antes:{horas,pagado}, ahora:{horas,pagado},
@@ -202,6 +222,8 @@
       lineas.unshift('Fichadas — antes: ' + antes + ' → ahora: ' + ahora);
       for (const [k, n] of TIPOS_HORA) { const a = op.antes.pagado[k] || 0, b = op.ahora.pagado[k] || 0; if (a !== b) lineas.push(n + ': ' + horasFmt(a) + ' h → ' + horasFmt(b) + ' h'); }
     }
+    const rs = op.resolucion;
+    if (rs && (rs.resolucion === 'justificada' || rs.resolucion === 'no_justificada')) lineas.push(RESOLUCIONES[rs.resolucion] + (rs.motivo ? ': ' + rs.motivo : '') + (rs.autorizo ? ' · autorizó ' + rs.autorizo : '') + (rs.autorizo_fecha ? ' el ' + rs.autorizo_fecha.split('-').reverse().join('/') : '') + firma(rs.resuelto_por, rs.resuelto_en));
     const ap = op.aprobacion;
     if (ap) for (const [campo, k, n] of [['extra50_aprobada_min', 'EXTRA 50%', 'Extra 50 %'], ['extra100_aprobada_min', 'EXTRA 100%', 'Extra 100 %']]) {
       const calc = op.ahora.pagado[k] || 0;
@@ -235,5 +257,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos };
   }
 
-  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });

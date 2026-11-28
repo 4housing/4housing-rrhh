@@ -58,6 +58,7 @@ Marcadas **[verificado]** cuando coinciden con el informe de partes de Delta de 
 ## 5. Pantallas
 - **Fichadas → Partes por día**: una fila por persona y día, con filtros por columna, orden, ancho ajustable y exportación a Excel. Clic en una fila abre el panel para corregir.
 - **Fichadas → Aprobar extras**: una fila por día con horas extra (semana de lunes a domingo, persona, fichadas, extras calculadas y aprobadas, otras alertas). Botones **Aprobar** / **No aprobar** por fila (y **Deshacer**), casilla para tildar varios y «Aprobar los tildados». «Tildar los visibles» respeta los filtros de la tabla (persona, semana, fecha); «sin otras alertas» deja afuera los días con ausencia, fichada única, llegada tarde, salida temprana o feriado. «No aprobar» deja registrado que se vio y no se paga.
+- **Fichadas → Resolver anomalías**: una fila por día con fichada única, llegada tarde o salida temprana. **Completar** agrega la fichada que falta (hora sugerida del horario); **Justificar** (con motivo y quién autorizó) o **Rechazar** las sacan de pendientes. Hay una planilla en Excel para que el supervisor autorice y firme.
 - **Fichadas → Calendario**: personas × días. Verde = horas normales; naranja = «Aus. J.», «Enf.», «ART»; rojo = «Aus. Inj.»; azul = «Vac.»; gris = «Fer.»; amarillo «?» = fichada única. Debajo, en chico: extras en azul («+1,5 h 50 %») y horas de menos en rojo («−1 h»). Borde amarillo = necesita decisión; esquina marcada = modificado.
 - **Fichadas → Resumen del período**: por persona (días, horas, extras aprobadas, ausencias, llegadas tarde); fila amarilla = algo llamativo.
 - **Vacaciones**: solapa *Pedidos* (carga, aprobación del jefe y de RRHH, generación de novedades VACJOR / VACM) y solapa *Saldos y control* (días que corresponden, aprobados, restantes y control de integridad).
@@ -134,3 +135,4 @@ Cada una dice por qué importa. Marcá la respuesta y la fecha cuando se resuelv
 - 2026-11-28: aprobación de extras rediseñada: solapa *Aprobar extras* (día por día o varios tildados, por persona o semana); se quitó el botón de aprobación en bloque y el de «Aprobar sus extras» del Resumen (se veía cortado).
 - 2026-11-28: pregunta 21 resuelta (todos con cuenta Microsoft). Preguntas 30 a 34 (escala de días, antigüedad reconocida, fecha de ingreso, historial). Nuevo `docs/mapa-rrhh.md` con las fuentes, las duplicaciones y el plan.
 - 2026-11-28: pregunta 35 (horas de feriado después de las 14:00).
+- 2026-11-28: solapa *Resolver anomalías* (etapa 1; el supervisor autoriza por planilla, el acceso directo queda para después).
