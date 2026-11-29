@@ -1,0 +1,56 @@
+# Diseño del módulo de bonos de proyecto (para revisar antes de programar)
+
+Sin datos de personas ni de sueldos. Los ejemplos con números están **inventados**. Lo marcado **[a confirmar]** necesita respuesta antes de programar esa parte.
+
+## 1. Qué resuelve
+Antes de mandar gente a un montaje o posventa: calcular **cuánto cuesta hacerlo con personal propio** (bonos en efectivo + sueldos del período + días de descanso + cargas sociales), compararlo con el **presupuesto del proyecto (en dólares)** y con una **cotización tercerizada**, y dejar eso registrado. Después del montaje: evaluar, pagar el bono y generar el asiento.
+
+## 2. Circuito en la app
+1. **Armar el bono:** proyecto, tipo (montaje o posventa), empresa, presupuesto en USD, tipo de cambio, si se puede trabajar sábado y domingo en ese proyecto, y la cotización tercerizada si la hay.
+2. **Cargar la planificación:** por persona (se elige de la lista del padrón, no se escribe) llegada, inicio, fin y salida de obra. Se puede pegar o subir un Excel con esas columnas (**sin** D.N.I., fecha de nacimiento, nacionalidad ni C.U.I.L.).
+3. **Precálculo:** la app cuenta días de semana, sábados, domingos, feriados y de viaje de cada persona y calcula todo; muestra el costo total en pesos y en dólares, contra presupuesto y contra tercerizado, con la diferencia. Se puede ajustar (cambiar personas o fechas) y se recalcula. Se exporta a Excel.
+4. **Aprobado:** queda fijado lo que se manda (se guardan los parámetros usados).
+5. **Evaluación al volver:** un informe por persona con los cuatro criterios del documento de lineamientos (planificación 40 %, calidad 40 %, herramientas 10 %, compromiso 10 %); calcula el porcentaje del bono que corresponde. Pesos editables.
+6. **Pagos:** hasta cuatro pagos por persona, con saldo, igual que la planilla actual.
+7. **Asiento:** a costo de mercadería vendida y al proyecto, con la estructura del módulo de Asientos.
+
+## 3. Cálculo (fórmulas de «Tango B – criterios de bono montaje»)
+**Administrativos** (departamentos 01 a 04): base = bruto de recibo × 0,83 + copar.
+- Semana de bono = base × **20 %**; diario = semana ÷ 5.
+- Sábado = (bruto + copar) ÷ 200 × 8 × 1,5; domingo = (bruto + copar) ÷ 200 × 8 × 2.
+- Semana de montaje con domingo libre = semana + 2 sábados; con domingo trabajado = semana + sábado + domingo.
+
+**Operarios** (departamento 05, UOM): mensual neto = (jornal hora + adicional) × 192 × 0,83.
+- Semana de bono = mensual ÷ 4 (el 25 %); diario = semana ÷ 5.
+- Sábado = jornal hora × 8 × 1,5; domingo = jornal hora × 8 × 2. Misma regla de semana de montaje.
+
+**Bono de una persona** = (días de semana ÷ 5) × semana + sábados × sábado + domingos × domingo + feriados × valor del día + horas extra × valor hora × 1,5; el sábado y el domingo cuentan solo si el proyecto permite trabajarlos.
+
+**Costo con personal propio** = bonos + sueldos de los días laborables + días de descanso (días de semana ÷ 5, hacia abajo, por el sueldo diario) + cargas sociales (25 % de sueldos más descanso en administrativos y 50 % en operarios; editables). En dólares = pesos ÷ tipo de cambio.
+
+**Ejemplo inventado, administrativo:** bruto 1.000.000 y copar 500.000 → base 1.330.000 → semana de bono 266.000; sábado 90.000; domingo 120.000; semana con domingo libre 446.000.
+**Ejemplo inventado, operario:** jornal 5.000 y adicional 100 → mensual neto 812.736 → semana 203.184; sábado 60.000; domingo 80.000; semana con domingo libre 323.184.
+
+## 4. Datos y tablas (sin sobrecargar)
+- **Se reutilizan** `rrhh_bonos` y `rrhh_bonos_persona` (el libro histórico ya cargado): se les suman columnas (estado, presupuesto en USD, tipo de cambio, empresa, parámetros usados, fechas de planificación, días contados, evaluación). El histórico no se toca.
+- **Una tabla nueva de pagos** (hasta cuatro por persona) y **una de escalas** (categoría, vigencia, sueldo de recibo, copar, jornal hora y adicional). Las escalas son la base de la solapa «Datos» y sirven también para costos; se cargan de las planillas de sueldos.
+- Feriados: ya existen. Departamentos y grupo (operario o administrativo): de los legajos. Tipo de cambio: ver pregunta 6.
+- Permisos: sección «costos» (la de bonos hoy). No se guardan D.N.I., C.U.I.L., domicilio ni datos bancarios.
+
+## 5. Pantallas (tablet y computadora)
+Lista de bonos (con el histórico) → ficha del bono con solapas: Datos, Personal, Precálculo, Evaluación, Pagos y Asiento. Tablas compactas, persona fija a la izquierda, botones de acción al inicio, selector de personas, códigos elegidos de la lista.
+
+## 6. Preguntas para cerrar antes de programar
+1. **Escalas:** ¿las cargo de «Sueldos Adm» y «Sueldos UOM» y quién las actualiza cada vez que hay aumento (paritaria o IPC)? ¿Una vigencia nueva por mes?
+2. **Sueldo diario** para el costo de recibo: ¿bruto de recibo ÷ 22 (administrativos) y jornal × 8 (operarios), o el neto? **[a confirmar]**
+3. **Viaje (ida y vuelta):** ¿cada día de viaje se valora como un día de semana? ¿Cuenta dentro del calendario de la planificación? **[a confirmar]**
+4. **Feriados en montaje:** el libro actual los valora como domingo; ¿es la regla? **[a confirmar]**
+5. **Horas extra en montaje:** ¿se estiman? ¿Con qué valor hora (hoy ×1,5)? **[a confirmar]**
+6. **Tipo de cambio:** ¿se carga a mano en cada bono, o la app lo toma del dólar blue de Compras → Índices (hace falta una función de solo lectura sobre esa tabla)? **[a confirmar]**
+7. **Evaluación:** ¿cada criterio se califica de 0 a 100 %? ¿El bono pagado es el calculado × (40 % planificación + 40 % calidad + 10 % herramientas + 10 % compromiso)? ¿Quién califica cada criterio? **[a confirmar con RRHH]**
+8. **Numeración:** ¿los bonos nuevos siguen la numeración del libro (43, 44…)? ¿Un bono por proyecto o uno por semana de montaje?
+9. **Asiento:** cuentas de costo de mercadería vendida y proyecto, y contra qué caja o cuenta se paga.
+10. **Cotización tercerizada:** ¿en dólares y por proyecto completo? ¿Se compara el total o también por concepto?
+
+## 7. Cómo se probaría
+Con un bono ya hecho en el libro (Montaje o Posventa): cargar su planificación y verificar que la app da los mismos importes por persona y el mismo costo total. Si no coincide, se muestra la diferencia por concepto antes de seguir.
