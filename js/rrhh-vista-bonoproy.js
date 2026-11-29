@@ -1,0 +1,224 @@
+/* ==========================================================================
+   RRHH · pantalla «Bonos de proyecto»: precálculo del bono y del costo de un montaje a partir de la planilla que manda producción.
+   Pestañas: Precálculos (planilla → cuánto cuesta, en pesos y USD, contra presupuesto y tercerizado) y Escalas (lo que cobra cada persona, lo carga RRHH).
+   Se monta con RRHHVistaBonoProy.montar({ sb, $main, esc, PERM, XLSX, Bono, Plan, Tabla, titulo }). Necesita sql/rrhh_11_bonos_proyecto.sql. Sección «costos».
+   Los importes no se guardan: se calculan acá con las escalas vigentes. Nada de esto toca Delta.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  const dmy = iso => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+  const ars = n => (n == null || !isFinite(n) ? '' : Math.round(n).toLocaleString('es-AR'));
+  const usd = n => (n == null || !isFinite(n) ? '' : n.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
+  const pct = n => (n == null ? '' : (n * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 }) + ' %');
+  const num = x => { if (x === '' || x == null) return null; const n = Number(String(x).replace(/\./g, '').replace(',', '.')); return isFinite(n) ? n : NaN; };
+  const numPlano = x => { if (x === '' || x == null) return null; const n = Number(String(x).replace(',', '.')); return isFinite(n) ? n : NaN; };
+  /** «Apellido, Nombre» → «Apellido, Nom.» (el completo va en el cursor). */
+  const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
+  async function traerTodo(sb, tabla, columnas, orden) {
+    const out = [];
+    for (let d = 0; ; d += 1000) {
+      const { data, error } = await orden.reduce((x, c) => x.order(c), sb.from(tabla).select(columnas)).range(d, d + 999);
+      if (error) throw new Error(tabla + ': ' + error.message);
+      out.push(...(data || [])); if (!data || data.length < 1000) break;
+    }
+    return out;
+  }
+  const ESC_COLS = ['legajo', 'grupo', 'bruto', 'copar', 'jornal', 'adicional'];
+
+  async function montar(ctx) {
+    const { sb, $main, esc, PERM, XLSX, Bono: B, Plan: P, Tabla, titulo } = ctx;
+    titulo('Bonos de proyecto', 'Precálculo del bono y el costo de un montaje');
+    if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de proyecto hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
+    const puedeEditar = PERM.editar.has('costos');
+    const est = { tab: 'pre', empleados: [], nombres: new Map(), escalas: new Map(), bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
+    const $ = id => document.getElementById(id);
+    $main.innerHTML = `
+      <div class="barra"><button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="esc">Escalas</button></div>
+      <div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-form"></div><div id="bp-res"></div><div id="bp-tabla"></div>`;
+    const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
+
+    async function cargar() {
+      try {
+        const [emp, esca, bonos, pers, fer] = await Promise.all([traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo', ['legajo']), traerTodo(sb, 'rrhh_escalas', '*', ['legajo']),
+          traerTodo(sb, 'rrhh_bonoproy', '*', ['creado_en']), traerTodo(sb, 'rrhh_bonoproy_persona', '*', ['bono_id', 'legajo']), traerTodo(sb, 'rrhh_feriados', 'fecha', ['fecha']).catch(() => [])]);
+        Object.assign(est, { empleados: emp, nombres: new Map(emp.map(e => [e.legajo, e.nombre])), escalas: new Map(esca.map(e => [e.legajo, e])), bonos: bonos.reverse(), personas: pers, feriados: new Set(fer.map(f => f.fecha)) });
+        if (est.sel && !bonos.some(b => b.id === est.sel)) est.sel = null;
+      } catch (e) { $('bp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_11_bonos_proyecto.sql</code> en Supabase?</div>'; return; }
+      pintar();
+    }
+
+    /* ---------------- cálculo ---------------- */
+    const bonoSel = () => est.bonos.find(b => b.id === est.sel);
+    function filasDe(b) {
+      const fer = new Set([...est.feriados, ...(b.feriados || [])]), flags = { finDeSemana: b.fin_de_semana, domingoAdicional: b.domingo_adicional };
+      return est.personas.filter(p => p.bono_id === b.id).map(p => {
+        const e = est.escalas.get(p.legajo), dias = { ...B.contarDias(p.llegada, p.salida, fer), horasExtra: Number(p.horas_extra) || 0 };
+        const f = { legajo: p.legajo, persona: est.nombres.get(p.legajo) || '(sin padrón)', llegada: p.llegada, salida: p.salida, dias, sinBono: p.sin_bono, obs: p.obs, sinEscala: !e, grupo: e ? e.grupo : 'administrativo' };
+        if (e) {
+          const v = B.valores(e.grupo, e), bo = B.bonoPersona(dias, v, flags), bo2 = p.sin_bono ? { ...bo, total: 0 } : bo;
+          f.bono = bo2; f.costo = B.costoPersona(e.grupo, dias, v, bo2);
+        } else { f.bono = { total: 0 }; f.costo = { bono: 0, sueldo: 0, descanso: 0, ccss: 0, total: 0 }; }
+        return f;
+      });
+    }
+
+    /* ---------------- precálculos ---------------- */
+    function pintarForm() {
+      const b = bonoSel();
+      const opts = est.bonos.map(x => '<option value="' + x.id + '"' + (x.id === est.sel ? ' selected' : '') + '>' + esc(x.nombre) + '</option>').join('');
+      let h = `<div class="barra"><label>Precálculo<select id="bp-sel"><option value="">— elegir —</option>${opts}</select></label>`
+        + (puedeEditar ? ' <button type="button" class="btn sec" id="bp-nuevo">Nuevo desde la planilla de producción</button> <a href="#" id="bp-modelo" class="btn-mini">Descargar modelo vacío</a>' : '') + '</div>';
+      if (est.nuevo && puedeEditar) h += `<div class="card"><div class="card-h"><h3>Nuevo precálculo</h3></div><div class="card-b"><div class="barra">
+          <label>Nombre<input id="n-nombre" placeholder="p. ej. Montaje Obra X"></label><label>Tipo<select id="n-tipo"><option value="montaje">Montaje</option><option value="posventa">Posventa</option><option value="produccion">Producción</option><option value="otro">Otro</option></select></label>
+          <label>Planilla (Excel)<input type="file" id="n-file" accept=".xlsx,.xls"></label><button type="button" class="btn" id="n-ok">Leer y guardar</button> <button type="button" class="btn sec" id="n-no">Cancelar</button></div></div></div>`;
+      if (b) h += `<div class="card"><div class="card-h"><h3>${esc(b.nombre)}</h3></div><div class="card-b"><div class="barra">
+          <label>T. de cambio ($/USD)<input id="b-tc" size="9" value="${b.tipo_cambio == null ? '' : String(b.tipo_cambio).replace('.', ',')}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="b-tcc" title="Promedio del dólar blue en Compras entre la primera llegada y la última salida">Tomar de Compras</button>' : ''}
+          <label>Presupuesto (USD)<input id="b-pre" size="9" value="${b.presupuesto_usd == null ? '' : String(b.presupuesto_usd).replace('.', ',')}"></label>
+          <label>Tercerizado (USD)<input id="b-ter" size="9" value="${b.tercerizado_usd == null ? '' : String(b.tercerizado_usd).replace('.', ',')}"></label>
+          <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-fds"${b.fin_de_semana ? ' checked' : ''}> Fin de semana (domingo como sábado)</label>
+          <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-dom"${b.domingo_adicional ? ' checked' : ''}> Domingo adicional</label>
+          ${puedeEditar ? '<button type="button" class="btn" id="b-guardar">Guardar</button> <button type="button" class="btn sec" id="b-borrar">Borrar precálculo</button>' : ''}</div></div></div>`;
+      $('bp-form').innerHTML = h;
+    }
+
+    function pintarPre() {
+      pintarForm(); const b = bonoSel();
+      if (!b) { $('bp-res').innerHTML = ''; $('bp-tabla').innerHTML = '<div class="empty">Elegí un precálculo o creá uno nuevo con la planilla que manda producción.</div>'; return; }
+      const filas = filasDe(b), r = B.resumen(filas, { tipoCambio: b.tipo_cambio, presupuestoUsd: b.presupuesto_usd, tercerizadoUsd: b.tercerizado_usd });
+      const falta = filas.filter(f => f.sinEscala);
+      const cmp = (c, t) => (c ? '<b>' + t + ':</b> ' + (c.diferencia >= 0 ? 'queda ' : 'se pasa ') + usd(Math.abs(c.diferencia)) + ' USD (' + pct(Math.abs(c.porcentaje)) + ')' : '');
+      $('bp-res').innerHTML = `<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7">
+        <b>Costo total:</b> $ ${ars(r.total.total)}${r.totalUsd != null ? ' · USD ' + usd(r.totalUsd) : ' · <i>cargá el tipo de cambio para ver USD</i>'}
+        (bono $ ${ars(r.total.bono)} · sueldo $ ${ars(r.total.sueldo)} · descanso $ ${ars(r.total.descanso)} · cargas $ ${ars(r.total.ccss)})<br>
+        Administrativos $ ${ars(r.porGrupo.administrativo.total)} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
+        ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}
+        ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala cargada (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Cargalas en la pestaña Escalas.</span>' : ''}</div></div>`;
+      const cols = [
+        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 88, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona + ' · ' + (f.grupo === 'operario' ? 'operario' : 'administrativo') + (f.obs ? ' — ' + f.obs : '')) + '">' + esc(corto(f.persona)) + (f.sinEscala ? ' ⚠' : '') + '</span>', valor: f => f.persona },
+        { k: 'per', titulo: 'Período', cls: 'izq', min: 88, texto: f => dmy(f.llegada).slice(0, 5) + '-' + dmy(f.salida).slice(0, 5), valor: f => f.llegada },
+        { k: 'se', titulo: 'Días\nsem.', tipo: 'n', min: 52, texto: f => String(f.dias.semana), valor: f => f.dias.semana }, { k: 'sb', titulo: 'Sába-\ndos', tipo: 'n', min: 52, texto: f => String(f.dias.sabados), valor: f => f.dias.sabados },
+        { k: 'dm', titulo: 'Do-\nmingos', tipo: 'n', min: 52, texto: f => String(f.dias.domingos), valor: f => f.dias.domingos }, { k: 'fe', titulo: 'Feria-\ndos', tipo: 'n', min: 52, texto: f => String(f.dias.feriados), valor: f => f.dias.feriados },
+        { k: 'he', titulo: 'Hs\nextra', tipo: 'n', min: 52, texto: f => String(f.dias.horasExtra), valor: f => f.dias.horasExtra },
+        { k: 'bono', titulo: 'Bono', tipo: 'n', min: 70, texto: f => ars(f.bono.total), valor: f => f.bono.total }, { k: 'sue', titulo: 'Sueldo\ny desc.', tipo: 'n', min: 80, texto: f => ars(f.costo.sueldo + f.costo.descanso), valor: f => f.costo.sueldo + f.costo.descanso },
+        { k: 'car', titulo: 'Car-\ngas', tipo: 'n', min: 66, texto: f => ars(f.costo.ccss), valor: f => f.costo.ccss }, { k: 'tot', titulo: 'Total', tipo: 'n', min: 74, texto: f => ars(f.costo.total), valor: f => f.costo.total },
+        { k: 'sb2', titulo: 'Sin\nbono', cls: 'izq', min: 46, texto: f => (f.sinBono ? 'Sí' : ''), html: f => '<input type="checkbox" data-sinbono="' + f.legajo + '"' + (f.sinBono ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + '>' }];
+      cols.forEach(c => { c.fijo = true; });
+      est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-pre-v1', columnas: cols, esc, compacta: true, fijo: true, filaAttrs: f => (f.sinEscala ? 'style="background:#fbf6e6"' : ''),
+        pie: rows => ['TOTAL · ' + rows.length + ' pers.', '', String(rows.reduce((s, f) => s + f.dias.semana, 0)), String(rows.reduce((s, f) => s + f.dias.sabados, 0)), String(rows.reduce((s, f) => s + f.dias.domingos, 0)), String(rows.reduce((s, f) => s + f.dias.feriados, 0)), String(rows.reduce((s, f) => s + f.dias.horasExtra, 0)),
+          ars(rows.reduce((s, f) => s + f.bono.total, 0)), ars(rows.reduce((s, f) => s + f.costo.sueldo + f.costo.descanso, 0)), ars(rows.reduce((s, f) => s + f.costo.ccss, 0)), ars(rows.reduce((s, f) => s + f.costo.total, 0)), ''] });
+      est.grid.render(filas);
+    }
+
+    /* ---------------- escalas ---------------- */
+    function pintarEsc() {
+      const opts = est.empleados.filter(e => e.activo !== false).map(e => '<option value="' + e.legajo + '">' + esc(e.legajo + ' · ' + e.nombre) + '</option>').join('');
+      $('bp-form').innerHTML = puedeEditar ? `<div class="card"><div class="card-h"><h3>Cargar o corregir una escala</h3></div><div class="card-b"><div class="barra">
+          <label>Persona<select id="e-leg"><option value="">— elegir —</option>${opts}</select></label>
+          <label>Grupo<select id="e-grupo"><option value="administrativo">Administrativo</option><option value="operario">Operario</option></select></label>
+          <label class="e-adm">Bruto mensual<input id="e-bruto" size="10"></label><label class="e-adm">Coparticipación<input id="e-copar" size="9"></label>
+          <label class="e-op" style="display:none">Jornal (hora)<input id="e-jornal" size="9"></label><label class="e-op" style="display:none">Adicional (hora)<input id="e-adic" size="9"></label>
+          <button type="button" class="btn" id="e-ok">Guardar</button></div>
+          <div class="barra" style="margin-top:6px"><label>O desde Excel (columnas: Legajo, Grupo, Bruto, Copar, Jornal, Adicional)<input type="file" id="e-file" accept=".xlsx,.xls"></label> <a href="#" id="e-modelo" class="btn-mini">Descargar modelo</a></div></div></div>`
+        : '<div class="est av">Tu usuario puede ver las escalas pero no cargarlas.</div>';
+      $('bp-res').innerHTML = '';
+      const filas = [...est.escalas.values()].map(e => ({ ...e, persona: est.nombres.get(e.legajo) || '(sin padrón)' }));
+      const cols = [
+        { k: 'leg', titulo: 'Legajo', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 110, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
+        { k: 'g', titulo: 'Grupo', cls: 'izq', min: 60, texto: f => (f.grupo === 'operario' ? 'Operario' : 'Adm.') },
+        { k: 'br', titulo: 'Bruto', tipo: 'n', min: 80, texto: f => ars(f.bruto), valor: f => Number(f.bruto) || 0 }, { k: 'co', titulo: 'Copar', tipo: 'n', min: 70, texto: f => ars(f.copar), valor: f => Number(f.copar) || 0 },
+        { k: 'jo', titulo: 'Jornal', tipo: 'n', min: 60, texto: f => ars(f.jornal), valor: f => Number(f.jornal) || 0 }, { k: 'ad', titulo: 'Adicional', tipo: 'n', min: 60, texto: f => ars(f.adicional), valor: f => Number(f.adicional) || 0 },
+        { k: 'vd', titulo: 'Actualiz.', cls: 'izq', min: 70, texto: f => dmy(f.actualizado_en).slice(0, 5) + '/' + String(f.actualizado_en || '').slice(2, 4), valor: f => f.actualizado_en },
+        { k: 'acc', titulo: '', cls: 'izq', min: 62, texto: () => '', html: f => (puedeEditar ? '<button type="button" class="btn-mini" data-edit="' + f.legajo + '">Editar</button>' : '') }];
+      // los botones de acción van al principio de la fila
+      cols.unshift(cols.pop()); cols.forEach(c => { c.fijo = true; });
+      est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-esc-v1', columnas: cols, esc, compacta: true, fijo: true, pie: rows => ['', 'TOTAL', rows.length + ' escalas', '', '', '', '', '', ''] });
+      est.grid.render(filas);
+    }
+
+    function pintar() { document.querySelectorAll('[data-tab]').forEach(b => { b.className = 'btn' + (b.dataset.tab === est.tab ? '' : ' sec'); }); if (est.tab === 'pre') pintarPre(); else pintarEsc(); }
+
+    /* ---------------- acciones ---------------- */
+    const leerExcel = async file => { const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); return wb; };
+    const hojaMatriz = (wb, nombre) => { const n = wb.SheetNames.find(s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() === nombre) || wb.SheetNames[0]; return XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }); };
+
+    async function crearNuevo() {
+      const nombre = $('n-nombre').value.trim(), f = $('n-file').files[0];
+      if (!nombre) return msg('Falta el nombre del precálculo.', 'er'); if (!f) return msg('Elegí la planilla de producción (Excel).', 'er');
+      msg('Leyendo la planilla…');
+      let lec; try { lec = P.leer(hojaMatriz(await leerExcel(f), 'planificacion'), est.nombres); } catch (e) { return msg('No pude leer el Excel: ' + e.message, 'er'); }
+      if (lec.errores.length) return msg('La planilla tiene errores, corregilos y volvé a subirla: ' + lec.errores.join(' · '), 'er');
+      const { data: b, error } = await sb.from('rrhh_bonoproy').insert({ nombre, tipo: $('n-tipo').value }).select().single();
+      if (error) return msg('No pude guardar: ' + error.message, 'er');
+      const { error: e2 } = await sb.from('rrhh_bonoproy_persona').insert(lec.filas.map(x => ({ bono_id: b.id, legajo: x.legajo, llegada: x.llegada, inicio: x.inicio, fin: x.fin, salida: x.salida, horas_extra: x.horasExtra, obs: x.obs || null })));
+      if (e2) { await sb.from('rrhh_bonoproy').delete().eq('id', b.id); return msg('No pude guardar las personas: ' + e2.message, 'er'); }
+      est.nuevo = false; est.sel = b.id; await cargar(); msg(lec.filas.length + ' personas cargadas.' + (lec.avisos.length ? ' Avisos: ' + lec.avisos.join(' · ') : ''), lec.avisos.length ? 'av' : 'ok');
+    }
+    async function guardarBono() {
+      const b = bonoSel(), tc = numPlano($('b-tc').value), pre = numPlano($('b-pre').value), ter = numPlano($('b-ter').value);
+      if ([tc, pre, ter].some(x => Number.isNaN(x))) return msg('Revisá los números: usá solo cifras y coma o punto decimal.', 'er');
+      const { error } = await sb.from('rrhh_bonoproy').update({ tipo_cambio: tc, presupuesto_usd: pre, tercerizado_usd: ter, fin_de_semana: $('b-fds').checked, domingo_adicional: $('b-dom').checked }).eq('id', b.id);
+      if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); msg('Guardado.', 'ok');
+    }
+    async function tomarTc() {
+      const b = bonoSel(), ps = est.personas.filter(p => p.bono_id === b.id); if (!ps.length) return;
+      const desde = ps.map(p => p.llegada).sort()[0], hasta = ps.map(p => p.salida).sort().slice(-1)[0];
+      msg('Consultando Compras…');
+      const { data, error } = await sb.rpc('rrhh_tc_blue_promedio', { p_desde: desde, p_hasta: hasta });
+      if (error) return msg('No pude leer el tipo de cambio: ' + error.message + ' (podés cargarlo a mano).', 'er');
+      if (!data || !data.promedio) return msg('Compras no tiene dólar blue diario entre ' + dmy(desde) + ' y ' + dmy(hasta) + '. Cargalo a mano.', 'av');
+      $('b-tc').value = String(data.promedio).replace('.', ','); msg('Promedio del dólar blue de ' + data.dias + ' días (' + dmy(data.desde) + ' a ' + dmy(data.hasta) + '). Revisalo y apretá Guardar.', 'ok');
+    }
+    async function guardarEscala(r) {
+      const { error } = await sb.from('rrhh_escalas').upsert(r.map(x => ({ ...x, actualizado_en: new Date().toISOString() })), { onConflict: 'legajo' });
+      if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); msg(r.length + ' escala(s) guardada(s).', 'ok');
+    }
+    function escalaDelForm() {
+      const legajo = Number($('e-leg').value), grupo = $('e-grupo').value; if (!legajo) return msg('Elegí la persona de la lista.', 'er');
+      const v = grupo === 'operario' ? { bruto: null, copar: null, jornal: numPlano($('e-jornal').value), adicional: numPlano($('e-adic').value) } : { bruto: numPlano($('e-bruto').value), copar: numPlano($('e-copar').value), jornal: null, adicional: null };
+      const need = grupo === 'operario' ? [v.jornal, v.adicional] : [v.bruto, v.copar];
+      if (need.some(x => x == null || Number.isNaN(x) || x < 0)) return msg('Completá los dos importes del grupo elegido (en cero si no corresponde).', 'er');
+      guardarEscala([{ legajo, grupo, ...v }]);
+    }
+    async function escalasDeExcel(f) {
+      let m; try { m = hojaMatriz(await leerExcel(f), 'escalas'); } catch (e) { return msg('No pude leer el Excel: ' + e.message, 'er'); }
+      const h = m.findIndex(r => (r || []).some(c => String(c || '').toLowerCase().trim() === 'legajo')); if (h < 0) return msg('No encontré la columna «Legajo».', 'er');
+      const idx = {}; m[h].forEach((c, i) => { const k = String(c || '').toLowerCase().trim(); if (ESC_COLS.includes(k)) idx[k] = i; });
+      const out = [], err = [];
+      m.slice(h + 1).forEach((r, i) => {
+        if (!r || r.every(c => c == null || c === '')) return; const l = Number(r[idx.legajo]), g = String(r[idx.grupo] || '').toLowerCase().startsWith('op') ? 'operario' : String(r[idx.grupo] || '').toLowerCase().startsWith('ad') ? 'administrativo' : null;
+        if (!est.nombres.has(l)) return err.push('fila ' + (h + i + 2) + ': legajo ' + (r[idx.legajo] || '?') + ' no está en el padrón'); if (!g) return err.push('fila ' + (h + i + 2) + ': el grupo debe ser Administrativo u Operario');
+        const x = k => (idx[k] != null ? numPlano(r[idx[k]]) : null), v = g === 'operario' ? { bruto: null, copar: null, jornal: x('jornal'), adicional: x('adicional') } : { bruto: x('bruto'), copar: x('copar'), jornal: null, adicional: null };
+        if (Object.values(v).some(z => Number.isNaN(z))) return err.push('fila ' + (h + i + 2) + ': hay un importe que no es un número'); out.push({ legajo: l, grupo: g, ...v });
+      });
+      if (err.length) return msg('Corregí el Excel y volvé a subirlo: ' + err.join(' · '), 'er'); if (!out.length) return msg('El Excel no tiene filas.', 'er');
+      guardarEscala(out);
+    }
+    function descargar(nombre, filas) { const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(filas), nombre === 'escalas' ? 'Escalas' : 'Planificación'); XLSX.writeFile(wb, nombre === 'escalas' ? 'Modelo_Escalas.xlsx' : 'Modelo_Planificacion.xlsx'); }
+
+    $main.onclick = async ev => {
+      const t = ev.target.closest('[data-tab],button,a'); if (!t || !$main.contains(t)) return;
+      if (t.dataset.tab) { est.tab = t.dataset.tab; est.nuevo = false; msg(''); return pintar(); }
+      if (t.dataset.edit) { const e = est.escalas.get(Number(t.dataset.edit)); if (!e) return; $('e-leg').value = e.legajo; $('e-grupo').value = e.grupo; $('e-grupo').dispatchEvent(new Event('change'));
+        $('e-bruto').value = e.bruto == null ? '' : e.bruto; $('e-copar').value = e.copar == null ? '' : e.copar; $('e-jornal').value = e.jornal == null ? '' : e.jornal; $('e-adic').value = e.adicional == null ? '' : e.adicional; return; }
+      if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
+      if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
+      if (t.id === 'b-borrar') { if (!confirm('¿Borrar este precálculo y su planilla? No se puede deshacer.')) return; const { error } = await sb.from('rrhh_bonoproy').delete().eq('id', est.sel); if (error) return msg('No pude borrar: ' + error.message, 'er'); est.sel = null; await cargar(); return msg('Borrado.', 'ok'); }
+      if (t.id === 'e-ok') return escalaDelForm();
+      if (t.id === 'bp-modelo') { ev.preventDefault(); return descargar('plan', [['Persona', 'Llegada', 'Inicio en obra', 'Fin en obra', 'Salida', 'Horas extra estimadas', 'Observaciones']]); }
+      if (t.id === 'e-modelo') { ev.preventDefault(); return descargar('escalas', [ESC_COLS.map(c => c[0].toUpperCase() + c.slice(1))]); }
+    };
+    $main.onchange = async ev => {
+      const t = ev.target;
+      if (t.id === 'bp-sel') { est.sel = t.value || null; msg(''); return pintarPre(); }
+      if (t.id === 'e-grupo') { const op = t.value === 'operario'; document.querySelectorAll('.e-adm').forEach(e => { e.style.display = op ? 'none' : ''; }); document.querySelectorAll('.e-op').forEach(e => { e.style.display = op ? '' : 'none'; }); return; }
+      if (t.id === 'e-file' && t.files[0]) return escalasDeExcel(t.files[0]);
+      if (t.dataset && t.dataset.sinbono && puedeEditar) {
+        const { error } = await sb.from('rrhh_bonoproy_persona').update({ sin_bono: t.checked }).eq('bono_id', est.sel).eq('legajo', Number(t.dataset.sinbono));
+        if (error) { t.checked = !t.checked; return msg('No pude guardar: ' + error.message, 'er'); }
+        const p = est.personas.find(x => x.bono_id === est.sel && x.legajo === Number(t.dataset.sinbono)); if (p) p.sin_bono = t.checked; pintarPre();
+      }
+    };
+    await cargar();
+  }
+  root.RRHHVistaBonoProy = { montar };
+})(typeof self !== 'undefined' ? self : this);

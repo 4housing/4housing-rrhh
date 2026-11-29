@@ -29,7 +29,7 @@
     const puedeEditar = PERM.editar.has('liquidacion');
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { empleados: [], combo: null, filas: [], nombres: new Map(), uid: null, filtro: 'pend', empresa: 'todas', mes: mesHoy, grid: null };
-    const desc = new Map(Object.values(C.POR_EMPRESA).flat().map(c => [c, C.DESCRIPCION[c] || '']));
+    
     const $ = id => document.getElementById(id);
 
     $main.innerHTML = `
@@ -91,7 +91,7 @@
         { k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', min: 60, texto: f => String(f.legajo) },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 190, texto: f => est.nombres.get(f.legajo) || '(sin padrón)' },
         { k: 'codigo', titulo: 'Código', cls: 'izq', min: 100 },
-        { k: 'descripcion', titulo: 'Descripción', cls: 'izq', min: 140, texto: f => desc.get(f.codigo) || '' },
+        { k: 'descripcion', titulo: 'Descripción', cls: 'izq', min: 140, texto: f => C.descripcion(f.empresa, f.codigo) },
         { k: 'cantidad', titulo: 'Cantidad', tipo: 'n', texto: f => (Number(f.cantidad) ? String(Number(f.cantidad)).replace('.', ',') : ''), valor: f => Number(f.cantidad) },
         { k: 'valor', titulo: 'Valor', tipo: 'n', texto: f => (Number(f.valor) ? Number(f.valor).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''), valor: f => Number(f.valor) },
         { k: 'observaciones', titulo: 'Observaciones', cls: 'izq', min: 200, texto: f => f.observaciones || '' },

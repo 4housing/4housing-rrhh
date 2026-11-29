@@ -295,7 +295,7 @@
           + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label></div>'
           + '<div class="barra" title="Solo para justificar ausencias: se carga una novedad para Delta con el motivo"><b style="align-self:center">Ausencias:</b>'
           + '<label>Código de la novedad<select id="an-codigo" style="min-width:190px">' + (C ? C.opciones(C.paraJustificar(est.anoEmp, F.JUSTIFICACION), est.anoCodigo, esc) : '') + '</select></label>'
-          + '<label>Horas por día<input type="text" id="an-horas" inputmode="decimal" style="width:80px" value="' + attr(est.anoHoras) + '" placeholder="las del horario"></label>'
+          + '<label>Cantidad por día (horas, o 1 si el código es en días)<input type="text" id="an-horas" inputmode="decimal" style="width:80px" value="' + attr(est.anoHoras) + '" placeholder="las del horario"></label>'
           + '<label>Empresa<select id="an-emp">' + (N ? Object.entries(N.EMPRESAS).map(([k, v]) => op(k, v, est.anoEmp)).join('') : '') + '</select></label><span class="sp"></span>'
           + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó. En las ausencias, además carga la novedad (código y horas) para Delta">Justificar los tildados (' + sel + ')</button>'
           + '<button type="button" class="btn sec" data-fa="no"' + (sel ? '' : ' disabled') + ' title="Queda registrado que se vio y no se justifica. En las ausencias significa que quedan injustificadas: no se computan las horas y no se carga nada en Delta">Rechazar / dejar injustificada</button>'
@@ -336,7 +336,7 @@
         const cod = (est.anoCodigo || '').trim().toUpperCase();
         for (const p of dias) {
           if (modo === 'just' && esAus(p)) {                   // justificar una ausencia = cargar la novedad para Delta (las injustificadas no cargan nada)
-            const n = N.normalizar({ empresa: est.anoEmp || '4H', fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: est.anoHoras ? est.anoHoras : (p.esperadoMin || 0) / 60, valor: '', observaciones: (motivo + (aut ? ' · autorizó ' + aut : '')).slice(0, 200), origen: 'fichadas' });
+            const n = N.normalizar({ empresa: est.anoEmp || '4H', fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: est.anoHoras ? est.anoHoras : (C.tipoDe(est.anoEmp || '4H', cod) === 'dias' ? 1 : (p.esperadoMin || 0) / 60), valor: '', observaciones: (motivo + (aut ? ' · autorizó ' + aut : '')).slice(0, 200), origen: 'fichadas' });
             const errs = N.validar(n); if (errs.length) throw new Error(p.persona + ' ' + p.fecha.split('-').reverse().join('/') + ': ' + errs.join(' '));
             if (N.duplicada(n, est.novGuard)) repetidas++; else nuevas.push(n);
           }
