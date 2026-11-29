@@ -63,3 +63,10 @@ Se cargaron en el motor las escalas y la planificación de un libro de Montaje (
 - **Bono por persona:** coincide en todas salvo dos del libro de Montaje, a las que el libro les pone cero a mano (de ahí la opción «sin bono»); con esas dos en cero, el total de bonos y el costo total coinciden exactamente. En Posventa coinciden todas.
 - **Conteo de días** desde la llegada hasta la salida: coincide con la hoja de planificación del libro.
 Los datos reales quedaron solo en local (no están en el repo ni en los tests, que usan valores inventados).
+
+## 8. Evaluación al volver (implementada con supuestos, a confirmar con RRHH)
+Solapa «Evaluación» de Bonos de proyecto. Necesita `sql/rrhh_12_bonos_evaluacion.sql`.
+- Cada persona recibe una nota de **0 a 100** en los cuatro criterios del documento de lineamientos (planificación 40 %, calidad 40 %, herramientas 10 %, compromiso 10 %). Los pesos se pueden cambiar por proyecto y deben sumar 100.
+- **% del bono = promedio ponderado de las notas**; **bono a pagar = bono calculado × %**. Sin las cuatro notas la persona figura «sin evaluar» y su bono no entra en «a pagar».
+- Hay un campo de observaciones por persona. Quedan registrados quién y cuándo cargó la nota.
+- **Supuestos sin confirmar:** escala 0–100; una nota por persona (no por equipo); se aplica a todo el bono calculado; sin puntaje mínimo; la rúbrica de Aulas («1 día de descuento por casa hasta 4 desvíos», «hasta 8 desvíos insalvables») **no se interpretó**: hoy el evaluador pone la nota a mano. Preguntas EV1–EV7 y TC1–TC2 del Excel de pendientes.

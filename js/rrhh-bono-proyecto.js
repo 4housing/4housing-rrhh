@@ -71,5 +71,15 @@
     const usd = o.tipoCambio > 0 ? tot.total / o.tipoCambio : null, cmp = (valor, base) => (valor == null || !(base > 0) ? null : { diferencia: base - valor, porcentaje: (base - valor) / base });
     return { porGrupo: por, total: tot, totalUsd: usd, contraPresupuesto: cmp(usd, o.presupuestoUsd), contraTercerizado: cmp(usd, o.tercerizadoUsd) };
   }
-  return { PARAMS, valores, contarDias, bonoPersona, costoPersona, resumen };
+  /**
+   * Evaluación al volver (supuesto a confirmar con RRHH): cada criterio con una nota de 0 a 100 y pesos que suman 100 (40 / 40 / 10 / 10 por defecto).
+   * notas: { plan, calidad, herramientas, compromiso } (null = sin evaluar) · pesos: igual · → porcentaje del bono (0 a 1) o null si falta alguna nota.
+   */
+  const PESOS_EVAL = { plan: 40, calidad: 40, herramientas: 10, compromiso: 10 };
+  function evaluar(notas, pesos) {
+    pesos = pesos || PESOS_EVAL; const ks = Object.keys(PESOS_EVAL), tot = ks.reduce((s, k) => s + N(pesos[k]), 0);
+    if (!notas || !(tot > 0) || ks.some(k => notas[k] == null || notas[k] === '' || !Number.isFinite(Number(notas[k])) || notas[k] < 0 || notas[k] > 100)) return null;
+    return ks.reduce((s, k) => s + N(pesos[k]) * Number(notas[k]), 0) / tot / 100;
+  }
+  return { PARAMS, PESOS_EVAL, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar };
 });

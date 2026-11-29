@@ -33,12 +33,13 @@
     const est = { tab: 'pre', empleados: [], nombres: new Map(), escalas: new Map(), bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
     const $ = id => document.getElementById(id);
     $main.innerHTML = `
-      <div class="barra"><button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="esc">Escalas</button></div>
+      <div class="barra"><button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="eva">Evaluación</button> <button type="button" class="btn sec" data-tab="esc">Escalas</button></div>
       <div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-form"></div><div id="bp-res"></div><div id="bp-tabla"></div>`;
     const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
 
     async function cargar() {
       try {
+        if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
         const [emp, esca, bonos, pers, fer] = await Promise.all([traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo', ['legajo']), traerTodo(sb, 'rrhh_escalas', '*', ['legajo']),
           traerTodo(sb, 'rrhh_bonoproy', '*', ['creado_en']), traerTodo(sb, 'rrhh_bonoproy_persona', '*', ['bono_id', 'legajo']), traerTodo(sb, 'rrhh_feriados', 'fecha', ['fecha']).catch(() => [])]);
         Object.assign(est, { empleados: emp, nombres: new Map(emp.map(e => [e.legajo, e.nombre])), escalas: new Map(esca.map(e => [e.legajo, e])), bonos: bonos.reverse(), personas: pers, feriados: new Set(fer.map(f => f.fecha)) });
@@ -109,6 +110,48 @@
       est.grid.render(filas);
     }
 
+
+    /* ---------------- evaluación al volver ---------------- */
+    const CRIT = [['plan', 'Planifi-\ncación', 'Cumplimiento de planificación'], ['calidad', 'Cali-\ndad', 'Calidad del trabajo ejecutado'], ['herramientas', 'Herra-\nmientas', 'Cuidado de herramientas y recursos'], ['compromiso', 'Compro-\nmiso', 'Compromiso profesional, trabajo colaborativo y cuidado del entorno']];
+    const pesosDe = b => ({ plan: Number(b.peso_plan), calidad: Number(b.peso_calidad), herramientas: Number(b.peso_herramientas), compromiso: Number(b.peso_compromiso) });
+    function pintarEva() {
+      const opts = est.bonos.map(x => '<option value="' + x.id + '"' + (x.id === est.sel ? ' selected' : '') + '>' + esc(x.nombre) + '</option>').join(''), b = bonoSel();
+      let h = '<div class="barra"><label>Precálculo<select id="bp-sel"><option value="">— elegir —</option>' + opts + '</select></label></div>'
+        + '<div class="est av">Supuesto a confirmar con RRHH: cada criterio se califica de 0 a 100 y el bono a pagar es el calculado × el promedio ponderado. Una nota por persona. Si no hay nota en los cuatro criterios, la persona figura «sin evaluar».</div>';
+      if (b) { const w = pesosDe(b); h += '<div class="card"><div class="card-b"><div class="barra"><b>Pesos (%)</b>' + CRIT.map(c => '<label title="' + esc(c[2]) + '">' + c[1].replace('-\n', '') + '<input id="w-' + c[0] + '" size="3" value="' + w[c[0]] + '"' + (puedeEditar ? '' : ' disabled') + '></label>').join('')
+        + (puedeEditar ? '<button type="button" class="btn" id="w-ok">Guardar pesos</button>' : '') + '</div></div></div>'; }
+      $('bp-form').innerHTML = h;
+      if (!b) { $('bp-res').innerHTML = ''; $('bp-tabla').innerHTML = '<div class="empty">Elegí el precálculo del proyecto a evaluar.</div>'; return; }
+      const w = pesosDe(b), filas = filasDe(b).map(f => { const p = est.personas.find(x => x.bono_id === b.id && x.legajo === f.legajo), notas = { plan: p.eval_plan, calidad: p.eval_calidad, herramientas: p.eval_herramientas, compromiso: p.eval_compromiso }, pc = B.evaluar(notas, w);
+        return { ...f, notas, eobs: p.eval_obs || '', pc, apagar: pc == null ? null : f.bono.total * pc }; });
+      const ev = filas.filter(f => f.pc != null), tot = filas.reduce((s, f) => s + f.bono.total, 0), pag = ev.reduce((s, f) => s + f.apagar, 0);
+      $('bp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>Evaluadas:</b> ' + ev.length + ' de ' + filas.length + ' · <b>Bono calculado:</b> $ ' + ars(tot) + ' · <b>Bono a pagar (solo evaluadas):</b> $ ' + ars(pag)
+        + (ev.length < filas.length ? '<br><span style="color:#a15c00">⚠ Faltan evaluar ' + (filas.length - ev.length) + ' persona(s); su bono todavía no se considera a pagar.</span>' : '') + '</div></div>';
+      const inp = (f, k) => '<input type="text" inputmode="decimal" size="3" style="width:42px;text-align:right" data-eva="' + f.legajo + ':' + k + '" value="' + (f.notas[k] == null ? '' : String(f.notas[k]).replace('.', ',')) + '"' + (puedeEditar ? '' : ' disabled') + '>';
+      const cols = [{ k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 92, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
+        { k: 'bono', titulo: 'Bono\ncalc.', tipo: 'n', min: 74, texto: f => ars(f.bono.total), valor: f => f.bono.total },
+        ...CRIT.map(c => ({ k: c[0], titulo: c[1], cls: 'izq', min: 56, texto: f => (f.notas[c[0]] == null ? '' : String(f.notas[c[0]])), html: f => inp(f, c[0]), valor: f => (f.notas[c[0]] == null ? -1 : Number(f.notas[c[0]])) })),
+        { k: 'pc', titulo: '%', tipo: 'n', min: 52, texto: f => (f.pc == null ? '—' : pct(f.pc)), valor: f => (f.pc == null ? -1 : f.pc) },
+        { k: 'pag', titulo: 'A\npagar', tipo: 'n', min: 78, texto: f => (f.apagar == null ? '' : ars(f.apagar)), valor: f => (f.apagar == null ? 0 : f.apagar) },
+        { k: 'obs', titulo: 'Obser-\nvaciones', cls: 'izq', min: 120, texto: f => f.eobs, html: f => '<input type="text" style="width:112px" data-evaobs="' + f.legajo + '" value="' + esc(f.eobs) + '"' + (puedeEditar ? '' : ' disabled') + '>' }];
+      cols.forEach(c => { c.fijo = true; });
+      est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-eva-v1', columnas: cols, esc, compacta: true, fijo: true, filaAttrs: f => (f.pc == null ? 'style="background:#fbf6e6"' : ''),
+        pie: rows => ['TOTAL · ' + rows.length + ' pers.', ars(rows.reduce((s, f) => s + f.bono.total, 0)), '', '', '', '', '', ars(rows.reduce((s, f) => s + (f.apagar || 0), 0)), ''] });
+      est.grid.render(filas);
+    }
+    async function guardarEval(legajo, cambios) {
+      const { error } = await sb.from('rrhh_bonoproy_persona').update({ ...cambios, eval_por: est.uid || null, eval_en: new Date().toISOString() }).eq('bono_id', est.sel).eq('legajo', legajo);
+      if (error) return msg('No pude guardar: ' + error.message, 'er');
+      const p = est.personas.find(x => x.bono_id === est.sel && x.legajo === legajo); if (p) Object.assign(p, cambios); pintarEva(); msg('');
+    }
+    async function guardarPesos() {
+      const w = {}; for (const c of CRIT) w[c[0]] = numPlano($('w-' + c[0]).value);
+      if (Object.values(w).some(x => x == null || Number.isNaN(x) || x < 0)) return msg('Los pesos tienen que ser números de 0 en adelante.', 'er');
+      const suma = Object.values(w).reduce((a, x) => a + x, 0); if (Math.abs(suma - 100) > 1e-9) return msg('Los pesos suman ' + suma + ' y tienen que sumar 100.', 'er');
+      const { error } = await sb.from('rrhh_bonoproy').update({ peso_plan: w.plan, peso_calidad: w.calidad, peso_herramientas: w.herramientas, peso_compromiso: w.compromiso }).eq('id', est.sel);
+      if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); msg('Pesos guardados.', 'ok');
+    }
+
     /* ---------------- escalas ---------------- */
     function pintarEsc() {
       const opts = est.empleados.filter(e => e.activo !== false).map(e => '<option value="' + e.legajo + '">' + esc(e.legajo + ' · ' + e.nombre) + '</option>').join('');
@@ -135,7 +178,7 @@
       est.grid.render(filas);
     }
 
-    function pintar() { document.querySelectorAll('[data-tab]').forEach(b => { b.className = 'btn' + (b.dataset.tab === est.tab ? '' : ' sec'); }); if (est.tab === 'pre') pintarPre(); else pintarEsc(); }
+    function pintar() { document.querySelectorAll('[data-tab]').forEach(b => { b.className = 'btn' + (b.dataset.tab === est.tab ? '' : ' sec'); }); if (est.tab === 'pre') pintarPre(); else if (est.tab === 'eva') pintarEva(); else pintarEsc(); }
 
     /* ---------------- acciones ---------------- */
     const leerExcel = async file => { const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' }); return wb; };
@@ -203,13 +246,19 @@
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
       if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
       if (t.id === 'b-borrar') { if (!confirm('¿Borrar este precálculo y su planilla? No se puede deshacer.')) return; const { error } = await sb.from('rrhh_bonoproy').delete().eq('id', est.sel); if (error) return msg('No pude borrar: ' + error.message, 'er'); est.sel = null; await cargar(); return msg('Borrado.', 'ok'); }
-      if (t.id === 'e-ok') return escalaDelForm();
+      if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos();
       if (t.id === 'bp-modelo') { ev.preventDefault(); return descargar('plan', [['Persona', 'Llegada', 'Inicio en obra', 'Fin en obra', 'Salida', 'Horas extra estimadas', 'Observaciones']]); }
       if (t.id === 'e-modelo') { ev.preventDefault(); return descargar('escalas', [ESC_COLS.map(c => c[0].toUpperCase() + c.slice(1))]); }
     };
     $main.onchange = async ev => {
       const t = ev.target;
-      if (t.id === 'bp-sel') { est.sel = t.value || null; msg(''); return pintarPre(); }
+      if (t.id === 'bp-sel') { est.sel = t.value || null; msg(''); return est.tab === 'eva' ? pintarEva() : pintarPre(); }
+      if (t.dataset && t.dataset.eva && puedeEditar) {
+        const [l, k] = t.dataset.eva.split(':'), v = numPlano(t.value);
+        if (Number.isNaN(v) || (v != null && (v < 0 || v > 100))) { msg('La nota va de 0 a 100.', 'er'); return pintarEva(); }
+        return guardarEval(Number(l), { ['eval_' + k]: v });
+      }
+      if (t.dataset && t.dataset.evaobs && puedeEditar) return guardarEval(Number(t.dataset.evaobs), { eval_obs: t.value.trim() || null });
       if (t.id === 'e-grupo') { const op = t.value === 'operario'; document.querySelectorAll('.e-adm').forEach(e => { e.style.display = op ? 'none' : ''; }); document.querySelectorAll('.e-op').forEach(e => { e.style.display = op ? '' : 'none'; }); return; }
       if (t.id === 'e-file' && t.files[0]) return escalasDeExcel(t.files[0]);
       if (t.dataset && t.dataset.sinbono && puedeEditar) {
