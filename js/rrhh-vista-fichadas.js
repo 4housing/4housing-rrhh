@@ -37,7 +37,7 @@
     const puedeEditar = PERM.editar.has('liquidacion');
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { mes: mesHoy, q: hoy.getDate() <= 15 ? '1' : '2', fichadas: [], novGuard: [], novImp: new Map(), legajos: new Map(), horarios: new Map(), feriados: new Set(), nombres: new Map(), perfiles: new Map(), dias: new Map(), just: new Map(),
-      partes: [], filtro: 'decision', vista: 'partes', limExtras: (() => { try { return Number(localStorage.getItem('rrhh-fichadas-extras-altas')) || 30; } catch (e) { return 30; } })(), abierto: null, selA: new Set(), anoFiltro: 'pend', anoTipo: 'todas', anoMotivo: '', anoAutorizo: '', anoFecha: '', gridAn: null, sel: new Set(), extFiltro: 'pend', extSemana: 'todas', gridEx: null, lectura: null, uid: null, grid: null, gridRes: null, resumen: [] };
+      partes: [], filtro: 'decision', vista: 'partes', limExtras: (() => { try { return Number(localStorage.getItem('rrhh-fichadas-extras-altas')) || 30; } catch (e) { return 30; } })(), abierto: null, selA: new Set(), anoFiltro: 'pend', anoTipo: 'todas', anoMotivo: '', anoAutorizo: '', anoFecha: '', anoCodigo: '', anoHoras: '', anoEmp: '4H', gridAn: null, sel: new Set(), extFiltro: 'pend', extSemana: 'todas', gridEx: null, lectura: null, uid: null, grid: null, gridRes: null, resumen: [] };
 
     $main.innerHTML = `
       <div class="card" id="fi-carga">
@@ -275,25 +275,30 @@
     /* ---------------- resolver anomalías: fichada única, llegada tarde y salida temprana (etapa 1: las registra RRHH; el supervisor autoriza por fuera) ---------------- */
     const hoyIso = fechaIso(new Date());
     const pendAn = x => x.a.items.length > 0 && x.p.resolucion !== 'justificada' && x.p.resolucion !== 'no_justificada';
-    const TIPO_AN = { fichada_unica: ['fichada_unica'], horario: ['tarde', 'salida_temprana'] };
+    const TIPO_AN = { ausente: ['ausente'], fichada_unica: ['fichada_unica'], horario: ['tarde', 'salida_temprana'] };
+    const esAus = p => F.anomaliasDe(p).items.some(i => i.tipo === 'ausente');
     const filasAnom = () => est.partes.map(p => ({ p, a: F.anomaliasDe(p) })).filter(x => x.a.items.length || x.p.resolucion)
       .filter(x => est.anoFiltro === 'todas' || (est.anoFiltro === 'pend' ? pendAn(x) : !pendAn(x)))
       .filter(x => est.anoTipo === 'todas' || x.a.items.some(i => TIPO_AN[est.anoTipo].includes(i.tipo)))
-      .map(x => ({ ...x.p, pendAn: pendAn(x), anom: x.a.items.map(i => i.corto).join(' · ') || (x.p.resolucion === 'completada' ? 'Fichada completada' : ''), anomLargo: x.a.items.map(i => i.largo).join('\n'), completar: x.a.completar,
-        previstoTxt: x.p.previsto || '', estadoAn: pendAn(x) ? 'Pendiente' : F.RESOLUCIONES[x.p.resolucion] || '' }));
+      .map(x => ({ ...x.p, esAus: x.a.items.some(i => i.tipo === 'ausente'), pendAn: pendAn(x), anom: x.a.items.map(i => i.corto).join(' · ') || (x.p.resolucion === 'completada' ? 'Fichada completada' : ''), anomLargo: x.a.items.map(i => i.largo).join('\n'), completar: x.a.completar,
+        previstoTxt: x.p.previsto || '', estadoAn: pendAn(x) ? 'Pendiente' : (x.p.resolucion === 'no_justificada' && x.p.marcas.includes('ausente') ? 'Injustificada' : F.RESOLUCIONES[x.p.resolucion] || '') }));
     const anoMsg = (t, c) => { const e = $('an-msg'); if (e) { e.className = 'est ' + (c || ''); e.textContent = t || ''; } };
     function barraAnom() {
       const sel = est.partes.filter(p => est.selA.has(p.id)).length, vis = est.gridAn ? est.gridAn.filtradas().length : 0;
       const op = (v, t, cur) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
       $('fi-anobar').innerHTML = '<div class="barra"><label>Mostrar<select id="an-filtro">' + op('pend', 'Pendientes', est.anoFiltro) + op('hechas', 'Ya resueltas', est.anoFiltro) + op('todas', 'Todas', est.anoFiltro) + '</select></label>'
-        + '<label>Tipo<select id="an-tipo">' + op('todas', 'Todas', est.anoTipo) + op('fichada_unica', 'Fichada única', est.anoTipo) + op('horario', 'Llegada tarde o salida temprana', est.anoTipo) + '</select></label>'
+        + '<label>Tipo<select id="an-tipo">' + op('todas', 'Todas', est.anoTipo) + op('ausente', 'Ausencias', est.anoTipo) + op('fichada_unica', 'Fichada única', est.anoTipo) + op('horario', 'Llegada tarde o salida temprana', est.anoTipo) + '</select></label>'
         + '<button type="button" class="btn sec" data-fa="vis">Tildar los ' + vis + ' visibles</button><button type="button" class="btn sec" data-fa="nada">Destildar todo</button>'
         + '<span class="sp"></span><button type="button" class="btn sec" data-fa="planilla" title="Excel con las anomalías pendientes que se ven en la tabla (filtrá por persona o por supervisor), con columnas para que el supervisor autorice y firme">Planilla para el supervisor</button></div>'
         + (puedeEditar ? '<div class="barra"><label>Motivo (obligatorio)<input type="text" id="an-motivo" maxlength="200" size="26" value="' + attr(est.anoMotivo) + '" placeholder="p. ej. Turno médico"></label>'
           + '<label>Autorizó (supervisor)<input type="text" id="an-autorizo" maxlength="100" size="16" value="' + attr(est.anoAutorizo) + '"></label>'
-          + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label><span class="sp"></span>'
-          + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó">Justificar los tildados (' + sel + ')</button>'
-          + '<button type="button" class="btn sec" data-fa="no"' + (sel ? '' : ' disabled') + ' title="Queda registrado que se vio y no se justifica">Rechazar los tildados</button>'
+          + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label></div>'
+          + '<div class="barra" title="Solo para justificar ausencias: se carga una novedad para Delta con el motivo"><b style="align-self:center">Ausencias:</b>'
+          + '<label>Código de la novedad<input type="text" id="an-codigo" list="an-codigos" style="width:120px" autocomplete="off" value="' + attr(est.anoCodigo) + '" placeholder="p. ej. HSENF"></label><datalist id="an-codigos">' + (N ? N.CODIGOS.filter(c => c.tipo === 'horas').map(c => '<option value="' + attr(c.codigo) + '">' + attr(c.descripcion) + '</option>').join('') : '') + '</datalist>'
+          + '<label>Horas por día<input type="text" id="an-horas" inputmode="decimal" style="width:80px" value="' + attr(est.anoHoras) + '" placeholder="las del horario"></label>'
+          + '<label>Empresa<select id="an-emp">' + (N ? Object.entries(N.EMPRESAS).map(([k, v]) => op(k, v, est.anoEmp)).join('') : '') + '</select></label><span class="sp"></span>'
+          + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó. En las ausencias, además carga la novedad (código y horas) para Delta">Justificar los tildados (' + sel + ')</button>'
+          + '<button type="button" class="btn sec" data-fa="no"' + (sel ? '' : ' disabled') + ' title="Queda registrado que se vio y no se justifica. En las ausencias significa que quedan injustificadas: no se computan las horas y no se carga nada en Delta">Rechazar / dejar injustificada</button>'
           + '<button type="button" class="btn sec" data-fa="comp"' + (sel ? '' : ' disabled') + ' title="Agrega la fichada que falta con la hora sugerida (solo para fichada única). Hace falta motivo">Completar los tildados</button></div>' : '')
         + '<div class="est" id="an-msg" style="margin-bottom:8px"></div>';
     }
@@ -303,7 +308,7 @@
         { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.selA.has(p.id) ? 'tildado' : ''), valor: p => (est.selA.has(p.id) ? 0 : 1),
           html: p => '<input type="checkbox" data-sela="' + esc(p.id) + '"' + (est.selA.has(p.id) ? ' checked' : '') + (puedeEditar && p.pendAn ? '' : ' disabled') + ' aria-label="Tildar este día">' },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona, html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
-        { k: 'acc', titulo: '', cls: 'izq', min: 236, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('just', 'Justificar', p.id) + btn('no', 'Rechazar', p.id)) },
+        { k: 'acc', titulo: '', cls: 'izq', min: 236, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('just', 'Justificar', p.id, p.esAus ? 'Carga una novedad para Delta con el código y las horas de arriba' : '') + btn('no', p.esAus ? 'Injustificada' : 'Rechazar', p.id, p.esAus ? 'No se computan las horas y no se carga nada en Delta' : '')) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
         { k: 'anom', titulo: 'Anomalía', cls: 'izq', min: 150, fijo: true, texto: p => p.anom, html: p => '<span title="' + attr((p.anomLargo ? p.anomLargo + '\n' : '') + (p.previstoTxt ? 'Horario previsto: ' + p.previstoTxt : '')) + '">' + esc(p.anom) + '</span>' },
@@ -313,25 +318,37 @@
         pie: rows => ['', 'TOTAL · ' + rows.length + ' días', '', '', '', '', ''] });
       est.gridAn.render(filasAnom()); barraAnom();
       $('fi-nota').innerHTML = '<b>Cómo se resuelve:</b> cada fila es un día con una sola fichada, llegada tarde o salida temprana. Completá <b>Motivo</b> y <b>Autorizó</b> arriba (una vez) y usá los botones de la fila: <b>Completar</b> agrega la fichada que falta (con la hora sugerida del horario; queda como «Modificado»), '
-        + '<b>Justificar</b> registra que el supervisor lo autorizó y <b>Rechazar</b> que se vio y no se justifica; ambos sacan la anomalía de pendientes. Para varios a la vez, tildalos. «Planilla para el supervisor» baja un Excel para que lo autorice y firme. '
+        + '<b>Justificar</b> registra que el supervisor lo autorizó y <b>Rechazar</b> que se vio y no se justifica; ambos sacan la anomalía de pendientes. <b>Ausencias:</b> «Justificar» carga una novedad para Delta (con el código y las horas de la segunda fila de campos) y la ausencia pasa a justificada; «Injustificada» no carga nada: esas horas simplemente no se computan. Para varios a la vez, tildalos. «Planilla para el supervisor» baja un Excel para que lo autorice y firme. '
         + 'Esto registra la decisión en la app; cómo se refleja en Delta (por ejemplo con una novedad de horas justificadas) está pendiente de confirmar con RRHH. Pasá el cursor por la anomalía para ver el horario previsto.';
     }
     async function resolverAnom(dias, modo) {
       const motivo = (est.anoMotivo || '').trim(), aut = (est.anoAutorizo || '').trim(), fec = est.anoFecha || hoyIso;
       if (!dias.length) { anoMsg('Tildá al menos un día.', 'av'); return; }
       if (modo !== 'des') {
-        if (!motivo) { anoMsg('Escribí el motivo (arriba) antes de resolver.', 'mal'); return; }
+        if (modo !== 'no' && !motivo) { anoMsg('Escribí el motivo (arriba) antes de resolver.', 'mal'); return; }
         if (modo === 'just' && !aut) { anoMsg('Escribí quién autorizó (el supervisor) para justificar.', 'mal'); return; }
+        if (modo === 'just' && dias.some(esAus) && !(est.anoCodigo || '').trim()) { anoMsg('Para justificar una ausencia elegí el código de la novedad (por ejemplo HSENF).', 'mal'); return; }
       }
-      const verbo = { just: 'Justificar', no: 'Rechazar', comp: 'Completar la fichada de', des: 'Deshacer la resolución de' }[modo];
+      const verbo = { just: 'Justificar', no: 'Rechazar o dejar injustificada', comp: 'Completar la fichada de', des: 'Deshacer la resolución de' }[modo];
       if (dias.length > 1 && !window.confirm(verbo + ' ' + dias.length + ' días' + (modo === 'comp' ? ' (solo los que tienen una sola fichada)' : '') + '. ¿Seguir?')) return;
       try {
-        const ahora = new Date().toISOString(), filasDb = []; let omitidos = 0;
+        const ahora = new Date().toISOString(), filasDb = [], nuevas = []; let omitidos = 0, repetidas = 0;
+        const cod = (est.anoCodigo || '').trim().toUpperCase();
         for (const p of dias) {
+          if (modo === 'just' && esAus(p)) {                   // justificar una ausencia = cargar la novedad para Delta (las injustificadas no cargan nada)
+            const n = N.normalizar({ empresa: est.anoEmp || '4H', fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: est.anoHoras ? est.anoHoras : (p.esperadoMin || 0) / 60, valor: '', observaciones: (motivo + (aut ? ' · autorizó ' + aut : '')).slice(0, 200), origen: 'fichadas' });
+            const errs = N.validar(n); if (errs.length) throw new Error(p.persona + ' ' + p.fecha.split('-').reverse().join('/') + ': ' + errs.join(' '));
+            if (N.duplicada(n, est.novGuard)) repetidas++; else nuevas.push(n);
+          }
           if (modo === 'comp') { const c = F.anomaliasDe(p).completar; if (!c) { omitidos++; continue; } await agregar(p, c.hora, motivo); }
           filasDb.push(modo === 'des'
             ? { legajo: p.legajo, fecha: p.fecha, resolucion: null, motivo: null, autorizo: null, autorizo_fecha: null, resuelto_por: est.uid, resuelto_en: ahora }
             : { legajo: p.legajo, fecha: p.fecha, resolucion: modo === 'comp' ? 'completada' : modo === 'just' ? 'justificada' : 'no_justificada', motivo, autorizo: aut || null, autorizo_fecha: aut ? fec : null, resuelto_por: est.uid, resuelto_en: ahora });
+        }
+        if (nuevas.length) {
+          const ins = await sb.from('rrhh_novedades_carga').insert(nuevas).select();
+          if (ins.error) throw new Error(ins.error.message + ' — ¿se corrieron rrhh_07_novedades.sql y rrhh_08_vacaciones.sql en Supabase?');
+          est.novGuard.push(...ins.data);
         }
         for (let i = 0; i < filasDb.length; i += 200) {
           const { data, error } = await sb.from('rrhh_partes_dia').upsert(filasDb.slice(i, i + 200), { onConflict: 'legajo,fecha' }).select();
@@ -339,11 +356,12 @@
           (data || []).forEach(d => est.dias.set(d.legajo + '|' + d.fecha, d));
         }
         dias.forEach(p => est.selA.delete(p.id)); recalcular();
-        anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + '.', 'ok');
+        anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + (nuevas.length ? ' · ' + nuevas.length + ' novedad' + (nuevas.length === 1 ? '' : 'es') + ' para Delta (pantalla Novedades)' : '') + (repetidas ? ' · ' + repetidas + ' ya tenían esa novedad' : '') + '.', 'ok');
       } catch (e) { anoMsg('No se pudo guardar: ' + e.message, 'mal'); }
     }
-    $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; });
+    $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; else if (ev.target.id === 'an-codigo') est.anoCodigo = ev.target.value; else if (ev.target.id === 'an-horas') est.anoHoras = ev.target.value; });
     $('fi-anobar').addEventListener('change', ev => {
+      if (ev.target.id === 'an-emp') { est.anoEmp = ev.target.value; return; }
       if (ev.target.id !== 'an-filtro' && ev.target.id !== 'an-tipo') return;
       if (ev.target.id === 'an-filtro') est.anoFiltro = ev.target.value; else est.anoTipo = ev.target.value;
       est.gridAn.render(filasAnom()); barraAnom();

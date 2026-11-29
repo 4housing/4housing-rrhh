@@ -155,7 +155,7 @@
   /** 'revisar' = pide una decisión (falta algo, llegó tarde, feriado…) · 'extra' = solo hay horas extra por aprobar · 'ok' = no hace falta mirarlo.
    *  Una ausencia con novedad ese día (enfermedad, ART, vacaciones…) ya está resuelta. */
   const RESOLUCIONES = { completada: 'Completada', justificada: 'Justificada', no_justificada: 'Rechazada' };
-  const DE_ANOMALIA = ['fichada_unica', 'tarde', 'salida_temprana'];
+  const DE_ANOMALIA = ['fichada_unica', 'tarde', 'salida_temprana', 'ausente'];
   function clasificar(parte, codigos, resolucion) {
     const cod = (codigos || []).find(c => JUSTIFICACION[c]), justificacion = cod ? JUSTIFICACION[cod] : null;
     const resuelta = resolucion === 'justificada' || resolucion === 'no_justificada';     // alguien ya decidió sobre fichada única, llegada tarde o salida temprana
@@ -190,12 +190,13 @@
   /* ------------------------ qué se modificó y qué había antes ------------------------ */
   const horasFmt = min => (min / 60).toFixed(2).replace('.', ',');
   /**
-   * Anomalías que se resuelven en la solapa «Resolver anomalías»: una sola fichada, llegada tarde y salida temprana.
+   * Anomalías que se resuelven en la solapa «Resolver anomalías»: ausencia sin justificar, una sola fichada, llegada tarde y salida temprana.
    * → { items:[{tipo, corto, largo}], completar:{hora, motivo}|null }   (completar = hora sugerida para la fichada que falta; solo para fichada única)
    */
   const lapso = min => (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : ''));
   function anomaliasDe(p) {
     const items = [];
+    if (p.marcas.includes('ausente') && !p.justificacion) items.push({ tipo: 'ausente', corto: 'Ausente', largo: 'No fichó en todo el día' + (p.esperadoMin ? ' (se esperaban ' + lapso(p.esperadoMin) + ')' : '') });
     if (p.marcas.includes('fichada_unica')) {
       const sug = (p.sugerencias || []).find(x => x.accion === 'agregar'), falta = sug ? sug.motivo.replace(/^Falta la /, '') : (hm(p.horas[0]) < 12 * 60 ? 'salida' : 'entrada');
       items.push({ tipo: 'fichada_unica', corto: 'Falta ' + falta, largo: 'Una sola fichada (' + p.horas[0] + '): falta la ' + falta });
