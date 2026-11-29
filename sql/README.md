@@ -14,6 +14,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_03_lectura_planificacion.sql` | Función de SOLO LECTURA `rrhh_planificacion_mes('AAAA-MM')`: devuelve en un json el detalle diario, la no disponibilidad, los feriados y la supervisión de planificación. Solo para dirección o quien tenga Ver en «costos». No devuelve costos, presupuestos ni nombres. |
 | `rrhh_04_lineas_propias.sql` | Aguinaldo y bajas como líneas propias. |
 | `rrhh_05_bonos.sql` | Bonos de proyecto (histórico): `rrhh_bonos`, `rrhh_bonos_persona` y `rrhh_importar_bonos()`. Sección «costos». |
+| `rrhh_11_bonos_proyecto.sql` | Bonos de proyecto (precálculo): `rrhh_escalas` (las carga RRHH), `rrhh_bonoproy`, `rrhh_bonoproy_persona` y la función de solo lectura `rrhh_tc_blue_promedio(desde, hasta)` (dólar blue de Compras). Sección «costos». Probado en un Postgres temporal con stubs, no contra la base real. |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.
