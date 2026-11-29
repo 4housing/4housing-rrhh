@@ -67,3 +67,34 @@ test('resumen: saldo, pendientes y control de integridad', () => {
   assert.strictEqual(r.find(x => x.empresa === '4H_OC').restante, 20);
   assert.deepStrictEqual(V.resumen([{ empresa: '4H', legajo: 1, anio: 2030, dias: 10 }], [], []).map(x => x.control), [[]]);
 });
+
+test('antigüedad: años, meses y días, y días que corresponden por la escala', () => {
+  const a = V.antiguedad('2020-03-15', '2025-12-31'); assert.deepStrictEqual([a.anios, a.meses, a.dias], [5, 9, 16]);
+  assert.strictEqual(V.antiguedad('2025-12-31', '2025-12-31').totalDias, 0); assert.strictEqual(V.antiguedad('2026-01-01', '2025-12-31'), null); assert.strictEqual(V.antiguedad('', '2025-12-31'), null);
+  assert.deepStrictEqual([V.antiguedad('2025-01-31', '2025-03-01').meses, V.antiguedad('2025-01-31', '2025-03-01').dias], [0, 29]);   // pasa por febrero
+  assert.strictEqual(V.antiguedad('2024-02-29', '2025-02-28').anios, 0);
+  const dias = alta => V.diasDelAnio(alta, 2030).dias;
+  assert.strictEqual(dias('2025-12-31'), 14);                       // 5 años justos al 31/12: todavía 14
+  assert.strictEqual(dias('2025-12-30'), 21);                       // 5 años y un día
+  assert.strictEqual(dias('2020-12-31'), 21); assert.strictEqual(dias('2020-12-30'), 28);   // 10 años justos / 10 y un día
+  assert.strictEqual(dias('2010-12-31'), 28); assert.strictEqual(dias('2010-12-30'), 35);   // 20 años justos / 20 y un día
+  assert.strictEqual(V.diasDelAnio('2031-01-01', 2030), null);      // todavía no había ingresado
+});
+test('diasDelAnio: el año de ingreso es proporcional (1 día cada 20 corridos)', () => {
+  const r = V.diasDelAnio('2030-08-04', 2030); assert.strictEqual(r.proporcional, true); assert.strictEqual(r.dias, 7);          // 150 días
+  assert.strictEqual(V.diasDelAnio('2030-12-31', 2030).dias, 0);
+  assert.strictEqual(V.diasDelAnio('2030-01-01', 2030).dias, 18);                                                              // 365 / 20 = 18,25
+});
+test('resumen: las vacaciones se toman del año más viejo y queda el acumulado', () => {
+  const saldos = [{ empresa: '4H', legajo: 901, anio: 2029, dias: 7 }, { empresa: '4H', legajo: 901, anio: 2030, dias: 14 }];
+  const pedidos = [ped({ id: 'x1', desde: '2030-03-04', dias: 5, estado: 'aprobado', novedades_generadas_en: 't' }), ped({ id: 'x2', desde: '2030-06-03', dias: 5, estado: 'aprobado', novedades_generadas_en: 't' }),
+    ped({ id: 'x3', desde: '2030-09-02', dias: 3, estado: 'pedido' })];
+  const nov = [...Array(5).fill({ vac_pedido: 'x1' }), ...Array(5).fill({ vac_pedido: 'x2' })];
+  const r = V.resumen(saldos, pedidos, nov), a29 = r.find(x => x.anio === 2029), a30 = r.find(x => x.anio === 2030);
+  assert.deepStrictEqual([a29.aprobados, a29.restante], [7, 0]);              // 5 + 2 salen del 2029 hasta dejarlo en cero
+  assert.deepStrictEqual([a30.aprobados, a30.restante], [3, 11]);            // los otros 3 salen del 2030
+  assert.strictEqual(a30.acumulado, 11); assert.strictEqual(a29.acumulado, 11);
+  assert.strictEqual(a30.pendientes, 3); assert.strictEqual(a30.conPendientes, 8);
+  assert.deepStrictEqual(r.flatMap(x => x.control), []);
+});
+

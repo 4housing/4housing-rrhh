@@ -70,7 +70,7 @@
             <label>Legajo<input type="number" id="vs-legajo" min="1" step="1" style="width:90px"></label><label>Año<input type="number" id="vs-anio" value="${est.anio}" style="width:80px"></label>
             <label>Días que le corresponden<input type="text" id="vs-dias" inputmode="decimal" style="width:90px"></label><label>Nota<input type="text" id="vs-nota" maxlength="200" size="30"></label>
             <button type="button" class="btn" id="vs-guardar">Guardar saldo</button></div>
-            <p class="nota" style="margin-bottom:0">Los días que le corresponden los escribe RRHH (la app no los calcula). Si ya hay un saldo de ese legajo y año, se reemplaza.</p></div></div>`;
+            <p class="nota" style="margin-bottom:0">Los días que le corresponden los escribe RRHH (la pantalla «Legajos» muestra los que da la escala de la ley, para comparar). Cada año se carga aparte y las vacaciones se toman primero del año más viejo. Si ya hay un saldo de ese legajo y año, se reemplaza.</p></div></div>`;
     }
     async function accion(fn, ok) { try { await fn(); if (ok) msg(ok, 'ok'); } catch (e) { msg('No se pudo guardar: ' + e.message, 'mal'); } }
     $('va-form').addEventListener('click', ev => {
@@ -131,9 +131,10 @@
           { k: 'pendientes', titulo: 'Sin decidir', tipo: 'n', texto: f => dec(f.pendientes), valor: f => f.pendientes },
           { k: 'restante', titulo: 'Restan', tipo: 'n', texto: f => dec(f.restante), valor: f => (f.restante == null ? '' : f.restante) },
           { k: 'conPendientes', titulo: 'Restarían si\napruebo todo', tipo: 'n', texto: f => dec(f.conPendientes), valor: f => (f.conPendientes == null ? '' : f.conPendientes) },
+          { k: 'acumulado', titulo: 'Acumulado\nde la persona', tipo: 'n', texto: f => dec(f.acumulado), valor: f => (f.acumulado == null ? '' : f.acumulado) },
           { k: 'control', titulo: 'Control de integridad', cls: 'izq', min: 280, texto: f => f.control.join(' · ') || 'OK' }, { k: 'nota', titulo: 'Nota', cls: 'izq', min: 160 }];
         est.cols = cols; est.grid = Tabla.crear({ el: $('va-tabla'), id: 'vacaciones-saldos-v1', columnas: cols, esc, filaAttrs: f => (f.control.length ? 'style="background:#fbf6e6"' : ''),
-          pie: rows => ['', '', '', 'TOTAL · ' + rows.length + ' filas', dec(rows.reduce((s, f) => s + (f.dias || 0), 0)), dec(rows.reduce((s, f) => s + f.aprobados, 0)), dec(rows.reduce((s, f) => s + f.pendientes, 0)), '', '', '', ''] });
+          pie: rows => ['', '', '', 'TOTAL · ' + rows.length + ' filas', dec(rows.reduce((s, f) => s + (f.dias || 0), 0)), dec(rows.reduce((s, f) => s + f.aprobados, 0)), dec(rows.reduce((s, f) => s + f.pendientes, 0)), '', '', '', '', ''] });
         est.grid.render(res);
       }
     }
