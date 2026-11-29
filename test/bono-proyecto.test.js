@@ -47,6 +47,12 @@ test('resumen: por grupo, en dólares y contra presupuesto y tercerizado', () =>
   assert.deepStrictEqual(r.contraPresupuesto, { diferencia: 100, porcentaje: 0.5 }); assert.strictEqual(r.contraTercerizado.diferencia, -20);                  // tercerizado más barato: la diferencia es negativa
   assert.strictEqual(B.resumen([f('operario', 10)], {}).totalUsd, null); assert.strictEqual(B.resumen([], { tipoCambio: 10, presupuestoUsd: 0 }).contraPresupuesto, null);
 });
+test('evaluar: promedio ponderado de las cuatro notas; sin todas las notas no hay resultado', () => {
+  assert.strictEqual(B.evaluar({ plan: 100, calidad: 100, herramientas: 100, compromiso: 100 }), 1);
+  assert.ok(Math.abs(B.evaluar({ plan: 50, calidad: 100, herramientas: 0, compromiso: 100 }) - 0.7) < 1e-9);       // 0,4×50 + 0,4×100 + 0 + 0,1×100 = 70
+  assert.ok(Math.abs(B.evaluar({ plan: 100, calidad: 0, herramientas: 100, compromiso: 100 }, { plan: 25, calidad: 25, herramientas: 25, compromiso: 25 }) - 0.75) < 1e-9);
+  assert.strictEqual(B.evaluar({ plan: 100, calidad: null, herramientas: 100, compromiso: 100 }), null); assert.strictEqual(B.evaluar({ plan: 101, calidad: 1, herramientas: 1, compromiso: 1 }), null); assert.strictEqual(B.evaluar(null), null);
+});
 
 /* ---- lectura de la planilla de producción ---- */
 const padron = new Map([[114, 'Apellido Uno, Nombre Uno'], [125, 'Apellido Dos, Nombre Dos'], [1001, 'Apellido Tres, Nombre Tres']]);
