@@ -64,29 +64,84 @@
     return { errores, novedades: errores.length ? [] : u.map(f => ({ empresa: ped.empresa, fecha: f, legajo: ped.legajo, codigo: ped.codigo, cantidad: Number(ped.cantidad), valor: 0, observaciones: 'Vacaciones' + (ped.observaciones ? ' · ' + ped.observaciones : ''), origen: 'vacaciones', vac_pedido: ped.id })) };
   }
   /**
-   * Saldo y control de integridad por legajo y año.
-   *  restante = días que le corresponden − días aprobados · conPendientes = restante − días de pedidos sin decidir.
+   * Saldo por persona y año, con el criterio de administración: los días de cada año se cargan **aparte** y las vacaciones se toman **primero del año más viejo**
+   * (no se acumulan indefinidamente: hasta que un año queda en cero se descuenta de ese; recién después se pasa al siguiente). Entonces:
+   *  · las tomadas (pedidos aprobados, por fecha de inicio) se reparten del año más viejo al más nuevo, sin importar el año que figura en el pedido;
+   *  · restante = días de ese año − tomadas que le tocan · acumulado = lo que le queda a la persona sumando todos los años;
+   *  · conPendientes = restante descontando también los pedidos sin decidir (siguiendo el mismo orden).
    *  control = avisos: sin saldo cargado, saldo negativo, aprobado sin novedades generadas, novedades que no coinciden con los días del pedido.
    */
   function resumen(saldos, pedidos, novedades) {
-    const m = new Map(), k = (e, l, a) => e + '|' + l + '|' + a;
-    const get = (e, l, a) => { const x = k(e, l, a); if (!m.has(x)) m.set(x, { empresa: e, legajo: l, anio: a, dias: null, nota: null, aprobados: 0, pendientes: 0, control: [] }); return m.get(x); };
-    for (const s of saldos) { const r = get(s.empresa, s.legajo, s.anio); r.dias = Number(s.dias); r.nota = s.nota || null; }
+    const personas = new Map(), kp = (e, l) => e + '|' + l;
+    const get = (e, l) => { const x = kp(e, l); if (!personas.has(x)) personas.set(x, { empresa: e, legajo: l, saldos: [], pedidos: [] }); return personas.get(x); };
+    for (const x of saldos) get(x.empresa, x.legajo).saldos.push({ anio: x.anio, dias: Number(x.dias), nota: x.nota || null });
+    for (const x of pedidos) get(x.empresa, x.legajo).pedidos.push(x);
     const nPorPedido = new Map();
     for (const n of novedades || []) if (n.vac_pedido) nPorPedido.set(n.vac_pedido, (nPorPedido.get(n.vac_pedido) || 0) + 1);
-    for (const p of pedidos) {
-      const r = get(p.empresa, p.legajo, p.anio);
-      if (p.estado === 'aprobado') {
-        r.aprobados += Number(p.dias);
-        if (!p.novedades_generadas_en) r.control.push('Aprobado sin novedades generadas (' + p.desde.split('-').reverse().join('/') + ')');
-        else { const n = nPorPedido.get(p.id) || 0; if (n !== Number(p.dias)) r.control.push('Novedades (' + n + ') ≠ días del pedido (' + String(Number(p.dias)).replace('.', ',') + ') del ' + p.desde.split('-').reverse().join('/')); }
-      } else if (p.estado === 'pedido' || p.estado === 'aprobado_jefe') r.pendientes += Number(p.dias);
+    const fechaTxt = f => f.split('-').reverse().join('/'), out = [];
+    for (const per of personas.values()) {
+      const anios = per.saldos.slice().sort((a, b) => a.anio - b.anio).map(x => ({ ...x, aprobados: 0, pendientes: 0 })), control = [];
+      const tomar = (lista, campo, dias) => {            // reparte `dias` del año más viejo al más nuevo; el exceso queda en el último año (saldo negativo)
+        let resto = dias;
+        for (let i = 0; i < lista.length && resto > 0; i++) {
+          const libre = Math.max(0, lista[i].dias - lista[i].aprobados - lista[i].pendientes), t = i === lista.length - 1 ? resto : Math.min(libre, resto);
+          lista[i][campo] += t; resto -= t;
+        }
+      };
+      const ord = per.pedidos.slice().sort((a, b) => a.desde.localeCompare(b.desde));
+      for (const p of ord.filter(x => x.estado === 'aprobado')) {
+        if (anios.length) tomar(anios, 'aprobados', Number(p.dias));
+        if (!p.novedades_generadas_en) control.push('Aprobado sin novedades generadas (' + fechaTxt(p.desde) + ')');
+        else { const n = nPorPedido.get(p.id) || 0; if (n !== Number(p.dias)) control.push('Novedades (' + n + ') ≠ días del pedido (' + String(Number(p.dias)).replace('.', ',') + ') del ' + fechaTxt(p.desde)); }
+      }
+      for (const p of ord.filter(x => x.estado === 'pedido' || x.estado === 'aprobado_jefe')) if (anios.length) tomar(anios, 'pendientes', Number(p.dias));
+      const total = anios.reduce((n, x) => n + x.dias, 0), apr = anios.reduce((n, x) => n + x.aprobados, 0), pen = anios.reduce((n, x) => n + x.pendientes, 0);
+      const acumulado = anios.length ? total - apr : null;
+      if (!anios.length) control.unshift('Sin saldo cargado'); else if (acumulado < 0) control.unshift('Saldo negativo');
+      if (!anios.length) {                                // pedidos sin saldo cargado: una fila para que se vean
+        const x = per.pedidos[0], aprob = per.pedidos.filter(q => q.estado === 'aprobado').reduce((n, q) => n + Number(q.dias), 0), pend = per.pedidos.filter(q => q.estado === 'pedido' || q.estado === 'aprobado_jefe').reduce((n, q) => n + Number(q.dias), 0);
+        out.push({ empresa: per.empresa, legajo: per.legajo, anio: x ? x.anio : null, dias: null, nota: null, aprobados: aprob, pendientes: pend, restante: null, conPendientes: null, acumulado: null, control });
+        continue;
+      }
+      anios.forEach((x, i) => out.push({ empresa: per.empresa, legajo: per.legajo, anio: x.anio, dias: x.dias, nota: x.nota, aprobados: x.aprobados, pendientes: x.pendientes, restante: x.dias - x.aprobados,
+        conPendientes: x.dias - x.aprobados - x.pendientes, acumulado, acumuladoConPendientes: total - apr - pen, control: i === 0 ? control : [] }));
     }
-    return [...m.values()].map(r => {
-      const restante = r.dias == null ? null : r.dias - r.aprobados, control = r.control.slice();
-      if (r.dias == null) control.unshift('Sin saldo cargado'); else if (restante < 0) control.unshift('Saldo negativo');
-      return { ...r, restante, conPendientes: r.dias == null ? null : r.dias - r.aprobados - r.pendientes, control };
-    }).sort((a, b) => b.anio - a.anio || a.empresa.localeCompare(b.empresa) || a.legajo - b.legajo);
+    return out.sort((a, b) => (b.anio || 0) - (a.anio || 0) || a.empresa.localeCompare(b.empresa) || a.legajo - b.legajo);
   }
-  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, novedadesDePedido, resumen };
+
+  /* ---------------- antigüedad y días que corresponden (escala a validar con el contador) ---------------- */
+  /** Días corridos por antigüedad al 31/12 del año: hasta 5 años 14, más de 5 y hasta 10 → 21, más de 10 y hasta 20 → 28, más de 20 → 35.
+   *  Es la escala general de la Ley de Contrato de Trabajo (art. 150) tal como la conocemos: **a validar con el contador y el convenio**; si cambia, se cambia acá. */
+  const ESCALA_LEY = [{ hasta: 5, dias: 14 }, { hasta: 10, dias: 21 }, { hasta: 20, dias: 28 }, { hasta: Infinity, dias: 35 }];
+  const partes = iso => iso.split('-').map(Number);
+  /** Antigüedad entre dos fechas ISO → { anios, meses, dias, texto, totalDias } (null si falta una fecha o la segunda es anterior). */
+  function antiguedad(desde, hasta) {
+    if (!fechaOk(desde || '') || !fechaOk(hasta || '') || hasta < desde) return null;
+    let [y1, m1, d1] = partes(desde); const [y2, m2, d2] = partes(hasta);
+    let anios = y2 - y1, meses = m2 - m1, dias = d2 - d1;
+    let mp = m2, ap = y2;                                // mes anterior al de «hasta», del que se toman los días prestados
+    while (dias < 0) { mp--; if (mp < 1) { mp = 12; ap--; } meses--; dias += new Date(Date.UTC(ap, mp, 0)).getUTCDate(); }
+    while (meses < 0) { anios--; meses += 12; }
+    const totalDias = Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86400000);
+    return { anios, meses, dias, totalDias, texto: anios + ' a ' + meses + ' m ' + dias + ' d' };
+  }
+  const masQue = (a, n) => a.anios > n || (a.anios === n && (a.meses > 0 || a.dias > 0));
+  const diasPorAntiguedad = a => (ESCALA_LEY.find(t => !masQue(a, t.hasta)) || ESCALA_LEY[ESCALA_LEY.length - 1]).dias;
+  /**
+   * Días que corresponden en un año para quien ingresó en `alta` (la alta original, con la antigüedad reconocida).
+   * Si el año de ingreso es ese mismo año: proporcional, 1 día por cada 20 días corridos trabajados hasta el 31/12 (lo que RRHH aplica; a verificar si cuenta corridos o hábiles).
+   * → { dias, antiguedad, proporcional } o null si todavía no había ingresado.
+   */
+  function diasDelAnio(alta, anio) {
+    const fin = anio + '-12-31', a = antiguedad(alta, fin);
+    if (!a) return null;
+    if (partes(alta)[0] === anio) return { dias: Math.floor((a.totalDias + 1) / 20), antiguedad: a, proporcional: true };
+    return { dias: diasPorAntiguedad(a), antiguedad: a, proporcional: false };
+  }
+  /** Operario o administrativo según el departamento de Tango (01 Admin y Finanzas, 02 Comercial, 03 Técnica, 04 Compras y Logística = administrativos; 05 Operaciones = operarios). */
+  function grupoDe(departamento) {
+    const d = String(departamento || '').toUpperCase();
+    return !d ? null : /OPERACIONES/.test(d) ? 'operario' : 'administrativo';
+  }
+  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, novedadesDePedido, resumen, antiguedad, diasPorAntiguedad, diasDelAnio, ESCALA_LEY, grupoDe };
 });
