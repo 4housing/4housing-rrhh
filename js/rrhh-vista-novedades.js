@@ -23,13 +23,13 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Novedades: N, Tabla, Combo, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Novedades: N, Tabla, Combo, titulo } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Novedades', 'Novedades para importar en Delta: justificaciones, licencias, vacaciones, adelantos y descuentos');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las novedades hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { empleados: [], combo: null, filas: [], nombres: new Map(), uid: null, filtro: 'pend', empresa: 'todas', mes: mesHoy, grid: null };
-    const desc = new Map(N.CODIGOS.map(c => [c.codigo, c.descripcion]));
+    const desc = new Map(Object.values(C.POR_EMPRESA).flat().map(c => [c, C.DESCRIPCION[c] || '']));
     const $ = id => document.getElementById(id);
 
     $main.innerHTML = `
@@ -38,15 +38,14 @@
           <label>Empresa<select id="nv-empresa">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
           <label>Fecha<input type="date" id="nv-fecha" value="${hoyIso()}"></label>
           <label>Persona<span id="nv-persona"></span></label>
-          <label>Código<input type="text" id="nv-codigo" list="nv-codigos" style="width:130px" autocomplete="off"></label>
-          <datalist id="nv-codigos">${N.CODIGOS.map(c => '<option value="' + esc(c.codigo) + '">' + esc(c.descripcion) + '</option>').join('')}</datalist>
+          <label>Código (los habilitados en Delta)<select id="nv-codigo" style="min-width:190px"></select></label>
           <label>Cantidad<input type="text" id="nv-cant" inputmode="decimal" style="width:80px" placeholder="p. ej. 7,5"></label>
           <label>Valor<input type="text" id="nv-valor" inputmode="decimal" style="width:110px" placeholder="importe"></label>
           <label>Observaciones<input type="text" id="nv-obs" maxlength="200" size="30"></label>
           <button type="button" class="btn" id="nv-agregar">Agregar</button>
         </div>
         <div class="est" id="nv-msg" style="margin-top:8px"></div>
-        <p class="nota" style="margin-bottom:0">Cantidad = horas (o lo que use ese código en Delta); Valor = importe, para adelantos y descuentos. Cargá una de las dos. El código puede ser cualquiera de Delta, no solo los de la lista.
+        <p class="nota" style="margin-bottom:0">Cantidad = horas (o lo que use ese código en Delta); Valor = importe, para adelantos y descuentos. Cargá una de las dos. Los códigos son los habilitados hoy en cada empresa; si aparece uno nuevo en Delta se agrega a la lista (no se escribe a mano).
         Las <b>horas extra no se cargan acá</b>: las calcula Delta desde las fichadas depuradas.</p></div></div>` : '<div class="est av">Tu usuario puede ver las novedades pero no cargarlas.</div>'}
       <div class="barra">
         <label>Empresa<select id="nv-f-empresa"><option value="todas">Todas</option>${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
@@ -64,6 +63,7 @@
     const delFiltro = f => (est.empresa === 'todas' || f.empresa === est.empresa) && delMes(f);
     const visibles = () => est.filas.filter(f => delFiltro(f) && (est.filtro !== 'pend' || !f.exportado_en));
 
+    function llenarCodigos() { const e = $('nv-empresa'), c = $('nv-codigo'); if (e && c) { const actual = c.value; c.innerHTML = C.opciones(C.lista(e.value), actual, esc); } }
     function montarCombo() {
       const el = $('nv-persona'); if (!el || !Combo) return;
       est.combo = Combo.montar(el, { opciones: est.empleados.map(e => ({ legajo: e.legajo, nombre: e.nombre, depto: e.departamento ? e.departamento.replace(/^GERENCIA /, '') : '', egresado: !!e.fecha_egreso })) });
@@ -115,6 +115,7 @@
       est.filas = est.filas.filter(x => x.id !== f.id); pintar();
     });
 
+    llenarCodigos(); if ($('nv-empresa')) $('nv-empresa').addEventListener('change', llenarCodigos);
     const agregar = $('nv-agregar');
     if (agregar) agregar.addEventListener('click', async () => {
       if (!est.combo || est.combo.valor() == null) { msg('Elegí una persona de la lista (escribí el legajo, el apellido o el nombre).', 'mal'); return; }

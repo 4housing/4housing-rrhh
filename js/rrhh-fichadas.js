@@ -149,13 +149,13 @@
   // Códigos de novedad que justifican (o ya resuelven) un día sin fichadas.
   const JUSTIFICACION = { HSENF: 'Enfermedad', LICART: 'Licencia por ART', HSJUS: 'Horas justificadas', HSJUSVA: 'Horas justificadas', VACJOR: 'Vacaciones', VACM: 'Vacaciones',
     HSINJ: 'Ausencia injustificada (ya cargada)', LICSSDO: 'Licencia sin goce', LICCUIFAM: 'Licencia por cuidado familiar', MATERNIDAD: 'Maternidad', MATRIMONIO: 'Matrimonio', MATRIM: 'Matrimonio',
-    NACIMIENTO: 'Nacimiento', FALLECIM: 'Fallecimiento', EXAMEN: 'Examen', 'MÉDICO': 'Médico', TRAMITE: 'Trámite', SANGRE: 'Donación de sangre', MUDANZA: 'Mudanza', TEMPORAL: 'Temporal', EXCEDENCIA: 'Excedencia' };
+    NACIMIENTO: 'Nacimiento', PATERNIDAD: 'Paternidad', GREMIAL: 'Licencia gremial', FALLECIM: 'Fallecimiento', EXAMEN: 'Examen', 'MÉDICO': 'Médico', TRAMITE: 'Trámite', SANGRE: 'Donación de sangre', MUDANZA: 'Mudanza', TEMPORAL: 'Temporal', EXCEDENCIA: 'Excedencia' };
   const ACCION = ['ausente', 'fichada_unica', 'mas_de_dos', 'sin_horario', 'dia_sin_horario', 'revisar_feriado', 'salida_temprana', 'tarde'];
   const EXTRAS_ALTAS_MIN = 1800;                                    // más de 30 h de extras en el período = llamativo (se puede cambiar en la pantalla)
   /** 'revisar' = pide una decisión (falta algo, llegó tarde, feriado…) · 'extra' = solo hay horas extra por aprobar · 'ok' = no hace falta mirarlo.
    *  Una ausencia con novedad ese día (enfermedad, ART, vacaciones…) ya está resuelta. */
   const RESOLUCIONES = { completada: 'Completada', justificada: 'Justificada', no_justificada: 'Rechazada' };
-  const DE_ANOMALIA = ['fichada_unica', 'tarde', 'salida_temprana'];
+  const DE_ANOMALIA = ['fichada_unica', 'tarde', 'salida_temprana', 'ausente'];
   function clasificar(parte, codigos, resolucion) {
     const cod = (codigos || []).find(c => JUSTIFICACION[c]), justificacion = cod ? JUSTIFICACION[cod] : null;
     const resuelta = resolucion === 'justificada' || resolucion === 'no_justificada';     // alguien ya decidió sobre fichada única, llegada tarde o salida temprana
@@ -190,12 +190,13 @@
   /* ------------------------ qué se modificó y qué había antes ------------------------ */
   const horasFmt = min => (min / 60).toFixed(2).replace('.', ',');
   /**
-   * Anomalías que se resuelven en la solapa «Resolver anomalías»: una sola fichada, llegada tarde y salida temprana.
+   * Anomalías que se resuelven en la solapa «Resolver anomalías»: ausencia sin justificar, una sola fichada, llegada tarde y salida temprana.
    * → { items:[{tipo, corto, largo}], completar:{hora, motivo}|null }   (completar = hora sugerida para la fichada que falta; solo para fichada única)
    */
   const lapso = min => (min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : ''));
   function anomaliasDe(p) {
     const items = [];
+    if (p.marcas.includes('ausente') && !p.justificacion) items.push({ tipo: 'ausente', corto: 'Ausente', largo: 'No fichó en todo el día' + (p.esperadoMin ? ' (se esperaban ' + lapso(p.esperadoMin) + ')' : '') });
     if (p.marcas.includes('fichada_unica')) {
       const sug = (p.sugerencias || []).find(x => x.accion === 'agregar'), falta = sug ? sug.motivo.replace(/^Falta la /, '') : (hm(p.horas[0]) < 12 * 60 ? 'salida' : 'entrada');
       items.push({ tipo: 'fichada_unica', corto: 'Falta ' + falta, largo: 'Una sola fichada (' + p.horas[0] + '): falta la ' + falta });
@@ -250,6 +251,21 @@
     const e50 = (p.pagado && p.pagado['EXTRA 50%']) || 0, e100 = (p.pagado && p.pagado['EXTRA 100%']) || 0, g = diaSemana(p.fecha);
     return (g === 0 || g === 6 || (p.marcas || []).includes('feriado')) ? { sem50: 0, sem100: 0, efectivo: e50 + e100 } : { sem50: e50, sem100: e100, efectivo: 0 };
   }
+  /**
+   * Horas de ausentismo de un día, en minutos: lo que se esperaba trabajar y no se trabajó, separado en
+   *  · inj: ausencia sin aviso o injustificada y horas de menos sin justificar,
+   *  · just: ausencia justificada (enfermedad, ART, horas justificadas…) y horas de menos justificadas,
+   *  · vac: vacaciones (no cuentan como ausentismo).
+   * No cuenta feriados ni días sin horario, ni una fichada única (todavía sin decidir).
+   */
+  function ausentismoDia(p) {
+    const cero = { inj: 0, just: 0, vac: 0 }, esp = p.esperadoMin || 0;
+    if (!esp || (p.marcas || []).includes('feriado')) return cero;
+    if (p.marcas.includes('ausente')) { const k = celdaCalendario(p).clase; return k === 'vac' ? { ...cero, vac: esp } : k === 'justificada' ? { ...cero, just: esp } : { ...cero, inj: esp }; }
+    if (p.n === 1) return cero;
+    const falta = Math.max(0, esp - ((p.pagado && p.pagado['NORMAL 1']) || 0));
+    return p.resolucion === 'justificada' ? { ...cero, just: falta } : { ...cero, inj: falta };
+  }
   function celdaCalendario(p) {
     const cods = p.codigos || [], normal = p.pagado['NORMAL 1'] || 0, e50 = p.pagado['EXTRA 50%'] || 0, e100 = p.pagado['EXTRA 100%'] || 0;
     const extras = [e50 ? '+' + duracion(e50) + ' 50 %' : '', e100 ? '+' + duracion(e100) + ' 100 %' : ''].filter(Boolean).join(' · ');
@@ -270,5 +286,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });

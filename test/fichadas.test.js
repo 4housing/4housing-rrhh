@@ -194,7 +194,7 @@ test('anomaliasDe describe cada anomalía y sugiere la fichada que falta solo en
   const t = F.anomaliasDe({ ...diaAn(['09:40', '16:30']) });
   assert.deepStrictEqual(t.items.map(i => i.corto), ['Tarde 1 h 40 min', 'Salió antes 30 min'].map(x => x)); assert.strictEqual(t.completar, null);
   assert.deepStrictEqual(F.anomaliasDe({ ...diaAn(['08:00', '17:00']) }).items, []);
-  assert.deepStrictEqual(F.anomaliasDe({ ...diaAn([]) }).items, []);                                  // ausente: no es de esta solapa
+  assert.deepStrictEqual(F.anomaliasDe({ ...diaAn([]) }).items.map(i => i.tipo), ['ausente']);       // la ausencia sin justificar también se resuelve acá
 });
 test('clasificar: una anomalía justificada o rechazada deja de pedir decisión; completada se recalcula sola', () => {
   const p = diaAn(['09:40', '17:00']);
@@ -203,7 +203,9 @@ test('clasificar: una anomalía justificada o rechazada deja de pedir decisión;
   assert.strictEqual(F.clasificar(p, [], 'no_justificada').clase, 'ok');
   assert.strictEqual(F.clasificar(diaAn(['06:15']), [], 'justificada').clase, 'ok');
   const ausente = diaAn([]);
-  assert.strictEqual(F.clasificar(ausente, [], 'justificada').clase, 'revisar');                     // la resolución no tapa una ausencia
+  assert.strictEqual(F.clasificar(ausente, []).clase, 'revisar');                                     // ausente sin decidir: pide decisión
+  assert.strictEqual(F.clasificar(ausente, [], 'no_justificada').clase, 'ok');                       // dejada como injustificada: ya está decidida
+  assert.strictEqual(F.clasificar(ausente, ['HSENF']).clase, 'ok');                                  // con novedad de enfermedad ya está justificada
   assert.strictEqual(F.clasificar(diaAn(['09:40', '17:00']), [], 'completada').clase, 'revisar');      // «completada» no oculta nada: si sigue la anomalía, sigue pidiendo decisión
 });
 test('describirCambios incluye la resolución con motivo y quién autorizó', () => {
@@ -227,5 +229,22 @@ test('celdaCalendario: marcas de extra y detalle para el cursor', () => {
   const s = F.celdaCalendario({ fecha: '2030-03-09', pagado: { 'EXTRA 50%': 330, 'EXTRA 100%': 120 }, marcas: ['fin_de_semana'], n: 2, esperadoMin: 0, codigos: [] });
   assert.deepStrictEqual(s.marcas, ['efec']); assert.ok(s.detalle[0].includes('efectivo'));
   assert.deepStrictEqual(F.celdaCalendario({ fecha: '2030-03-04', pagado: { 'NORMAL 1': 480 }, marcas: [], n: 2, esperadoMin: 480, codigos: [] }).marcas, []);
+});
+
+test('ausentismoDia: ausencias y horas de menos, separando injustificado, justificado y vacaciones', () => {
+  const base = { fecha: '2030-03-04', marcas: [], n: 2, esperadoMin: 480, pagado: { 'NORMAL 1': 480 }, codigos: [] };
+  assert.deepStrictEqual(F.ausentismoDia(base), { inj: 0, just: 0, vac: 0 });
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['ausente'], n: 0, pagado: {} }), { inj: 480, just: 0, vac: 0 });                     // sin aviso
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['ausente'], n: 0, pagado: {}, codigos: ['HSENF'], justificacion: 'Enfermedad' }), { inj: 0, just: 480, vac: 0 });
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['ausente'], n: 0, pagado: {}, codigos: ['VACJOR'], justificacion: 'Vacaciones' }), { inj: 0, just: 0, vac: 480 });
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, pagado: { 'NORMAL 1': 390 } }), { inj: 90, just: 0, vac: 0 });                                 // llegó tarde
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, pagado: { 'NORMAL 1': 390 }, resolucion: 'justificada' }), { inj: 0, just: 90, vac: 0 });   // tarde justificada
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, n: 1, pagado: {} }), { inj: 0, just: 0, vac: 0 });                                            // fichada única: sin decidir
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['feriado'], esperadoMin: 0 }), { inj: 0, just: 0, vac: 0 });
+});
+test('anomaliasDe: la ausencia sin justificar aparece; con novedad, no', () => {
+  const aus = F.anomaliasDe({ ...diaAn([]) });
+  assert.deepStrictEqual(aus.items.map(i => i.tipo), ['ausente']); assert.strictEqual(aus.items[0].corto, 'Ausente'); assert.strictEqual(aus.completar, null);
+  assert.deepStrictEqual(F.anomaliasDe({ ...diaAn([]), justificacion: 'Enfermedad' }).items, []);
 });
 

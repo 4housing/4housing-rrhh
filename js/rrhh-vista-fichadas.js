@@ -31,13 +31,13 @@
   const fechaIso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Fichadas', 'Fichadas de Tango Fichadas: parte diario, resumen de la quincena, correcciones de RRHH y archivo depurado para Delta');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las fichadas hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { mes: mesHoy, q: hoy.getDate() <= 15 ? '1' : '2', fichadas: [], novGuard: [], legajos: new Map(), horarios: new Map(), feriados: new Set(), nombres: new Map(), perfiles: new Map(), dias: new Map(), just: new Map(),
-      partes: [], filtro: 'decision', vista: 'partes', limExtras: (() => { try { return Number(localStorage.getItem('rrhh-fichadas-extras-altas')) || 30; } catch (e) { return 30; } })(), abierto: null, selA: new Set(), anoFiltro: 'pend', anoTipo: 'todas', anoMotivo: '', anoAutorizo: '', anoFecha: '', gridAn: null, sel: new Set(), extFiltro: 'pend', extSemana: 'todas', gridEx: null, lectura: null, uid: null, grid: null, gridRes: null, resumen: [] };
+    const est = { mes: mesHoy, q: hoy.getDate() <= 15 ? '1' : '2', fichadas: [], novGuard: [], novImp: new Map(), legajos: new Map(), horarios: new Map(), feriados: new Set(), nombres: new Map(), perfiles: new Map(), dias: new Map(), just: new Map(),
+      partes: [], filtro: 'decision', vista: 'partes', limExtras: (() => { try { return Number(localStorage.getItem('rrhh-fichadas-extras-altas')) || 30; } catch (e) { return 30; } })(), abierto: null, selA: new Set(), anoFiltro: 'pend', anoTipo: 'todas', anoMotivo: '', anoAutorizo: '', anoFecha: '', anoCodigo: '', anoHoras: '', anoEmp: '4H', gridAn: null, sel: new Set(), extFiltro: 'pend', extSemana: 'todas', gridEx: null, lectura: null, uid: null, grid: null, gridRes: null, resumen: [] };
 
     $main.innerHTML = `
       <div class="card" id="fi-carga">
@@ -70,12 +70,12 @@
     // «Modificado»: marca amarilla; al acercar el cursor se ve qué había antes (recuadro flotante, para no ocupar lugar en la tabla)
     if (!$('fi-css')) { const st = document.createElement('style'); st.id = 'fi-css';
       st.textContent = '.mod{display:inline-block;background:#fff3c4;border:1px solid #e0c36a;color:#6b5200;border-radius:9px;padding:1px 8px;font-size:11.5px;font-weight:600;cursor:help}'
-        + '.cal{border-collapse:separate;border-spacing:1px;font-size:12.5px}.cal th{font-weight:600;font-size:11px;color:#4b5340;padding:3px 0;text-align:center;min-width:32px}.cal th.fin{background:#e7e5dc}.cal th.fer{background:#f0d9d3}'
-        + '.cal td{text-align:center;vertical-align:middle;height:36px;min-width:32px;border-radius:5px;position:relative;line-height:1.1;padding:1px 0;font-size:12px}.cal td.nom{text-align:left;white-space:nowrap;background:transparent;font-weight:600;padding:0 6px 0 2px;position:sticky;left:0;max-width:112px;width:112px;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;z-index:1;background:#f3f1e8}'
-        + '.cal td.c-ok{background:#d9eed0}.cal td.c-vac{background:#c9e8f7}.cal td.c-justificada{background:#ffb066;font-weight:600}.cal td.c-injustificada{background:#ff8a73;font-weight:600}.cal td.c-unica{background:#fff0b3;font-weight:700}.cal td.c-fer{background:#e5e2d8;color:#6a6a5a}.cal td.fin.c-vacio{background:#ece9df}.cal td.c-vacio{background:transparent}'
-        + '.cal td.pen{outline:2px solid #e0a800;outline-offset:-2px}.cal td.mod2::after{content:"";position:absolute;top:0;right:0;border-top:10px solid #d4a017;border-left:10px solid transparent}.cal td[data-pk]{cursor:pointer}'
+        + '.cal{border-collapse:separate;border-spacing:1px;font-size:12.5px;width:100%}.cal th{font-weight:600;font-size:11px;color:#4b5340;padding:3px 0;text-align:center;min-width:44px;background:#ecebe3;position:sticky;top:0;z-index:3}.cal thead th:first-child{left:0;z-index:5;min-width:0}.cal th.fin{background:#e7e5dc}.cal th.fer{background:#f0d9d3}'
+        + '.cal td{text-align:center;vertical-align:middle;height:38px;min-width:44px;border-radius:5px;position:relative;line-height:1.1;padding:1px 0;font-size:12.5px}.cal td.nom{text-align:left;white-space:nowrap;background:transparent;font-weight:600;padding:0 8px 0 4px;position:sticky;left:0;max-width:190px;width:190px;font-size:12px;overflow:hidden;text-overflow:ellipsis;z-index:1;background:#f3f1e8}'
+        + '.cal td.c-ok{background:#e1f0d9}.cal td.c-vac{background:#d6e9f8;color:#1d4f7a;font-weight:600}.cal td.c-justificada{background:#fde9c8;color:#7a5200;font-weight:600}.cal td.c-injustificada{background:#f7d3cd;color:#9b2c1e;font-weight:700}.cal td.c-unica{background:#fff3bf;color:#7a5d00;font-weight:700}.cal td.c-fer{background:#ecebe2;color:#6a6a5a}.cal td.fin.c-vacio{background:#ece9df}.cal td.c-vacio{background:transparent}'
+        + '.cal td.pen{outline:2px solid #d9b84a;outline-offset:-2px}.cal td.mod2::after{content:"";position:absolute;top:0;right:0;border-top:10px solid #d4a017;border-left:10px solid transparent}.cal td[data-pk]{cursor:pointer}'
         + '.cal .ex{display:block;font-size:9.5px;color:#1f5fa8;font-weight:600;line-height:1.1}.cal .me{display:block;font-size:9.5px;color:#c0392b;font-weight:600;line-height:1.1}.cal td.tot{background:transparent;font-weight:600;min-width:38px;font-size:11px}.cal td.c-injustificada,.cal td.c-justificada,.cal td.c-unica{font-size:9.5px;line-height:1.05;white-space:normal;word-break:break-word}.cal td.c-unica{font-size:13px}.cal tr.total td{font-weight:700;border-top:2px solid #cfcdbf;border-radius:0;height:30px}.cal .dots{display:block;font-size:9px;line-height:1;letter-spacing:1px;margin-top:1px}.cal .d50{color:#1f5fa8}.cal .d100{color:#7a3fa0}.cal .def{color:#d9822b}.cal .me{font-size:9px}'
-        + '#fi-tip{position:fixed;display:none;z-index:9999;max-width:470px;white-space:pre-line;background:#2f3a22;color:#fff;padding:9px 12px;border-radius:9px;font-size:12px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.25);pointer-events:none}';
+        + '@media (max-width:1100px){.cal td.nom{max-width:112px;width:112px;font-size:11.5px}.cal th{min-width:38px}.cal td{min-width:38px}.n-l{display:none}}@media (min-width:1101px){.n-c{display:none}}.cal td.aus{color:#9b2c1e}.cal thead th.aus{color:#9b2c1e}#fi-tip{position:fixed;display:none;z-index:9999;max-width:470px;white-space:pre-line;background:#2f3a22;color:#fff;padding:9px 12px;border-radius:9px;font-size:12px;line-height:1.5;box-shadow:0 6px 20px rgba(0,0,0,.25);pointer-events:none}';
       document.head.appendChild(st); }
     const viejo = document.getElementById('fi-tip'); if (viejo) viejo.remove();
     const tip = document.createElement('div'); tip.id = 'fi-tip'; document.body.appendChild(tip);
@@ -105,13 +105,15 @@
         est.fichadas = fich; est.dias = new Map(dias.map(d => [d.legajo + '|' + d.fecha, d]));
         est.novGuard = [];     // novedades cargadas en la app (sql/rrhh_07_novedades.sql): también justifican la ausencia; si la tabla todavía no existe, se sigue sin ellas
         try { est.novGuard = await traerTodo(sb, 'rrhh_novedades_carga', '*', q => q.gte('fecha', desde).lte('fecha', hasta)); } catch (e) { /* sin tabla de novedades */ }
+        est.novImp = new Map();   // novedades que ya están en Delta (las del informe «Novedades registradas» importado): también justifican la ausencia, sin subir el archivo
+        try { (await traerTodo(sb, 'rrhh_novedades', 'fecha,legajo,cod_novedad', q => q.gte('fecha', desde).lte('fecha', hasta))).forEach(n => { const k = n.legajo + '|' + n.fecha; if (!est.novImp.has(k)) est.novImp.set(k, []); est.novImp.get(k).push(String(n.cod_novedad || '').trim().toUpperCase()); }); } catch (e) { /* sin novedades importadas para el período */ }
         if (!est.perfiles.size) { try { const pf = await traerTodo(sb, 'perfiles', 'id,nombre,email'); est.perfiles = new Map(pf.map(x => [x.id, x.nombre || x.email || ''])); } catch (e) { /* sin acceso a perfiles: se muestra «RRHH» */ } }
       } catch (e) { $('fi-tabla').innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '. Si dice que una tabla no existe, falta correr <code>rrhh_06_fichadas.sql</code>.</div>'; return; }
       recalcular();
     }
     /** Novedades del archivo de Delta (si se subió) + las cargadas en la app para ese legajo y día. */
     function codigosDe(k) {
-      const g = est.novGuard.filter(n => n.legajo + '|' + n.fecha === k).map(n => n.codigo), a = est.just.get(k) || [];
+      const g = est.novGuard.filter(n => n.legajo + '|' + n.fecha === k).map(n => n.codigo), a = (est.just.get(k) || []).concat((est.novImp && est.novImp.get(k)) || []);
       return g.length || a.length ? [...a, ...g] : undefined;
     }
     function recalcular() {
@@ -156,7 +158,7 @@
     function pintar() {
       const t = est.partes, rev = t.filter(p => p.revisado), pen = pendientes();
       $('fi-resumen').innerHTML = '<div class="est ' + (pen.length ? 'av' : 'ok') + '" style="margin-bottom:10px">' + t.length + ' partes · <b>' + t.filter(p => !p.revisado && p.clase === 'ok').length + '</b> sin novedades (no hace falta mirarlos) · <b>'
-        + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados</div>';
+        + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados · novedades de Delta del período: <b>' + [...est.novImp.values()].reduce((n, l) => n + l.length, 0) + '</b>' + (est.novImp.size ? '' : ' (no hay importadas: si hubo licencias o enfermedades, importá las novedades en «Importar informes» para que justifiquen las ausencias)') + '</div>';
       pintarTabs();
       est.abierto && est.vista === 'resumen' ? (est.abierto = null, $('fi-panel').innerHTML = '') : 0;
       $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
@@ -190,24 +192,24 @@
       const fechas = fechasDelPeriodo(), porId = new Map(est.partes.map(p => [p.id, p])), legajos = [...new Set(est.partes.map(p => p.legajo))].sort((a, b) => a - b);
       const res = new Map(est.resumen.map(r => [r.legajo, r]));
       return { fechas, filas: legajos.map(l => ({ legajo: l, persona: est.nombres.get(l) || '(sin padrón)', resumen: res.get(l), celdas: fechas.map(f => { const p = porId.get(l + '|' + f); return p ? { p, c: F.celdaCalendario(p) } : null; }),
-        ...est.partes.filter(p => p.legajo === l).reduce((a, p) => { const x = F.extrasDia(p); a.sem50 += x.sem50; a.sem100 += x.sem100; a.efectivo += x.efectivo; return a; }, { sem50: 0, sem100: 0, efectivo: 0 }) })) };
+        ...est.partes.filter(p => p.legajo === l).reduce((a, p) => { const x = F.extrasDia(p), z = F.ausentismoDia(p); a.sem50 += x.sem50; a.sem100 += x.sem100; a.efectivo += x.efectivo; a.ausInj += z.inj; a.ausJust += z.just; return a; }, { sem50: 0, sem100: 0, efectivo: 0, ausInj: 0, ausJust: 0 }) })) };
     }
     function pintarCalendario() {
       const { fechas, filas } = matrizCalendario();
       const cab = fechas.map(f => { const d = new Date(f + 'T12:00:00'), g = d.getDay(); return '<th class="' + (g === 0 || g === 6 ? 'fin ' : '') + (est.feriados.has(f) ? 'fer' : '') + '"' + (est.feriados.has(f) ? ' title="Feriado"' : '') + '>' + DIAS3[g] + '<br><span style="font-weight:400">' + d.getDate() + '</span></th>'; }).join('');
-      const cuerpo = filas.map(r => '<tr><td class="nom" title="' + attr(r.legajo + ' - ' + r.persona) + '">' + esc(nombreCorto(r.persona)) + '</td>' + r.celdas.map((x, i) => {
+      const cuerpo = filas.map(r => '<tr><td class="nom" title="' + attr(r.legajo + ' - ' + r.persona) + '">' + '<span class="n-l">' + esc(r.persona) + '</span><span class="n-c">' + esc(nombreCorto(r.persona)) + '</span></td>' + r.celdas.map((x, i) => {
         const g = new Date(fechas[i] + 'T12:00:00').getDay(), fin = g === 0 || g === 6 ? ' fin' : '';
         if (!x) return '<td class="c-vacio' + fin + '"></td>';
         const p = x.p, c = x.c, tip = [r.persona + ' · ' + p.fecha.split('-').reverse().join('/') + ' (' + p.dia + ')', 'Fichadas: ' + (p.horas.length ? p.horas.join(' · ') : 'ninguna'),
           p.marcas.length ? p.marcas.map(m => (m === 'ausente' && p.justificacion ? 'Ausente — ' + p.justificacion : MARCAS[m] || m)).join(' · ') : '', 'Estado: ' + p.estadoTxt].concat(c.detalle || []).filter(Boolean).concat(p.cambios.modificado ? ['', 'MODIFICADO:'].concat(p.cambios.lineas) : []);
         return '<td class="tipc c-' + c.clase + fin + (!p.revisado && p.clase !== 'ok' ? ' pen' : '') + (p.cambios.modificado ? ' mod2' : '') + '" data-pk="' + esc(p.id) + '" data-tip="' + attr(tip.join('\n')) + '"><b>' + esc(c.texto) + '</b>'
           + (c.marcas && c.marcas.length ? '<span class="dots">' + c.marcas.map(m => '<span class="' + (m === '50' ? 'd50' : m === '100' ? 'd100' : 'def') + '">●</span>').join('') + '</span>' : '') + (c.menos ? '<span class="me">' + esc(c.menos) + '</span>' : '') + '</td>';
-      }).join('') + '<td class="tot">' + (r.resumen ? horasTxt(r.resumen.normalMin) : '') + '</td><td class="tot d50">' + horasTxt(r.sem50) + '</td><td class="tot d100">' + horasTxt(r.sem100) + '</td><td class="tot def">' + horasTxt(r.efectivo) + '</td></tr>').join('');
+      }).join('') + '<td class="tot">' + (r.resumen ? horasTxt(r.resumen.normalMin) : '') + '</td><td class="tot aus" title="' + attr('Sin aviso o injustificado: ' + (horasTxt(r.ausInj) || '0') + ' h · Justificado: ' + (horasTxt(r.ausJust) || '0') + ' h (las vacaciones no cuentan)') + '">' + horasTxt(r.ausInj + r.ausJust) + '</td><td class="tot d50">' + horasTxt(r.sem50) + '</td><td class="tot d100">' + horasTxt(r.sem100) + '</td><td class="tot def">' + horasTxt(r.efectivo) + '</td></tr>').join('');
       const sumaC = k => horasTxt(filas.reduce((n, r) => n + r[k], 0)), sumaN = horasTxt(filas.reduce((n, r) => n + (r.resumen ? r.resumen.normalMin : 0), 0));
-      const pieC = '<tr class="total"><td class="nom">TOTAL</td>' + fechas.map(() => '<td></td>').join('') + '<td class="tot">' + sumaN + '</td><td class="tot d50">' + sumaC('sem50') + '</td><td class="tot d100">' + sumaC('sem100') + '</td><td class="tot def">' + sumaC('efectivo') + '</td></tr>';
-      $('fi-tabla').innerHTML = filas.length ? '<div style="overflow:auto;max-width:100%"><table class="cal"><thead><tr><th></th>' + cab + '<th>Normal<br>(h)</th><th class="d50" title="Extras al 50 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>50 %</th><th class="d100" title="Extras al 100 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>100 %</th><th class="def" title="Extras de sábado, domingo o feriado: se pagan en efectivo, no pasan por el recibo">Sáb/Dom<br>Fer.</th></tr></thead><tbody>' + cuerpo + pieC + '</tbody></table></div>' : '<div class="empty">No hay partes en este período.</div>';
-      $('fi-nota').innerHTML = '<b>Calendario:</b> una fila por persona y una columna por día. <span style="background:#d9eed0;padding:0 6px;border-radius:4px">verde</span> horas trabajadas · <span class="d50" style="font-weight:700">●</span> extra al 50 % y <span class="d100" style="font-weight:700">●</span> extra al 100 % (lunes a viernes: van por recibo) · <span class="def" style="font-weight:700">●</span> extra de sábado, domingo o feriado (efectivo, no va por recibo): pasá el cursor para ver cuántas horas. Al final, una columna por cada tipo · <span style="color:#c0392b;font-weight:600">−1 h</span> horas de menos · '
-        + '<span style="background:#c9e8f7;padding:0 6px;border-radius:4px">Vac.</span> vacaciones · <span style="background:#ffb066;padding:0 6px;border-radius:4px">Aus J.</span> ausencia justificada (Enf., ART…) · <span style="background:#ff8a73;padding:0 6px;border-radius:4px">Aus. Inj.</span> ausencia injustificada o sin aviso · '
+      const pieC = '<tr class="total"><td class="nom">TOTAL</td>' + fechas.map(() => '<td></td>').join('') + '<td class="tot">' + sumaN + '</td><td class="tot aus">' + horasTxt(filas.reduce((n, r) => n + r.ausInj + r.ausJust, 0)) + '</td><td class="tot d50">' + sumaC('sem50') + '</td><td class="tot d100">' + sumaC('sem100') + '</td><td class="tot def">' + sumaC('efectivo') + '</td></tr>';
+      $('fi-tabla').innerHTML = filas.length ? '<div style="overflow:auto;max-width:100%;max-height:calc(100vh - 240px)"><table class="cal"><thead><tr><th></th>' + cab + '<th>Normal<br>(h)</th><th class="aus" title="Horas esperadas y no trabajadas en el período: ausencias (sin aviso y justificadas) y horas de menos. No cuenta vacaciones ni feriados. Pasá el cursor por la cifra de cada persona para ver el detalle">Ausen-<br>tismo</th><th class="d50" title="Extras al 50 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>50 %</th><th class="d100" title="Extras al 100 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>100 %</th><th class="def" title="Extras de sábado, domingo o feriado: se pagan en efectivo, no pasan por el recibo">Sáb/Dom<br>Fer.</th></tr></thead><tbody>' + cuerpo + pieC + '</tbody></table></div>' : '<div class="empty">No hay partes en este período.</div>';
+      $('fi-nota').innerHTML = '<b>Calendario:</b> una fila por persona y una columna por día. <span style="background:#e1f0d9;padding:0 6px;border-radius:4px">verde</span> horas trabajadas · <span class="d50" style="font-weight:700">●</span> extra al 50 % y <span class="d100" style="font-weight:700">●</span> extra al 100 % (lunes a viernes: van por recibo) · <span class="def" style="font-weight:700">●</span> extra de sábado, domingo o feriado (efectivo, no va por recibo): pasá el cursor para ver cuántas horas. Al final, una columna por cada tipo · <span style="color:#c0392b;font-weight:600">−1 h</span> horas de menos · '
+        + '<span style="background:#d6e9f8;padding:0 6px;border-radius:4px">Vac.</span> vacaciones · <span style="background:#fde9c8;padding:0 6px;border-radius:4px">Aus J.</span> ausencia justificada (Enf., ART…) · <span style="background:#f7d3cd;padding:0 6px;border-radius:4px">Aus. Inj.</span> ausencia injustificada o sin aviso (para justificarla, tocá el día y cargá una novedad) · '
         + '<b>?</b> una sola fichada · <b>Fer.</b> feriado · contorno amarillo = falta decidir · esquina amarilla = modificado. Pasá el cursor por un día para ver el detalle y tocá para corregirlo.';
     }
     function pintarResumen() {
@@ -273,25 +275,30 @@
     /* ---------------- resolver anomalías: fichada única, llegada tarde y salida temprana (etapa 1: las registra RRHH; el supervisor autoriza por fuera) ---------------- */
     const hoyIso = fechaIso(new Date());
     const pendAn = x => x.a.items.length > 0 && x.p.resolucion !== 'justificada' && x.p.resolucion !== 'no_justificada';
-    const TIPO_AN = { fichada_unica: ['fichada_unica'], horario: ['tarde', 'salida_temprana'] };
+    const TIPO_AN = { ausente: ['ausente'], fichada_unica: ['fichada_unica'], horario: ['tarde', 'salida_temprana'] };
+    const esAus = p => F.anomaliasDe(p).items.some(i => i.tipo === 'ausente');
     const filasAnom = () => est.partes.map(p => ({ p, a: F.anomaliasDe(p) })).filter(x => x.a.items.length || x.p.resolucion)
       .filter(x => est.anoFiltro === 'todas' || (est.anoFiltro === 'pend' ? pendAn(x) : !pendAn(x)))
       .filter(x => est.anoTipo === 'todas' || x.a.items.some(i => TIPO_AN[est.anoTipo].includes(i.tipo)))
-      .map(x => ({ ...x.p, pendAn: pendAn(x), anom: x.a.items.map(i => i.corto).join(' · ') || (x.p.resolucion === 'completada' ? 'Fichada completada' : ''), anomLargo: x.a.items.map(i => i.largo).join('\n'), completar: x.a.completar,
-        previstoTxt: x.p.previsto || '', estadoAn: pendAn(x) ? 'Pendiente' : F.RESOLUCIONES[x.p.resolucion] || '' }));
+      .map(x => ({ ...x.p, esAus: x.a.items.some(i => i.tipo === 'ausente'), pendAn: pendAn(x), anom: x.a.items.map(i => i.corto).join(' · ') || (x.p.resolucion === 'completada' ? 'Fichada completada' : ''), anomLargo: x.a.items.map(i => i.largo).join('\n'), completar: x.a.completar,
+        previstoTxt: x.p.previsto || '', estadoAn: pendAn(x) ? 'Pendiente' : (x.p.resolucion === 'no_justificada' && x.p.marcas.includes('ausente') ? 'Injustificada' : F.RESOLUCIONES[x.p.resolucion] || '') }));
     const anoMsg = (t, c) => { const e = $('an-msg'); if (e) { e.className = 'est ' + (c || ''); e.textContent = t || ''; } };
     function barraAnom() {
       const sel = est.partes.filter(p => est.selA.has(p.id)).length, vis = est.gridAn ? est.gridAn.filtradas().length : 0;
       const op = (v, t, cur) => '<option value="' + v + '"' + (v === cur ? ' selected' : '') + '>' + t + '</option>';
       $('fi-anobar').innerHTML = '<div class="barra"><label>Mostrar<select id="an-filtro">' + op('pend', 'Pendientes', est.anoFiltro) + op('hechas', 'Ya resueltas', est.anoFiltro) + op('todas', 'Todas', est.anoFiltro) + '</select></label>'
-        + '<label>Tipo<select id="an-tipo">' + op('todas', 'Todas', est.anoTipo) + op('fichada_unica', 'Fichada única', est.anoTipo) + op('horario', 'Llegada tarde o salida temprana', est.anoTipo) + '</select></label>'
+        + '<label>Tipo<select id="an-tipo">' + op('todas', 'Todas', est.anoTipo) + op('ausente', 'Ausencias', est.anoTipo) + op('fichada_unica', 'Fichada única', est.anoTipo) + op('horario', 'Llegada tarde o salida temprana', est.anoTipo) + '</select></label>'
         + '<button type="button" class="btn sec" data-fa="vis">Tildar los ' + vis + ' visibles</button><button type="button" class="btn sec" data-fa="nada">Destildar todo</button>'
         + '<span class="sp"></span><button type="button" class="btn sec" data-fa="planilla" title="Excel con las anomalías pendientes que se ven en la tabla (filtrá por persona o por supervisor), con columnas para que el supervisor autorice y firme">Planilla para el supervisor</button></div>'
         + (puedeEditar ? '<div class="barra"><label>Motivo (obligatorio)<input type="text" id="an-motivo" maxlength="200" size="26" value="' + attr(est.anoMotivo) + '" placeholder="p. ej. Turno médico"></label>'
           + '<label>Autorizó (supervisor)<input type="text" id="an-autorizo" maxlength="100" size="16" value="' + attr(est.anoAutorizo) + '"></label>'
-          + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label><span class="sp"></span>'
-          + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó">Justificar los tildados (' + sel + ')</button>'
-          + '<button type="button" class="btn sec" data-fa="no"' + (sel ? '' : ' disabled') + ' title="Queda registrado que se vio y no se justifica">Rechazar los tildados</button>'
+          + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label></div>'
+          + '<div class="barra" title="Solo para justificar ausencias: se carga una novedad para Delta con el motivo"><b style="align-self:center">Ausencias:</b>'
+          + '<label>Código de la novedad<select id="an-codigo" style="min-width:190px">' + (C ? C.opciones(C.paraJustificar(est.anoEmp, F.JUSTIFICACION), est.anoCodigo, esc) : '') + '</select></label>'
+          + '<label>Horas por día<input type="text" id="an-horas" inputmode="decimal" style="width:80px" value="' + attr(est.anoHoras) + '" placeholder="las del horario"></label>'
+          + '<label>Empresa<select id="an-emp">' + (N ? Object.entries(N.EMPRESAS).map(([k, v]) => op(k, v, est.anoEmp)).join('') : '') + '</select></label><span class="sp"></span>'
+          + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó. En las ausencias, además carga la novedad (código y horas) para Delta">Justificar los tildados (' + sel + ')</button>'
+          + '<button type="button" class="btn sec" data-fa="no"' + (sel ? '' : ' disabled') + ' title="Queda registrado que se vio y no se justifica. En las ausencias significa que quedan injustificadas: no se computan las horas y no se carga nada en Delta">Rechazar / dejar injustificada</button>'
           + '<button type="button" class="btn sec" data-fa="comp"' + (sel ? '' : ' disabled') + ' title="Agrega la fichada que falta con la hora sugerida (solo para fichada única). Hace falta motivo">Completar los tildados</button></div>' : '')
         + '<div class="est" id="an-msg" style="margin-bottom:8px"></div>';
     }
@@ -301,7 +308,7 @@
         { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.selA.has(p.id) ? 'tildado' : ''), valor: p => (est.selA.has(p.id) ? 0 : 1),
           html: p => '<input type="checkbox" data-sela="' + esc(p.id) + '"' + (est.selA.has(p.id) ? ' checked' : '') + (puedeEditar && p.pendAn ? '' : ' disabled') + ' aria-label="Tildar este día">' },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona, html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
-        { k: 'acc', titulo: '', cls: 'izq', min: 236, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('just', 'Justificar', p.id) + btn('no', 'Rechazar', p.id)) },
+        { k: 'acc', titulo: '', cls: 'izq', min: 236, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('just', 'Justificar', p.id, p.esAus ? 'Carga una novedad para Delta con el código y las horas de arriba' : '') + btn('no', p.esAus ? 'Injustificada' : 'Rechazar', p.id, p.esAus ? 'No se computan las horas y no se carga nada en Delta' : '')) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
         { k: 'anom', titulo: 'Anomalía', cls: 'izq', min: 150, fijo: true, texto: p => p.anom, html: p => '<span title="' + attr((p.anomLargo ? p.anomLargo + '\n' : '') + (p.previstoTxt ? 'Horario previsto: ' + p.previstoTxt : '')) + '">' + esc(p.anom) + '</span>' },
@@ -311,25 +318,37 @@
         pie: rows => ['', 'TOTAL · ' + rows.length + ' días', '', '', '', '', ''] });
       est.gridAn.render(filasAnom()); barraAnom();
       $('fi-nota').innerHTML = '<b>Cómo se resuelve:</b> cada fila es un día con una sola fichada, llegada tarde o salida temprana. Completá <b>Motivo</b> y <b>Autorizó</b> arriba (una vez) y usá los botones de la fila: <b>Completar</b> agrega la fichada que falta (con la hora sugerida del horario; queda como «Modificado»), '
-        + '<b>Justificar</b> registra que el supervisor lo autorizó y <b>Rechazar</b> que se vio y no se justifica; ambos sacan la anomalía de pendientes. Para varios a la vez, tildalos. «Planilla para el supervisor» baja un Excel para que lo autorice y firme. '
+        + '<b>Justificar</b> registra que el supervisor lo autorizó y <b>Rechazar</b> que se vio y no se justifica; ambos sacan la anomalía de pendientes. <b>Ausencias:</b> «Justificar» carga una novedad para Delta (con el código y las horas de la segunda fila de campos) y la ausencia pasa a justificada; «Injustificada» no carga nada: esas horas simplemente no se computan. Para varios a la vez, tildalos. «Planilla para el supervisor» baja un Excel para que lo autorice y firme. '
         + 'Esto registra la decisión en la app; cómo se refleja en Delta (por ejemplo con una novedad de horas justificadas) está pendiente de confirmar con RRHH. Pasá el cursor por la anomalía para ver el horario previsto.';
     }
     async function resolverAnom(dias, modo) {
       const motivo = (est.anoMotivo || '').trim(), aut = (est.anoAutorizo || '').trim(), fec = est.anoFecha || hoyIso;
       if (!dias.length) { anoMsg('Tildá al menos un día.', 'av'); return; }
       if (modo !== 'des') {
-        if (!motivo) { anoMsg('Escribí el motivo (arriba) antes de resolver.', 'mal'); return; }
+        if (modo !== 'no' && !motivo) { anoMsg('Escribí el motivo (arriba) antes de resolver.', 'mal'); return; }
         if (modo === 'just' && !aut) { anoMsg('Escribí quién autorizó (el supervisor) para justificar.', 'mal'); return; }
+        if (modo === 'just' && dias.some(esAus) && !(est.anoCodigo || '').trim()) { anoMsg('Para justificar una ausencia elegí el código de la novedad (por ejemplo HSENF).', 'mal'); return; }
       }
-      const verbo = { just: 'Justificar', no: 'Rechazar', comp: 'Completar la fichada de', des: 'Deshacer la resolución de' }[modo];
+      const verbo = { just: 'Justificar', no: 'Rechazar o dejar injustificada', comp: 'Completar la fichada de', des: 'Deshacer la resolución de' }[modo];
       if (dias.length > 1 && !window.confirm(verbo + ' ' + dias.length + ' días' + (modo === 'comp' ? ' (solo los que tienen una sola fichada)' : '') + '. ¿Seguir?')) return;
       try {
-        const ahora = new Date().toISOString(), filasDb = []; let omitidos = 0;
+        const ahora = new Date().toISOString(), filasDb = [], nuevas = []; let omitidos = 0, repetidas = 0;
+        const cod = (est.anoCodigo || '').trim().toUpperCase();
         for (const p of dias) {
+          if (modo === 'just' && esAus(p)) {                   // justificar una ausencia = cargar la novedad para Delta (las injustificadas no cargan nada)
+            const n = N.normalizar({ empresa: est.anoEmp || '4H', fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: est.anoHoras ? est.anoHoras : (p.esperadoMin || 0) / 60, valor: '', observaciones: (motivo + (aut ? ' · autorizó ' + aut : '')).slice(0, 200), origen: 'fichadas' });
+            const errs = N.validar(n); if (errs.length) throw new Error(p.persona + ' ' + p.fecha.split('-').reverse().join('/') + ': ' + errs.join(' '));
+            if (N.duplicada(n, est.novGuard)) repetidas++; else nuevas.push(n);
+          }
           if (modo === 'comp') { const c = F.anomaliasDe(p).completar; if (!c) { omitidos++; continue; } await agregar(p, c.hora, motivo); }
           filasDb.push(modo === 'des'
             ? { legajo: p.legajo, fecha: p.fecha, resolucion: null, motivo: null, autorizo: null, autorizo_fecha: null, resuelto_por: est.uid, resuelto_en: ahora }
             : { legajo: p.legajo, fecha: p.fecha, resolucion: modo === 'comp' ? 'completada' : modo === 'just' ? 'justificada' : 'no_justificada', motivo, autorizo: aut || null, autorizo_fecha: aut ? fec : null, resuelto_por: est.uid, resuelto_en: ahora });
+        }
+        if (nuevas.length) {
+          const ins = await sb.from('rrhh_novedades_carga').insert(nuevas).select();
+          if (ins.error) throw new Error(ins.error.message + ' — ¿se corrieron rrhh_07_novedades.sql y rrhh_08_vacaciones.sql en Supabase?');
+          est.novGuard.push(...ins.data);
         }
         for (let i = 0; i < filasDb.length; i += 200) {
           const { data, error } = await sb.from('rrhh_partes_dia').upsert(filasDb.slice(i, i + 200), { onConflict: 'legajo,fecha' }).select();
@@ -337,11 +356,13 @@
           (data || []).forEach(d => est.dias.set(d.legajo + '|' + d.fecha, d));
         }
         dias.forEach(p => est.selA.delete(p.id)); recalcular();
-        anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + '.', 'ok');
+        anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + (nuevas.length ? ' · ' + nuevas.length + ' novedad' + (nuevas.length === 1 ? '' : 'es') + ' para Delta (pantalla Novedades)' : '') + (repetidas ? ' · ' + repetidas + ' ya tenían esa novedad' : '') + '.', 'ok');
       } catch (e) { anoMsg('No se pudo guardar: ' + e.message, 'mal'); }
     }
-    $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; });
+    $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; else if (ev.target.id === 'an-codigo') est.anoCodigo = ev.target.value; else if (ev.target.id === 'an-horas') est.anoHoras = ev.target.value; });
     $('fi-anobar').addEventListener('change', ev => {
+      if (ev.target.id === 'an-emp') { est.anoEmp = ev.target.value; est.anoCodigo = ''; barraAnom(); return; }
+      if (ev.target.id === 'an-codigo') { est.anoCodigo = ev.target.value; return; }
       if (ev.target.id !== 'an-filtro' && ev.target.id !== 'an-tipo') return;
       if (ev.target.id === 'an-filtro') est.anoFiltro = ev.target.value; else est.anoTipo = ev.target.value;
       est.gridAn.render(filasAnom()); barraAnom();
@@ -450,7 +471,7 @@
         ${p.cambios.modificado ? '<div class="est av" style="margin-top:12px"><b>Modificado.</b> Qué había antes y qué cambió:<br>' + p.cambios.lineas.map(esc).join('<br>') + '</div>' : ''}
         ${puedeEditar && N ? `<div class="barra" style="margin-top:14px"><b>Cargar novedad de este día</b>
           <label>Empresa<select id="fp-nemp">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
-          <label>Código<input type="text" id="fp-ncod" list="fp-ncods" style="width:120px" autocomplete="off"></label><datalist id="fp-ncods">${N.CODIGOS.map(c => '<option value="' + esc(c.codigo) + '">' + esc(c.descripcion) + '</option>').join('')}</datalist>
+          <label>Código<select id="fp-ncod" style="min-width:170px">${C.opciones(C.lista('4H'), '', esc)}</select></label>
           <label>Cantidad<input type="text" id="fp-ncant" inputmode="decimal" style="width:70px" value="${p.esperadoMin ? horasTxt(p.esperadoMin).replace(/,00$/, '') : ''}"></label>
           <label>Observaciones<input type="text" id="fp-nobs" maxlength="200" size="26"></label><button type="button" class="btn sec" id="fp-nov">Cargar novedad</button>
           ${est.novGuard.filter(n => n.legajo === p.legajo && n.fecha === p.fecha).map(n => '<span class="est ok">' + esc(n.codigo + ' ' + Number(n.cantidad || n.valor)) + '</span>').join(' ')}</div>` : ''}
@@ -473,6 +494,7 @@
       if (error) throw new Error(error.message);
       const i = est.fichadas.findIndex(x => x.id === id); if (i >= 0 && data[0]) est.fichadas[i] = data[0];
     }
+    $('fi-panel').addEventListener('change', ev => { if (ev.target.id === 'fp-nemp') { const c = $('fp-ncod'); if (c) c.innerHTML = C.opciones(C.lista(ev.target.value), '', esc); } });
     $('fi-panel').addEventListener('click', async ev => {
       const b = ev.target.closest('button'); if (!b || !est.abierto) return;
       const p = est.partes.find(x => x.id === est.abierto);
@@ -558,8 +580,8 @@
     $('fi-xlsx').addEventListener('click', () => {
       if (est.vista === 'calendario') {
         const { fechas, filas } = matrizCalendario();
-        const aoa = [['Legajo', 'Persona', ...fechas.map(f => { const d = new Date(f + 'T12:00:00'); return DIAS3[d.getDay()] + ' ' + d.getDate(); }), 'Normal (h)', 'Extra 50 % (h, recibo)', 'Extra 100 % (h, recibo)', 'Sáb/Dom/Feriado (h, efectivo)']].concat(filas.map(r => [r.legajo, r.persona,
-          ...r.celdas.map(x => (x ? [x.c.texto, x.c.extras, x.c.menos].filter(Boolean).join(' ') : '')), r.resumen ? horasTxt(r.resumen.normalMin) : '', horasTxt(r.sem50), horasTxt(r.sem100), horasTxt(r.efectivo)]));
+        const aoa = [['Legajo', 'Persona', ...fechas.map(f => { const d = new Date(f + 'T12:00:00'); return DIAS3[d.getDay()] + ' ' + d.getDate(); }), 'Normal (h)', 'Ausentismo (h)', 'Extra 50 % (h, recibo)', 'Extra 100 % (h, recibo)', 'Sáb/Dom/Feriado (h, efectivo)']].concat(filas.map(r => [r.legajo, r.persona,
+          ...r.celdas.map(x => (x ? [x.c.texto, x.c.extras, x.c.menos].filter(Boolean).join(' ') : '')), r.resumen ? horasTxt(r.resumen.normalMin) : '', horasTxt(r.ausInj + r.ausJust), horasTxt(r.sem50), horasTxt(r.sem100), horasTxt(r.efectivo)]));
         const wbc = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wbc, XLSX.utils.aoa_to_sheet(aoa), 'Calendario'); XLSX.writeFile(wbc, 'calendario_fichadas.xlsx'); return;
       }
       const g = est.vista === 'partes' ? est.grid : est.vista === 'extras' ? est.gridEx : est.vista === 'anomalias' ? est.gridAn : est.gridRes; if (!g) return; const fl = g.filtradas(), cols = est.columnas;
