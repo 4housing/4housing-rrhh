@@ -23,11 +23,11 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Novedades: N, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Novedades: N, Tabla, Combo, titulo } = ctx;
     titulo('Vacaciones', 'Saldos y pedidos de vacaciones, aprobación y novedades para Delta');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las vacaciones hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
-    const est = { saldos: [], pedidos: [], novVac: [], nombres: new Map(), feriados: new Set(), uid: null, vista: 'pedidos', anio: hoy.getFullYear(), grid: null, gen: null };
+    const est = { empleados: [], comboVa: null, comboVs: null, saldos: [], pedidos: [], novVac: [], nombres: new Map(), feriados: new Set(), uid: null, vista: 'pedidos', anio: hoy.getFullYear(), grid: null, gen: null };
     const $ = id => document.getElementById(id);
     const nombre = l => est.nombres.get(l) || '(sin padrón)';
 
@@ -46,8 +46,8 @@
         const [sal, ped, nv, emp, fer] = await Promise.all([
           traerTodo(sb, 'rrhh_vac_saldos', '*', ['anio', 'legajo']), traerTodo(sb, 'rrhh_vac_pedidos', '*', ['desde', 'legajo', 'id']),
           traerTodo(sb, 'rrhh_novedades_carga', 'id,vac_pedido', ['id'], q => q.not('vac_pedido', 'is', null)),
-          traerTodo(sb, 'rrhh_empleados', 'legajo,nombre', ['legajo']), traerTodo(sb, 'rrhh_feriados', '*', ['fecha'])]);
-        Object.assign(est, { saldos: sal, pedidos: ped, novVac: nv, nombres: new Map(emp.map(e => [e.legajo, e.nombre])), feriados: new Set(fer.map(f => f.fecha)) });
+          traerTodo(sb, 'rrhh_empleados', '*', ['legajo']), traerTodo(sb, 'rrhh_feriados', '*', ['fecha'])]);
+        Object.assign(est, { saldos: sal, pedidos: ped, novVac: nv, empleados: emp, nombres: new Map(emp.map(e => [e.legajo, e.nombre])), feriados: new Set(fer.map(f => f.fecha)) });
       } catch (e) { $('va-tabla').innerHTML = '<div class="empty">No pude cargar las vacaciones: ' + esc(e.message) + '<br>¿Se corrieron <code>sql/rrhh_07_novedades.sql</code> y <code>sql/rrhh_08_vacaciones.sql</code> en Supabase?</div>'; return; }
       pintar();
     }
@@ -58,7 +58,7 @@
       $('va-form').innerHTML = est.vista === 'pedidos'
         ? `<div class="card"><div class="card-h"><h3>Cargar un pedido de vacaciones</h3></div><div class="card-b"><div class="barra">
             <label>Empresa<select id="va-empresa">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
-            <label>Legajo<input type="number" id="va-legajo" min="1" step="1" style="width:90px"></label>
+            <label>Persona<span id="va-persona"></span></label>
             <label>Desde<input type="date" id="va-desde"></label><label>Hasta<input type="date" id="va-hasta"></label>
             <label>Días (los escribís vos)<input type="text" id="va-dias" inputmode="decimal" style="width:70px"></label>
             <label>Código<input type="text" id="va-codigo" list="va-codigos" style="width:100px" autocomplete="off"></label><datalist id="va-codigos"><option value="VACJOR"><option value="VACM"></datalist>
@@ -67,26 +67,33 @@
             <p class="nota" style="margin-bottom:0">El pedido nace en «Pedido». Después se registra la aprobación del jefe y la de RRHH; al aprobar, se generan las novedades en Novedades. «Cantidad por día» es lo que lleva cada día de vacaciones en Delta (para ese código).</p></div></div>`
         : `<div class="card"><div class="card-h"><h3>Cargar o corregir el saldo de un año</h3></div><div class="card-b"><div class="barra">
             <label>Empresa<select id="vs-empresa">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
-            <label>Legajo<input type="number" id="vs-legajo" min="1" step="1" style="width:90px"></label><label>Año<input type="number" id="vs-anio" value="${est.anio}" style="width:80px"></label>
+            <label>Persona<span id="vs-persona"></span></label><label>Año<input type="number" id="vs-anio" value="${est.anio}" style="width:80px"></label>
             <label>Días que le corresponden<input type="text" id="vs-dias" inputmode="decimal" style="width:90px"></label><label>Nota<input type="text" id="vs-nota" maxlength="200" size="30"></label>
             <button type="button" class="btn" id="vs-guardar">Guardar saldo</button></div>
             <p class="nota" style="margin-bottom:0">Los días que le corresponden los escribe RRHH (la pantalla «Legajos» muestra los que da la escala de la ley, para comparar). Cada año se carga aparte y las vacaciones se toman primero del año más viejo. Si ya hay un saldo de ese legajo y año, se reemplaza.</p></div></div>`;
     }
-    async function accion(fn, ok) { try { await fn(); if (ok) msg(ok, 'ok'); } catch (e) { msg('No se pudo guardar: ' + e.message, 'mal'); } }
+    const opcionesPersonas = () => est.empleados.map(e => ({ legajo: e.legajo, nombre: e.nombre, depto: ({ 'GERENCIA ADMIN Y FINANZAS': 'Admin y Finanzas', 'GERENCIA COMERCIAL': 'Comercial', 'GERENCIA TECNICA': 'Técnica', 'GERENCIA COMPRAS Y LOGISTICA': 'Compras y Logística', 'GERENCIA OPERACIONES': 'Operaciones' })[e.departamento] || e.departamento || '', egresado: !!e.fecha_egreso }));
+    function montarCombos() {
+      const a = $('va-persona'), b = $('vs-persona');
+      est.comboVa = a && Combo ? Combo.montar(a, { opciones: opcionesPersonas() }) : null;
+      est.comboVs = b && Combo ? Combo.montar(b, { opciones: opcionesPersonas() }) : null;
+    }
+    async function accion(fn, ok) { try { const r = await fn(); if (ok && r !== false) msg(ok, 'ok'); } catch (e) { msg('No se pudo guardar: ' + e.message, 'mal'); } }
     $('va-form').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
       if (b.id === 'va-agregar') accion(async () => {
-        const p = V.normalizarPedido({ empresa: $('va-empresa').value, legajo: $('va-legajo').value, desde: $('va-desde').value, hasta: $('va-hasta').value, dias: $('va-dias').value, codigo: $('va-codigo').value, cantidad: $('va-cant').value, observaciones: $('va-obs').value });
-        const errs = V.validarPedido(p); if (errs.length) { msg(errs.join(' '), 'mal'); return; }
-        if (!est.nombres.has(p.legajo) && !window.confirm('El legajo ' + p.legajo + ' no figura en el padrón. ¿Cargarlo igual?')) return;
+        if (!est.comboVa || est.comboVa.valor() == null) { msg('Elegí una persona de la lista (escribí el legajo, el apellido o el nombre).', 'mal'); return false; }
+        const p = V.normalizarPedido({ empresa: $('va-empresa').value, legajo: est.comboVa ? est.comboVa.valor() : '', desde: $('va-desde').value, hasta: $('va-hasta').value, dias: $('va-dias').value, codigo: $('va-codigo').value, cantidad: $('va-cant').value, observaciones: $('va-obs').value });
+        const errs = V.validarPedido(p); if (errs.length) { msg(errs.join(' '), 'mal'); return false; }
         const sup = est.pedidos.find(x => x.empresa === p.empresa && x.legajo === p.legajo && ['pedido', 'aprobado_jefe', 'aprobado'].includes(x.estado) && x.desde <= p.hasta && x.hasta >= p.desde);
-        if (sup && !window.confirm('Ya hay un pedido de ese legajo (' + dmy(sup.desde) + ' al ' + dmy(sup.hasta) + ', ' + V.ESTADOS[sup.estado] + ') que se superpone. ¿Cargar igual?')) return;
+        if (sup && !window.confirm('Ya hay un pedido de ese legajo (' + dmy(sup.desde) + ' al ' + dmy(sup.hasta) + ', ' + V.ESTADOS[sup.estado] + ') que se superpone. ¿Cargar igual?')) return false;
         const { data, error } = await sb.from('rrhh_vac_pedidos').insert(p).select(); if (error) throw new Error(error.message);
         est.pedidos.push(data[0]); ['va-dias', 'va-obs'].forEach(i => { $(i).value = ''; }); pintar();
       }, 'Pedido cargado.');
       if (b.id === 'vs-guardar') accion(async () => {
-        const s = V.normalizarSaldo({ empresa: $('vs-empresa').value, legajo: $('vs-legajo').value, anio: $('vs-anio').value, dias: $('vs-dias').value, nota: $('vs-nota').value });
-        const errs = V.validarSaldo(s); if (errs.length) { msg(errs.join(' '), 'mal'); return; }
+        if (!est.comboVs || est.comboVs.valor() == null) { msg('Elegí una persona de la lista (escribí el legajo, el apellido o el nombre).', 'mal'); return false; }
+        const s = V.normalizarSaldo({ empresa: $('vs-empresa').value, legajo: est.comboVs ? est.comboVs.valor() : '', anio: $('vs-anio').value, dias: $('vs-dias').value, nota: $('vs-nota').value });
+        const errs = V.validarSaldo(s); if (errs.length) { msg(errs.join(' '), 'mal'); return false; }
         const { data, error } = await sb.from('rrhh_vac_saldos').upsert({ ...s, actualizado_por: est.uid, actualizado_en: new Date().toISOString() }, { onConflict: 'empresa,legajo,anio' }).select(); if (error) throw new Error(error.message);
         est.saldos = est.saldos.filter(x => !(x.empresa === s.empresa && x.legajo === s.legajo && x.anio === s.anio)).concat(data); est.anio = s.anio; pintar();
       }, 'Saldo guardado.');
@@ -107,7 +114,7 @@
     }
     function pintar() {
       document.querySelectorAll('[data-tab]').forEach(b => { b.className = 'btn' + (b.dataset.tab === est.vista ? '' : ' sec'); });
-      pintarForm(); $('va-panel').innerHTML = '';
+      pintarForm(); montarCombos(); $('va-panel').innerHTML = '';
       if (est.vista === 'pedidos') {
         const cols = [
           { k: 'desde', titulo: 'Desde', cls: 'izq', sticky: true, min: 90, texto: f => dmy(f.desde), valor: f => f.desde }, { k: 'hasta', titulo: 'Hasta', cls: 'izq', min: 90, texto: f => dmy(f.hasta), valor: f => f.hasta },

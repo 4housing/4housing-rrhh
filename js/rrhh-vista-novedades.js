@@ -23,12 +23,12 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Novedades: N, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Novedades: N, Tabla, Combo, titulo } = ctx;
     titulo('Novedades', 'Novedades para importar en Delta: justificaciones, licencias, vacaciones, adelantos y descuentos');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las novedades hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { filas: [], nombres: new Map(), uid: null, filtro: 'pend', empresa: 'todas', mes: mesHoy, grid: null };
+    const est = { empleados: [], combo: null, filas: [], nombres: new Map(), uid: null, filtro: 'pend', empresa: 'todas', mes: mesHoy, grid: null };
     const desc = new Map(N.CODIGOS.map(c => [c.codigo, c.descripcion]));
     const $ = id => document.getElementById(id);
 
@@ -37,7 +37,7 @@
         <div class="barra">
           <label>Empresa<select id="nv-empresa">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
           <label>Fecha<input type="date" id="nv-fecha" value="${hoyIso()}"></label>
-          <label>Legajo<input type="number" id="nv-legajo" min="1" step="1" style="width:90px"></label>
+          <label>Persona<span id="nv-persona"></span></label>
           <label>Código<input type="text" id="nv-codigo" list="nv-codigos" style="width:130px" autocomplete="off"></label>
           <datalist id="nv-codigos">${N.CODIGOS.map(c => '<option value="' + esc(c.codigo) + '">' + esc(c.descripcion) + '</option>').join('')}</datalist>
           <label>Cantidad<input type="text" id="nv-cant" inputmode="decimal" style="width:80px" placeholder="p. ej. 7,5"></label>
@@ -64,12 +64,16 @@
     const delFiltro = f => (est.empresa === 'todas' || f.empresa === est.empresa) && delMes(f);
     const visibles = () => est.filas.filter(f => delFiltro(f) && (est.filtro !== 'pend' || !f.exportado_en));
 
+    function montarCombo() {
+      const el = $('nv-persona'); if (!el || !Combo) return;
+      est.combo = Combo.montar(el, { opciones: est.empleados.map(e => ({ legajo: e.legajo, nombre: e.nombre, depto: e.departamento ? e.departamento.replace(/^GERENCIA /, '') : '', egresado: !!e.fecha_egreso })) });
+    }
     async function cargar() {
       $('nv-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       try {
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
-        const [nov, emp] = await Promise.all([traerTodo(sb, 'rrhh_novedades_carga', '*', ['fecha', 'legajo', 'id']), traerTodo(sb, 'rrhh_empleados', 'legajo,nombre', ['legajo'])]);
-        est.nombres = new Map(emp.map(e => [e.legajo, e.nombre])); est.filas = nov; pintar();
+        const [nov, emp] = await Promise.all([traerTodo(sb, 'rrhh_novedades_carga', '*', ['fecha', 'legajo', 'id']), traerTodo(sb, 'rrhh_empleados', '*', ['legajo'])]);
+        est.empleados = emp; est.nombres = new Map(emp.map(e => [e.legajo, e.nombre])); est.filas = nov; pintar(); montarCombo();
       } catch (e) {
         $('nv-tabla').innerHTML = '<div class="empty">No pude cargar las novedades: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_07_novedades.sql</code> en Supabase?</div>';
       }
@@ -113,9 +117,9 @@
 
     const agregar = $('nv-agregar');
     if (agregar) agregar.addEventListener('click', async () => {
-      const n = N.normalizar({ empresa: $('nv-empresa').value, fecha: $('nv-fecha').value, legajo: $('nv-legajo').value, codigo: $('nv-codigo').value, cantidad: $('nv-cant').value, valor: $('nv-valor').value, observaciones: $('nv-obs').value, origen: 'manual' });
+      if (!est.combo || est.combo.valor() == null) { msg('Elegí una persona de la lista (escribí el legajo, el apellido o el nombre).', 'mal'); return; }
+      const n = N.normalizar({ empresa: $('nv-empresa').value, fecha: $('nv-fecha').value, legajo: est.combo ? est.combo.valor() : '', codigo: $('nv-codigo').value, cantidad: $('nv-cant').value, valor: $('nv-valor').value, observaciones: $('nv-obs').value, origen: 'manual' });
       const errs = N.validar(n); if (errs.length) { msg(errs.join(' '), 'mal'); return; }
-      if (!est.nombres.has(n.legajo) && !window.confirm('El legajo ' + n.legajo + ' no figura en el padrón. ¿Cargarla igual?')) return;
       if (N.duplicada(n, est.filas) && !window.confirm('Ya hay una novedad ' + n.codigo + ' para el legajo ' + n.legajo + ' el ' + dmy(n.fecha) + '. ¿Cargar otra igual?')) return;
       agregar.disabled = true;
       try {
