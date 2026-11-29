@@ -1,0 +1,75 @@
+/* ==========================================================================
+   RRHH · bono de proyecto (montaje o posventa): días de cada persona, valor del bono y costo total de mandar gente con personal propio. Lógica pura, sin DOM ni base.
+   Sigue el libro de cálculo que se usa hoy (hojas Valores, Sueldos y Bonos); los parámetros (porcentajes, 0,83, 22 días, 9 horas, recargos, cargas) se pueden cambiar
+   y se guardan con cada bono. Probado con datos inventados (test/bono-proyecto.test.js) y, en local, contra un bono real ya hecho.
+   Las escalas (sueldo de recibo y copar de administrativos; jornal por hora y adicional de operarios) vienen de la solapa Datos / las planillas de sueldos.
+   ========================================================================== */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHBonoProyecto = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  /** Parámetros por defecto (los del libro actual). pctSemana: 20 % administrativos y 25 % operarios. ccss: 25 % y 50 % (ver el criterio de cargas). */
+  const PARAMS = { neto: 0.83, diasMes: 22, horasDiaOperario: 9, horasJornada: 8, pctSemana: { administrativo: 0.20, operario: 0.25 }, recargoSabado: 1.5, recargoDomingo: 2, recargoExtra: 1.5,
+    ccss: { administrativo: 0.25, operario: 0.5 }, diasSemanaBono: 5 };
+  const up = x => Math.ceil(x - 1e-9);                       // ROUNDUP(x, 0) de Excel para positivos (con tolerancia de redondeo de coma flotante)
+  const N = x => (Number.isFinite(Number(x)) ? Number(x) : 0);
+
+  /**
+   * Valores de una categoría. esc: administrativo { bruto, copar } · operario { jornal, adicional }.
+   * → { netoDiario, netoMensual, semana, sabado, domingo, valorHora }
+   *   administrativo: neto diario = (bruto × 0,83 + copar) ÷ 22 · neto mensual = redondeo hacia arriba de (bruto × 0,83 + copar)
+   *   operario: neto diario = (jornal × 9 + adicional × 8) × 0,83 · neto mensual = neto diario × 22
+   *   semana de bono = neto mensual × 20 % (administrativo) o 25 % (operario) · sábado = neto diario × 1,5 · domingo = neto diario × 2 (hacia arriba) · valor hora = neto diario ÷ 8
+   */
+  function valores(grupo, esc, P) {
+    P = P || PARAMS; const op = grupo === 'operario';
+    const netoMensual = op ? ((N(esc.jornal) * P.horasDiaOperario + N(esc.adicional) * (P.horasDiaOperario - 1)) * P.neto) * P.diasMes : up(N(esc.bruto) * P.neto + N(esc.copar));
+    const netoDiario = op ? (N(esc.jornal) * P.horasDiaOperario + N(esc.adicional) * (P.horasDiaOperario - 1)) * P.neto : (N(esc.bruto) * P.neto + N(esc.copar)) / P.diasMes;
+    return { netoDiario, netoMensual, semana: up(netoMensual * P.pctSemana[op ? 'operario' : 'administrativo']), sabado: up(netoDiario * P.recargoSabado), domingo: up(netoDiario * P.recargoDomingo), valorHora: netoDiario / P.horasJornada };
+  }
+
+  const iso = t => new Date(t).toISOString().slice(0, 10), utc = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d); };
+  /**
+   * Días de una persona entre la llegada y la salida (ambas incluidas, así se cuentan también los días de viaje): de semana (lunes a viernes), sábados y domingos.
+   * feriados: fechas que caen de lunes a viernes dentro del período (se valoran además, como en el libro).
+   */
+  function contarDias(llegada, salida, feriados) {
+    const out = { total: 0, semana: 0, sabados: 0, domingos: 0, feriados: 0 };
+    if (!llegada || !salida || salida < llegada) return out;
+    const fer = feriados instanceof Set ? feriados : new Set(feriados || []);
+    for (let t = utc(llegada); t <= utc(salida); t += 86400000) {
+      const f = iso(t), g = new Date(t).getUTCDay(); out.total++;
+      if (g === 6) out.sabados++; else if (g === 0) out.domingos++; else { out.semana++; if (fer.has(f)) out.feriados++; }
+    }
+    return out;
+  }
+
+  /**
+   * Bono de una persona. dias: { semana, sabados, domingos, feriados, horasExtra } · v: valores() · flags: { finDeSemana (domingos al valor de sábado), domingoAdicional (domingos también al valor de domingo) }
+   * = (días de semana ÷ 5) × semana + sábados × sábado + domingos × sábado (si finDeSemana) + domingos × domingo (si domingoAdicional) + feriados × domingo + horas extra × valor hora × 1,5
+   */
+  function bonoPersona(dias, v, flags, P) {
+    P = P || PARAMS; flags = flags || {};
+    const semana = (N(dias.semana) / P.diasSemanaBono) * v.semana, sabados = N(dias.sabados) * v.sabado + (flags.finDeSemana ? N(dias.domingos) * v.sabado : 0),
+      domingos = flags.domingoAdicional ? N(dias.domingos) * v.domingo : 0, feriados = N(dias.feriados) * v.domingo, extras = N(dias.horasExtra) * v.valorHora * P.recargoExtra;
+    return { semana, sabados, domingos, feriados, extras, total: semana + sabados + domingos + feriados + extras };
+  }
+
+  /**
+   * Costo de una persona con personal propio: bono + sueldo de los días laborables (neto diario hacia arriba × días de semana) + días de descanso (un día por cada 5 de semana, hacia abajo)
+   * + cargas sociales (porcentaje del sueldo y del descanso). → { bono, sueldo, descanso, ccss, total }
+   */
+  function costoPersona(grupo, dias, v, bono, P) {
+    P = P || PARAMS; const dia = up(v.netoDiario), sueldo = N(dias.semana) * dia, descanso = Math.floor(N(dias.semana) / P.diasSemanaBono) * dia, ccss = (sueldo + descanso) * P.ccss[grupo === 'operario' ? 'operario' : 'administrativo'];
+    return { bono: bono.total, sueldo, descanso, ccss, total: bono.total + sueldo + descanso + ccss };
+  }
+
+  /** Suma de varias personas por grupo y total; en dólares con el tipo de cambio; y la comparación contra el presupuesto y la cotización tercerizada (también en dólares). */
+  function resumen(filas, o) {
+    o = o || {}; const z = () => ({ bono: 0, sueldo: 0, descanso: 0, ccss: 0, total: 0 }), por = { administrativo: z(), operario: z() }, tot = z();
+    for (const f of filas) { const g = f.grupo === 'operario' ? 'operario' : 'administrativo'; for (const k of Object.keys(tot)) { por[g][k] += f.costo[k]; tot[k] += f.costo[k]; } }
+    const usd = o.tipoCambio > 0 ? tot.total / o.tipoCambio : null, cmp = (valor, base) => (valor == null || !(base > 0) ? null : { diferencia: base - valor, porcentaje: (base - valor) / base });
+    return { porGrupo: por, total: tot, totalUsd: usd, contraPresupuesto: cmp(usd, o.presupuestoUsd), contraTercerizado: cmp(usd, o.tercerizadoUsd) };
+  }
+  return { PARAMS, valores, contarDias, bonoPersona, costoPersona, resumen };
+});
