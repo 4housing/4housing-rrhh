@@ -250,6 +250,21 @@
     const e50 = (p.pagado && p.pagado['EXTRA 50%']) || 0, e100 = (p.pagado && p.pagado['EXTRA 100%']) || 0, g = diaSemana(p.fecha);
     return (g === 0 || g === 6 || (p.marcas || []).includes('feriado')) ? { sem50: 0, sem100: 0, efectivo: e50 + e100 } : { sem50: e50, sem100: e100, efectivo: 0 };
   }
+  /**
+   * Horas de ausentismo de un día, en minutos: lo que se esperaba trabajar y no se trabajó, separado en
+   *  · inj: ausencia sin aviso o injustificada y horas de menos sin justificar,
+   *  · just: ausencia justificada (enfermedad, ART, horas justificadas…) y horas de menos justificadas,
+   *  · vac: vacaciones (no cuentan como ausentismo).
+   * No cuenta feriados ni días sin horario, ni una fichada única (todavía sin decidir).
+   */
+  function ausentismoDia(p) {
+    const cero = { inj: 0, just: 0, vac: 0 }, esp = p.esperadoMin || 0;
+    if (!esp || (p.marcas || []).includes('feriado')) return cero;
+    if (p.marcas.includes('ausente')) { const k = celdaCalendario(p).clase; return k === 'vac' ? { ...cero, vac: esp } : k === 'justificada' ? { ...cero, just: esp } : { ...cero, inj: esp }; }
+    if (p.n === 1) return cero;
+    const falta = Math.max(0, esp - ((p.pagado && p.pagado['NORMAL 1']) || 0));
+    return p.resolucion === 'justificada' ? { ...cero, just: falta } : { ...cero, inj: falta };
+  }
   function celdaCalendario(p) {
     const cods = p.codigos || [], normal = p.pagado['NORMAL 1'] || 0, e50 = p.pagado['EXTRA 50%'] || 0, e100 = p.pagado['EXTRA 100%'] || 0;
     const extras = [e50 ? '+' + duracion(e50) + ' 50 %' : '', e100 ? '+' + duracion(e100) + ' 100 %' : ''].filter(Boolean).join(' · ');
@@ -270,5 +285,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });

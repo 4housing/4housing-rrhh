@@ -229,3 +229,15 @@ test('celdaCalendario: marcas de extra y detalle para el cursor', () => {
   assert.deepStrictEqual(F.celdaCalendario({ fecha: '2030-03-04', pagado: { 'NORMAL 1': 480 }, marcas: [], n: 2, esperadoMin: 480, codigos: [] }).marcas, []);
 });
 
+test('ausentismoDia: ausencias y horas de menos, separando injustificado, justificado y vacaciones', () => {
+  const base = { fecha: '2030-03-04', marcas: [], n: 2, esperadoMin: 480, pagado: { 'NORMAL 1': 480 }, codigos: [] };
+  assert.deepStrictEqual(F.ausentismoDia(base), { inj: 0, just: 0, vac: 0 });
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['ausente'], n: 0, pagado: {} }), { inj: 480, just: 0, vac: 0 });                     // sin aviso
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['ausente'], n: 0, pagado: {}, codigos: ['HSENF'], justificacion: 'Enfermedad' }), { inj: 0, just: 480, vac: 0 });
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['ausente'], n: 0, pagado: {}, codigos: ['VACJOR'], justificacion: 'Vacaciones' }), { inj: 0, just: 0, vac: 480 });
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, pagado: { 'NORMAL 1': 390 } }), { inj: 90, just: 0, vac: 0 });                                 // llegó tarde
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, pagado: { 'NORMAL 1': 390 }, resolucion: 'justificada' }), { inj: 0, just: 90, vac: 0 });   // tarde justificada
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, n: 1, pagado: {} }), { inj: 0, just: 0, vac: 0 });                                            // fichada única: sin decidir
+  assert.deepStrictEqual(F.ausentismoDia({ ...base, marcas: ['feriado'], esperadoMin: 0 }), { inj: 0, just: 0, vac: 0 });
+});
+
