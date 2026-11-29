@@ -23,7 +23,7 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Novedades: N, Tabla, Combo, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Novedades: N, Tabla, Combo, titulo } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Vacaciones', 'Saldos y pedidos de vacaciones, aprobación y novedades para Delta');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las vacaciones hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
@@ -61,7 +61,7 @@
             <label>Persona<span id="va-persona"></span></label>
             <label>Desde<input type="date" id="va-desde"></label><label>Hasta<input type="date" id="va-hasta"></label>
             <label>Días (los escribís vos)<input type="text" id="va-dias" inputmode="decimal" style="width:70px"></label>
-            <label>Código<input type="text" id="va-codigo" list="va-codigos" style="width:100px" autocomplete="off"></label><datalist id="va-codigos"><option value="VACJOR"><option value="VACM"></datalist>
+            <label>Código<select id="va-codigo" style="min-width:110px"></select></label>
             <label>Cantidad por día<input type="text" id="va-cant" inputmode="decimal" style="width:70px" placeholder="p. ej. 8"></label>
             <label>Observaciones<input type="text" id="va-obs" maxlength="200" size="24"></label><button type="button" class="btn" id="va-agregar">Cargar pedido</button></div>
             <p class="nota" style="margin-bottom:0">El pedido nace en «Pedido». Después se registra la aprobación del jefe y la de RRHH; al aprobar, se generan las novedades en Novedades. «Cantidad por día» es lo que lleva cada día de vacaciones en Delta (para ese código).</p></div></div>`
@@ -76,6 +76,8 @@
     function montarCombos() {
       const a = $('va-persona'), b = $('vs-persona');
       est.comboVa = a && Combo ? Combo.montar(a, { opciones: opcionesPersonas() }) : null;
+      const llenar = () => { const e = $('va-empresa'), c = $('va-codigo'); if (e && c) c.innerHTML = C.opciones(C.deVacaciones(e.value), c.value, esc); };
+      llenar(); if ($('va-empresa')) $('va-empresa').addEventListener('change', llenar);
       est.comboVs = b && Combo ? Combo.montar(b, { opciones: opcionesPersonas() }) : null;
     }
     async function accion(fn, ok) { try { const r = await fn(); if (ok && r !== false) msg(ok, 'ok'); } catch (e) { msg('No se pudo guardar: ' + e.message, 'mal'); } }

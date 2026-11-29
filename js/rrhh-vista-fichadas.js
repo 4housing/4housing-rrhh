@@ -31,7 +31,7 @@
   const fechaIso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Fichadas', 'Fichadas de Tango Fichadas: parte diario, resumen de la quincena, correcciones de RRHH y archivo depurado para Delta');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las fichadas hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
@@ -158,7 +158,7 @@
     function pintar() {
       const t = est.partes, rev = t.filter(p => p.revisado), pen = pendientes();
       $('fi-resumen').innerHTML = '<div class="est ' + (pen.length ? 'av' : 'ok') + '" style="margin-bottom:10px">' + t.length + ' partes · <b>' + t.filter(p => !p.revisado && p.clase === 'ok').length + '</b> sin novedades (no hace falta mirarlos) · <b>'
-        + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados</div>';
+        + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados · novedades de Delta del período: <b>' + [...est.novImp.values()].reduce((n, l) => n + l.length, 0) + '</b>' + (est.novImp.size ? '' : ' (no hay importadas: si hubo licencias o enfermedades, importá las novedades en «Importar informes» para que justifiquen las ausencias)') + '</div>';
       pintarTabs();
       est.abierto && est.vista === 'resumen' ? (est.abierto = null, $('fi-panel').innerHTML = '') : 0;
       $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
@@ -294,7 +294,7 @@
           + '<label>Autorizó (supervisor)<input type="text" id="an-autorizo" maxlength="100" size="16" value="' + attr(est.anoAutorizo) + '"></label>'
           + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label></div>'
           + '<div class="barra" title="Solo para justificar ausencias: se carga una novedad para Delta con el motivo"><b style="align-self:center">Ausencias:</b>'
-          + '<label>Código de la novedad<input type="text" id="an-codigo" list="an-codigos" style="width:120px" autocomplete="off" value="' + attr(est.anoCodigo) + '" placeholder="p. ej. HSENF"></label><datalist id="an-codigos">' + (N ? N.CODIGOS.filter(c => c.tipo === 'horas').map(c => '<option value="' + attr(c.codigo) + '">' + attr(c.descripcion) + '</option>').join('') : '') + '</datalist>'
+          + '<label>Código de la novedad<select id="an-codigo" style="min-width:190px">' + (C ? C.opciones(C.paraJustificar(est.anoEmp, F.JUSTIFICACION), est.anoCodigo, esc) : '') + '</select></label>'
           + '<label>Horas por día<input type="text" id="an-horas" inputmode="decimal" style="width:80px" value="' + attr(est.anoHoras) + '" placeholder="las del horario"></label>'
           + '<label>Empresa<select id="an-emp">' + (N ? Object.entries(N.EMPRESAS).map(([k, v]) => op(k, v, est.anoEmp)).join('') : '') + '</select></label><span class="sp"></span>'
           + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó. En las ausencias, además carga la novedad (código y horas) para Delta">Justificar los tildados (' + sel + ')</button>'
@@ -361,7 +361,8 @@
     }
     $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; else if (ev.target.id === 'an-codigo') est.anoCodigo = ev.target.value; else if (ev.target.id === 'an-horas') est.anoHoras = ev.target.value; });
     $('fi-anobar').addEventListener('change', ev => {
-      if (ev.target.id === 'an-emp') { est.anoEmp = ev.target.value; return; }
+      if (ev.target.id === 'an-emp') { est.anoEmp = ev.target.value; est.anoCodigo = ''; barraAnom(); return; }
+      if (ev.target.id === 'an-codigo') { est.anoCodigo = ev.target.value; return; }
       if (ev.target.id !== 'an-filtro' && ev.target.id !== 'an-tipo') return;
       if (ev.target.id === 'an-filtro') est.anoFiltro = ev.target.value; else est.anoTipo = ev.target.value;
       est.gridAn.render(filasAnom()); barraAnom();
@@ -470,7 +471,7 @@
         ${p.cambios.modificado ? '<div class="est av" style="margin-top:12px"><b>Modificado.</b> Qué había antes y qué cambió:<br>' + p.cambios.lineas.map(esc).join('<br>') + '</div>' : ''}
         ${puedeEditar && N ? `<div class="barra" style="margin-top:14px"><b>Cargar novedad de este día</b>
           <label>Empresa<select id="fp-nemp">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
-          <label>Código<input type="text" id="fp-ncod" list="fp-ncods" style="width:120px" autocomplete="off"></label><datalist id="fp-ncods">${N.CODIGOS.map(c => '<option value="' + esc(c.codigo) + '">' + esc(c.descripcion) + '</option>').join('')}</datalist>
+          <label>Código<select id="fp-ncod" style="min-width:170px">${C.opciones(C.lista('4H'), '', esc)}</select></label>
           <label>Cantidad<input type="text" id="fp-ncant" inputmode="decimal" style="width:70px" value="${p.esperadoMin ? horasTxt(p.esperadoMin).replace(/,00$/, '') : ''}"></label>
           <label>Observaciones<input type="text" id="fp-nobs" maxlength="200" size="26"></label><button type="button" class="btn sec" id="fp-nov">Cargar novedad</button>
           ${est.novGuard.filter(n => n.legajo === p.legajo && n.fecha === p.fecha).map(n => '<span class="est ok">' + esc(n.codigo + ' ' + Number(n.cantidad || n.valor)) + '</span>').join(' ')}</div>` : ''}
@@ -493,6 +494,7 @@
       if (error) throw new Error(error.message);
       const i = est.fichadas.findIndex(x => x.id === id); if (i >= 0 && data[0]) est.fichadas[i] = data[0];
     }
+    $('fi-panel').addEventListener('change', ev => { if (ev.target.id === 'fp-nemp') { const c = $('fp-ncod'); if (c) c.innerHTML = C.opciones(C.lista(ev.target.value), '', esc); } });
     $('fi-panel').addEventListener('click', async ev => {
       const b = ev.target.closest('button'); if (!b || !est.abierto) return;
       const p = est.partes.find(x => x.id === est.abierto);
