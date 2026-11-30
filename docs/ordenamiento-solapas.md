@@ -73,3 +73,9 @@ Las «Tablas auxiliares» de Tango tienen COPOPE (coparticipación operarios): u
 - **Formato:** USD siempre con 2 decimales (`USD 275.238,33`, negativos `-USD 32.000,00`); pesos con 2 decimales.
 - Necesita `sql/rrhh_20_copar_total_contrato.sql`.
 - La tabla estándar (`js/rrhh-tabla.js`) acepta ahora un pie de varias filas.
+
+## Novedades registradas en Tango: formatos y cómo entran (2026-11-30)
+- **Dónde se suben:** Importar de Tango → «Novedades registradas · 4H» (recibo de sueldo, 4Commerce) y «· 4H OC» (efectivo, órdenes de compra). Se elige primero el **período**; el archivo se lee solo para ese mes.
+- **Formatos que acepta:** el informe «Novedades registradas» (Fecha, Legajo, Cód. novedad, Novedad, Cantidad, Expresión, Valor, Origen) y la **planilla de edición masiva** de Tango (Fecha, Número de legajo, Código de novedad, Cantidad, Valor, Observaciones, Eliminar), que puede traer años de historia: se descartan las filas «Eliminar = Sí» y las de otros meses.
+- **Para qué sirven en Fichadas:** un día sin fichadas con una novedad de enfermedad, ART, horas justificadas, licencia o vacaciones queda justificado; HSINJ figura como ausencia injustificada ya cargada.
+- **Verificado en local con la 1ª quincena de noviembre 2026:** las horas registradas (HSTRA) coinciden con las «Horas jornalizados» liquidadas en 17 de 20 operarios; en los 3 restantes (Neuquén) la diferencia es de 8 h y corresponde a un feriado que no aplica allá. Los códigos de justificadas, enfermedad y ART coinciden con los conceptos liquidados.

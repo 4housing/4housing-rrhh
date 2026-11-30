@@ -465,7 +465,11 @@ function vistaImportar(){
     </div>`;
   document.querySelectorAll('input[type=file][data-id]').forEach(i => i.addEventListener('change', alElegir));
   document.getElementById('f-ctrl').addEventListener('change', alElegirControl);
-  document.getElementById('periodo').addEventListener('change', pintarControles);
+  document.getElementById('periodo').addEventListener('change', () => {
+    // las novedades se leen para el período elegido: si cambia, se vuelven a leer (el archivo puede traer varios meses)
+    for (const a of ARCHIVOS.filter(x => x.tipo === 'novedades')) { const c = cargados[a.id]; if (c && c.matriz) { const res = RRHHImportador.parseNovedades(c.matriz, { periodo: document.getElementById('periodo').value }); cargados[a.id] = { ...c, res, error: null }; pintarArchivo(a.id, res); } }
+    pintarControles();
+  });
   document.getElementById('btn-importar').addEventListener('click', importar);
   pintarControles();
 }
@@ -480,8 +484,8 @@ async function alElegir(ev){
   try {
     const m = await leerExcel(file, a.tipo);
     const R = RRHHImportador;
-    const res = a.tipo === 'resumen' ? R.parseResumen(m) : a.tipo === 'novedades' ? R.parseNovedades(m) : R.parsePadron(m);
-    cargados[a.id] = { nombre: file.name, res };
+    const res = a.tipo === 'resumen' ? R.parseResumen(m) : a.tipo === 'novedades' ? R.parseNovedades(m, { periodo: document.getElementById('periodo').value }) : R.parsePadron(m);
+    cargados[a.id] = { nombre: file.name, res, matriz: a.tipo === 'novedades' ? m : null };
     pintarArchivo(a.id, res);
   } catch (e) {
     cargados[a.id] = { nombre: file.name, error: e.message };
