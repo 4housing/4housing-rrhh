@@ -50,8 +50,11 @@ Las «Tablas auxiliares» de Tango tienen COPOPE (coparticipación operarios): u
 
 ## Copar de operarios en la app (sql/rrhh_18_copar_operarios.sql, solapa «Copar operarios»)
 - **Base:** es la **proyección de facturación de cada proyecto** (en dólares, por mes); a futuro saldrá de ventas. Se carga desde el Excel de base de cálculo (hoja COPAR) y se puede reemplazar.
-- **Tipo de cambio:** el de cierre, «el día anterior o el del día en que se liquida»; la app **propone** el dólar blue vendedor de Compras del día anterior a la fecha de liquidación y RRHH puede ajustarlo (octubre 2026 se cargó con un valor fijo). Que sea el blue vendedor es un supuesto.
+- **Tipo de cambio:** el de cierre. La app **propone el dólar blue promedio del día** (promedio entre comprador y vendedor, como lo muestra Compras → Dólar Blue) de la fecha de liquidación, o del último día anterior con dato, y RRHH puede ajustarlo. Octubre 2026 se cargó con un valor que administración considera incorrecto y se deja así.
 - **Estados del mes:** «se liquida» o «impago»; un mes impago no liquida y los dólares se pasan a mano al mes en que se paguen (ajuste en USD).
 - **Coeficientes** por categoría de Tango, editables. En Tango (tabla COPOPE) se guardan multiplicados por 10.000.
 - **Control:** compara lo calculado contra «Coparticipación Ope.» liquidado e importado de Tango. Verificado con octubre 2026 en local: la base y el importe de cada persona coinciden con lo liquidado.
 - **«Coto»** era parte de lo que se pagaba como sueldo en efectivo y ya no se paga.
+- **Cierre de mes:** una vez cerrado, el mes **no se puede modificar** (ni el tipo de cambio ni el ajuste ni la proyección de ese mes); lo futuro sí. Lo hace cumplir la base (sql/rrhh_19_copar_cierre_y_tc_promedio.sql) y no se reabre desde la app.
+- **Proyección «tal cual»:** la pestaña muestra los renglones y los meses como el Excel (proyecto, concepto, fecha de inicio, total y una columna por mes), con los importes de los meses abiertos editables, y debajo los totales por mes con el tipo de cambio y la base de cálculo. Importar un archivo solo reemplaza los meses abiertos.
+- **Meses impagos:** julio a septiembre 2026 no se pagaron y se acumularon en octubre.

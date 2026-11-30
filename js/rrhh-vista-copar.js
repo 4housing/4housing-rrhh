@@ -19,6 +19,7 @@
     }
     return out;
   }
+  const hoyIso0 = () => { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
   const ultimoDia = m => { const [y, mm] = m.split('-').map(Number); return m + '-' + pad(new Date(y, mm, 0).getDate()); };
   const diaAnterior = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
 
@@ -27,7 +28,7 @@
     titulo('Copar operarios', 'Coparticipación de operarios sobre la facturación proyectada');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la copar de operarios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { tab: 'calc', base: [], meses: new Map(), coefs: {}, emp: [], liq: new Map(), mes: mesHoy, form: null, lec: null };
+    const est = { tab: 'calc', uid: null, base: [], meses: new Map(), coefs: {}, emp: [], liq: new Map(), mes: mesHoy, form: null, lec: null };
     const $ = id => document.getElementById(id);
     $main.innerHTML = `<div class="barra"><button type="button" class="btn" data-ct="calc">Cálculo del mes</button> <button type="button" class="btn sec" data-ct="base">Proyección de facturación</button> <button type="button" class="btn sec" data-ct="coef">Coeficientes</button></div>
       <div class="est" id="cp-msg" style="margin:8px 0"></div><div id="cp-form"></div><div id="cp-res"></div><div id="cp-tabla"></div>`;
@@ -36,25 +37,27 @@
 
     async function cargar() {
       try {
+        if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
         const [base, meses, coef, emp] = await Promise.all([traerTodo(sb, 'rrhh_copar_base', '*', ['mes', 'proyecto', 'concepto']), traerTodo(sb, 'rrhh_copar_mes', '*', ['mes']), traerTodo(sb, 'rrhh_copar_coef', '*', ['categoria']), traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,categoria,activo', ['legajo'])]);
         est.base = base; est.meses = new Map(meses.map(m => [m.mes, m])); est.coefs = Object.fromEntries(coef.map(c => [c.categoria, Number(c.coef)])); est.emp = emp;
         est.liq = new Map(); try { (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,importe', ['legajo'], { periodo: est.mes, descripcion: 'Coparticipación Ope.' })).forEach(r => est.liq.set(r.legajo, (est.liq.get(r.legajo) || 0) + Number(r.importe))); } catch (e) { /* sin liquidación importada */ }
       } catch (e) { $('cp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_18_copar_operarios.sql</code> en Supabase?</div>'; return; }
       est.form = null; pintar();
     }
-    function formDe(mes) { const m = est.meses.get(mes) || {}; return { estado: m.estado || 'liquida', tc: m.tc == null ? '' : String(m.tc).replace('.', ','), tcFuente: m.tc_fuente || '', ajuste: m.ajuste_usd == null ? '' : String(m.ajuste_usd).replace('.', ','), fecha: ultimoDia(mes) }; }
+    function formDe(mes) { const m = est.meses.get(mes) || {}; return { estado: m.estado || 'liquida', tc: m.tc == null ? '' : String(m.tc).replace('.', ','), tcFuente: m.tc_fuente || '', ajuste: m.ajuste_usd == null ? '' : String(m.ajuste_usd).replace('.', ','), fecha: hoyIso0() }; }
 
     /* ---------------- cálculo del mes ---------------- */
+    const cerrado = mes => !!(est.meses.get(mes) && est.meses.get(mes).cerrado), hoyIso = () => hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1) + '-' + pad(hoy.getDate());
     function pintarCalc() {
       if (!est.form || est.form.mes !== est.mes) est.form = { ...formDe(est.mes), mes: est.mes };
-      const f = est.form, opts = mesesLista().map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
-      $('cp-form').innerHTML = `<div class="card"><div class="card-b"><div class="barra">
+      const f = est.form, cer = cerrado(est.mes), dis = cer || !puedeEditar ? ' disabled' : '', m = est.meses.get(est.mes) || {}, opts = mesesLista().map(x => '<option value="' + x + '"' + (x === est.mes ? ' selected' : '') + '>' + mmy(x) + (cerrado(x) ? ' (cerrado)' : '') + '</option>').join('');
+      $('cp-form').innerHTML = `<div class="card"><div class="card-b">${cer ? '<div class="est av" style="margin-bottom:8px">🔒 Mes cerrado el ' + dmy(m.cerrado_en) + ': no se puede modificar (ni el tipo de cambio ni la proyección de este mes).</div>' : ''}<div class="barra">
         <label>Mes<select id="cp-mes">${opts}</select></label>
-        <label>Estado<select id="cp-estado"><option value="liquida"${f.estado === 'liquida' ? ' selected' : ''}>Se liquida</option><option value="impago"${f.estado === 'impago' ? ' selected' : ''}>Impago (no se liquida)</option></select></label>
-        <label>Fecha de liquidación<input type="date" id="cp-fecha" value="${f.fecha}"></label>
-        <label>Tipo de cambio de cierre<input id="cp-tc" size="9" inputmode="decimal" value="${esc(f.tc)}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="cp-tcp" title="Dólar blue vendedor de Compras del día anterior a la fecha de liquidación (o el último día anterior con dato). Podés ajustarlo a mano.">Proponer TC</button>' : ''}
-        <label>Ajuste en USD<input id="cp-aj" size="9" inputmode="decimal" value="${esc(f.ajuste)}" title="Dólares que se suman a la facturación del mes, por ejemplo los de meses impagos anteriores"></label>
-        ${puedeEditar ? '<button type="button" class="btn" id="cp-guardar">Guardar el mes</button>' : ''} <button type="button" class="btn sec" id="cp-xlsx">Exportar la tabla a Excel</button></div>
+        <label>Estado<select id="cp-estado"${dis}><option value="liquida"${f.estado === 'liquida' ? ' selected' : ''}>Se liquida</option><option value="impago"${f.estado === 'impago' ? ' selected' : ''}>Impago (no se liquida)</option></select></label>
+        <label>Fecha de liquidación<input type="date" id="cp-fecha" value="${f.fecha}"${dis}></label>
+        <label>Tipo de cambio de cierre<input id="cp-tc" size="9" inputmode="decimal" value="${esc(f.tc)}"${dis}></label>${puedeEditar && !cer ? '<button type="button" class="btn-mini" id="cp-tcp" title="Dólar blue promedio (entre comprador y vendedor) de Compras del día de la fecha de liquidación, o del último día anterior con dato. Podés ajustarlo a mano.">Proponer TC del día</button>' : ''}
+        <label>Ajuste en USD<input id="cp-aj" size="9" inputmode="decimal" value="${esc(f.ajuste)}"${dis} title="Dólares que se suman a la facturación del mes, por ejemplo los de meses impagos anteriores"></label>
+        ${puedeEditar && !cer ? '<button type="button" class="btn" id="cp-guardar">Guardar el mes</button> <button type="button" class="btn sec" id="cp-cerrar" title="Una vez cerrado, el mes no se puede modificar">Cerrar el mes</button>' : ''} <button type="button" class="btn sec" id="cp-xlsx">Exportar la tabla a Excel</button></div>
         <p class="nota" style="margin-bottom:0">Copar de cada persona = coeficiente de su categoría × (facturación proyectada del mes en USD + ajuste) × tipo de cambio. El redondeo a miles lo hace Tango sobre el total no remunerativo de cada persona. Neuquén no usa este cálculo (son importes fijos por legajo).</p></div></div>`;
       pintarCalcTabla();
     }
@@ -80,30 +83,78 @@
     }
     async function proponerTc() {
       const fecha = $('cp-fecha').value; if (!fecha) return msg('Elegí la fecha de liquidación.', 'er'); msg('Consultando Compras…');
-      const { data, error } = await sb.rpc('rrhh_tc_blue_dia', { p_fecha: diaAnterior(fecha) });
-      if (error) return msg('No pude leer el tipo de cambio: ' + error.message + ' (¿se corrió sql/rrhh_18_copar_operarios.sql?). Cargalo a mano.', 'er');
-      if (!data || !data.valor) return msg('Compras no tiene dólar blue en los 10 días anteriores a ' + dmy(diaAnterior(fecha)) + '. Cargalo a mano.', 'av');
-      $('cp-tc').value = String(data.valor).replace('.', ','); est.form.tc = $('cp-tc').value; est.form.tcFuente = 'blue vendedor ' + dmy(data.fecha); pintarCalcTabla();
-      msg('Dólar blue del ' + dmy(data.fecha) + ': $ ' + data.valor + '. Es una propuesta (blue vendedor del día anterior): ajustalo si hace falta y guardá el mes.', 'ok');
+      const { data, error } = await sb.rpc('rrhh_tc_blue_dia', { p_fecha: fecha });
+      if (error) return msg('No pude leer el tipo de cambio: ' + error.message + ' (¿se corrió sql/rrhh_19_copar_cierre_y_tc_promedio.sql?). Cargalo a mano.', 'er');
+      if (!data || !data.valor) return msg('Compras no tiene dólar blue en los 10 días anteriores a ' + dmy(fecha) + '. Cargalo a mano.', 'av');
+      $('cp-tc').value = String(data.valor).replace('.', ','); est.form.tc = $('cp-tc').value; est.form.tcFuente = 'blue promedio ' + dmy(data.fecha); pintarCalcTabla();
+      msg('Dólar blue promedio del ' + dmy(data.fecha) + ': $ ' + data.valor + (data.compra && data.venta ? ' (comprador ' + data.compra + ', vendedor ' + data.venta + ')' : '') + '. Es una propuesta: ajustala si hace falta y guardá el mes.', 'ok');
     }
-    async function guardarMes() {
+    async function guardarMes(cierra) {
       const f = est.form, tc = numPlano(f.tc), aj = numPlano(f.ajuste); if (Number.isNaN(tc) || Number.isNaN(aj) || (tc != null && tc <= 0)) return msg('Revisá el tipo de cambio y el ajuste: tienen que ser números.', 'er');
-      const { error } = await sb.from('rrhh_copar_mes').upsert({ mes: est.mes, estado: f.estado, tc, tc_fuente: tc == null ? null : (f.tcFuente || 'manual'), ajuste_usd: aj == null ? 0 : aj, actualizado_en: new Date().toISOString() }, { onConflict: 'mes' });
-      if (error) return msg('No pude guardar: ' + error.message, 'er'); est.form = null; await cargar(); msg('Mes ' + mmy(est.mes) + ' guardado.', 'ok');
+      if (cierra) {
+        if (f.estado === 'liquida' && !tc) return msg('Para cerrar un mes que se liquida hace falta el tipo de cambio.', 'er');
+        if (!window.confirm('Se cierra ' + mmy(est.mes) + ': después NO se puede modificar (ni el tipo de cambio, ni el ajuste, ni la proyección de ese mes). ¿Cerrar el mes?')) return;
+      }
+      const fila = { mes: est.mes, estado: f.estado, tc, tc_fuente: tc == null ? null : (f.tcFuente || 'manual'), ajuste_usd: aj == null ? 0 : aj, actualizado_en: new Date().toISOString() };
+      if (cierra) Object.assign(fila, { cerrado: true, cerrado_en: new Date().toISOString(), cerrado_por: est.uid || null });
+      const { error } = await sb.from('rrhh_copar_mes').upsert(fila, { onConflict: 'mes' });
+      if (error) return msg('No pude guardar: ' + error.message + (/row-level|policy/i.test(error.message) ? ' (¿el mes ya está cerrado?)' : ''), 'er'); est.form = null; await cargar(); msg('Mes ' + mmy(est.mes) + (cierra ? ' cerrado.' : ' guardado.'), 'ok');
     }
 
-    /* ---------------- proyección de facturación ---------------- */
+    /* ---------------- proyección de facturación (tal cual el Excel: renglones × meses) ---------------- */
+    const mesCorto = m => { const [y, mm] = m.split('-'); return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(mm) - 1] + '/' + y.slice(2); };
+    const sumaMes = (a, b) => { const [y, m] = a.split('-').map(Number), d = new Date(y, m - 1 + b, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+    function rangoMeses() { const ms = est.base.map(f => f.mes).concat([mesHoy]).sort(), out = []; for (let m = ms[0]; m <= ms[ms.length - 1]; m = sumaMes(m, 1)) out.push(m); return out; }
+    function renglones() {
+      const m = new Map(); for (const f of est.base) { const k = f.proyecto + '\u0001' + f.concepto; if (!m.has(k)) m.set(k, { proyecto: f.proyecto, concepto: f.concepto, orden: f.orden == null ? 9999 : f.orden, f_inicio: f.f_inicio || null, celdas: new Map() }); const r = m.get(k); r.celdas.set(f.mes, Number(f.usd)); if (f.f_inicio && !r.f_inicio) r.f_inicio = f.f_inicio; }
+      return [...m.values()].sort((a, b) => a.orden - b.orden || a.proyecto.localeCompare(b.proyecto) || a.concepto.localeCompare(b.concepto));
+    }
     function pintarBase() {
-      $('cp-form').innerHTML = puedeEditar ? `<div class="card"><div class="card-h"><h3>Cargar la proyección de facturación</h3></div><div class="card-b"><div class="barra"><label>Excel de base de cálculo (hoja COPAR)<input type="file" id="cp-file" accept=".xlsx,.xls"></label></div>
-        <div class="est" id="cp-prev" style="margin:8px 0"></div><div class="barra" id="cp-acc" hidden><button type="button" class="btn" id="cp-importar">Importar (reemplaza toda la proyección)</button></div>
-        <p class="nota" style="margin-bottom:0">Es la proyección de cómo se factura cada proyecto, en dólares y por mes. A futuro saldrá de las ventas. Los meses que ya pasaron quedan como están en el archivo.</p></div></div>` : '<div class="est av">Tu usuario puede ver la proyección pero no cargarla.</div>';
+      const meses = rangoMeses();
+      $('cp-form').innerHTML = (puedeEditar ? `<div class="card"><div class="card-h"><h3>Cargar la proyección de facturación</h3></div><div class="card-b"><div class="barra"><label>Excel de base de cálculo (hoja COPAR)<input type="file" id="cp-file" accept=".xlsx,.xls"></label></div>
+        <div class="est" id="cp-prev" style="margin:8px 0"></div><div class="barra" id="cp-acc" hidden><button type="button" class="btn" id="cp-importar">Importar (reemplaza lo de los meses abiertos)</button></div>
+        <p class="nota" style="margin-bottom:0">Es la proyección de cómo se factura cada proyecto, en dólares y por mes (a futuro saldrá de ventas). <b>Los meses cerrados no se modifican</b>: el archivo solo reemplaza los meses abiertos. Los importes de los meses abiertos se pueden corregir directamente en la tabla.</p></div></div>
+        <div class="card"><div class="card-h"><h3>Agregar un renglón</h3></div><div class="card-b"><div class="barra"><label>Proyecto<input id="ba-pro" list="ba-dl" autocomplete="off" size="26" placeholder="PL… o IF…"></label><datalist id="ba-dl">${[...new Set(est.base.map(f => f.proyecto))].map(p => '<option value="' + esc(p) + '"></option>').join('')}</datalist>
+          <label>Concepto<input id="ba-con" list="ba-dc" size="18" placeholder="Contrato Original"></label><datalist id="ba-dc">${[...new Set(est.base.map(f => f.concepto))].map(p => '<option value="' + esc(p) + '"></option>').join('')}</datalist>
+          <label>Mes<input type="month" id="ba-mes" value="${mesHoy}"></label><label>USD<input id="ba-usd" size="10" inputmode="decimal"></label><button type="button" class="btn sec" id="ba-add">Agregar</button></div></div></div>` : '<div class="est av">Tu usuario puede ver la proyección pero no cargarla.</div>');
       $('cp-res').innerHTML = '';
-      const porMes = [...est.base.reduce((m, f) => m.set(f.mes, (m.get(f.mes) || 0) + Number(f.usd)), new Map())].map(([mes, u]) => ({ mes, usd: u }));
-      $('cp-tabla').innerHTML = '<h3 style="margin:6px 0">Total por mes</h3><div id="cp-tm"></div><div style="height:14px"></div><h3 style="margin:6px 0">Detalle</h3><div id="cp-td"></div>';
-      const cm = [{ k: 'mes', titulo: 'Mes', cls: 'izq', min: 80, texto: f => mmy(f.mes), valor: f => f.mes }, { k: 'usd', titulo: 'Facturación\nUSD', tipo: 'n', min: 120, texto: f => usd(f.usd), valor: f => f.usd }]; cm.forEach(c => { c.fijo = true; });
-      Tabla.crear({ el: $('cp-tm'), id: 'copar-base-meses-v1', columnas: cm, esc, compacta: true, vacio: 'Todavía no hay proyección cargada.', pie: rows => ['TOTAL', usd(rows.reduce((s, f) => s + f.usd, 0))] }).render(porMes);
-      const cd = [{ k: 'pro', titulo: 'Proyecto', cls: 'izq', sticky: true, min: 190, texto: f => f.proyecto }, { k: 'con', titulo: 'Concepto', cls: 'izq', min: 150, texto: f => f.concepto }, { k: 'mes', titulo: 'Mes', cls: 'izq', min: 70, texto: f => mmy(f.mes), valor: f => f.mes }, { k: 'usd', titulo: 'USD', tipo: 'n', min: 100, texto: f => usd(f.usd), valor: f => Number(f.usd) }]; cd.forEach(c => { c.fijo = true; });
-      Tabla.crear({ el: $('cp-td'), id: 'copar-base-detalle-v1', columnas: cd, esc, compacta: true, vacio: 'Todavía no hay proyección cargada.', pie: rows => ['TOTAL · ' + rows.length + ' renglones', '', '', usd(rows.reduce((s, f) => s + Number(f.usd), 0))] }).render(est.base);
+      $('cp-tabla').innerHTML = '<div id="cp-td"></div><div style="height:14px"></div><h3 style="margin:6px 0">Totales por mes</h3><div id="cp-tm"></div>';
+      est.lineas = renglones();
+      const cols = [{ k: 'pro', titulo: 'PROYECTO', cls: 'izq', sticky: true, min: 170, texto: f => f.proyecto }, { k: 'con', titulo: 'CONCEPTO', cls: 'izq', min: 130, texto: f => f.concepto }, { k: 'fi', titulo: 'F. INICIO', cls: 'izq', min: 76, texto: f => (f.f_inicio ? f.f_inicio.slice(8, 10) + '/' + f.f_inicio.slice(5, 7) + '/' + f.f_inicio.slice(2, 4) : ''), valor: f => f.f_inicio || '' },
+        { k: 'tot', titulo: 'TOTAL', tipo: 'n', min: 92, texto: f => 'USD ' + usd([...f.celdas.values()].reduce((a, b) => a + b, 0)), valor: f => [...f.celdas.values()].reduce((a, b) => a + b, 0) }];
+      meses.forEach(m => cols.push({ k: 'm_' + m, titulo: mesCorto(m) + (cerrado(m) ? '\n🔒 cerrado' : ''), tipo: 'n', min: 98, texto: f => (f.celdas.has(m) ? usd(f.celdas.get(m)) : ''), valor: f => f.celdas.get(m) || 0,
+        html: f => (cerrado(m) || !puedeEditar ? esc(f.celdas.has(m) ? usd(f.celdas.get(m)) : '') : '<input type="text" inputmode="decimal" style="width:84px;text-align:right" data-cel="' + est.lineas.indexOf(f) + '|' + m + '" value="' + (f.celdas.has(m) ? String(f.celdas.get(m)).replace('.', ',') : '') + '">') }));
+      cols.forEach(c => { c.fijo = true; });
+      est.gridB = Tabla.crear({ el: $('cp-td'), id: 'copar-proyeccion-v1', columnas: cols, esc, compacta: true, vacio: 'Todavía no hay proyección cargada.' }); est.gridB.render(est.lineas);
+      pintarTotalesMes(meses);
+    }
+    function pintarTotalesMes(meses) {
+      meses = meses || rangoMeses();
+      const filas = meses.map(m => { const r = est.meses.get(m) || {}, u = C.baseUsd(est.base, m, r.ajuste_usd); return { mes: m, usd: u, tc: r.tc == null ? null : Number(r.tc), base: r.tc == null ? null : u * Number(r.tc), estado: r.cerrado ? 'Cerrado' : r.estado === 'impago' ? 'Impago' : r.tc != null ? 'Guardado' : 'Abierto' }; });
+      const cols = [{ k: 'mes', titulo: 'Mes', cls: 'izq', min: 70, texto: f => mesCorto(f.mes), valor: f => f.mes }, { k: 'usd', titulo: 'Total\nUSD', tipo: 'n', min: 100, texto: f => 'USD ' + usd(f.usd), valor: f => f.usd }, { k: 'tc', titulo: 'T.C.', tipo: 'n', min: 80, texto: f => (f.tc == null ? '' : '$ ' + usd(f.tc)), valor: f => f.tc || 0 },
+        { k: 'base', titulo: 'BASE CÁLCULO\nCOPAR', tipo: 'n', min: 140, texto: f => (f.base == null ? '' : '$ ' + ars(f.base)), valor: f => f.base || 0 }, { k: 'est', titulo: 'Estado', cls: 'izq', min: 90, texto: f => f.estado }]; cols.forEach(c => { c.fijo = true; });
+      Tabla.crear({ el: $('cp-tm'), id: 'copar-totales-mes-v1', columnas: cols, esc, compacta: true, filaAttrs: f => (f.estado === 'Cerrado' ? 'style="background:#eef1e8"' : '') }).render(filas);
+    }
+    async function editarCelda(t) {
+      const [i, mes] = t.dataset.cel.split('|'), l = est.lineas[Number(i)], v = t.value.trim() === '' ? null : numPlano(t.value);
+      if (cerrado(mes)) { msg('Ese mes está cerrado: no se puede modificar.', 'er'); return pintarBase(); } if (Number.isNaN(v)) { msg('Ese importe no es un número.', 'er'); return pintarBase(); }
+      const clave = f => f.proyecto === l.proyecto && f.concepto === l.concepto && f.mes === mes;
+      if (v == null || v === 0) {
+        const { error } = await sb.from('rrhh_copar_base').delete().eq('proyecto', l.proyecto).eq('concepto', l.concepto).eq('mes', mes); if (error) { msg('No pude borrar: ' + error.message, 'er'); return pintarBase(); }
+        est.base = est.base.filter(f => !clave(f)); l.celdas.delete(mes);
+      } else {
+        const fila = { proyecto: l.proyecto, concepto: l.concepto, mes, usd: Math.round(v * 100) / 100, orden: l.orden === 9999 ? null : l.orden, f_inicio: l.f_inicio, actualizado_en: new Date().toISOString() };
+        const { error } = await sb.from('rrhh_copar_base').upsert(fila, { onConflict: 'proyecto,concepto,mes' }); if (error) { msg('No pude guardar: ' + error.message, 'er'); return pintarBase(); }
+        const e = est.base.find(clave); if (e) e.usd = fila.usd; else est.base.push({ ...fila }); l.celdas.set(mes, fila.usd);
+      }
+      msg(''); pintarTotalesMes();
+    }
+    async function agregarRenglon() {
+      const pro = $('ba-pro').value.trim(), con = $('ba-con').value.trim(), mes = $('ba-mes').value, v = numPlano($('ba-usd').value);
+      if (!pro || !con) return msg('Completá el proyecto y el concepto.', 'er'); if (!/^\d{4}-\d{2}$/.test(mes)) return msg('Elegí el mes.', 'er'); if (v == null || Number.isNaN(v) || v === 0) return msg('Escribí el importe en USD.', 'er'); if (cerrado(mes)) return msg('Ese mes está cerrado: no se puede modificar.', 'er');
+      const ord = est.base.find(f => f.proyecto === pro && f.concepto === con), orden = ord && ord.orden != null ? ord.orden : Math.max(0, ...est.base.map(f => f.orden || 0)) + 1;
+      const { error } = await sb.from('rrhh_copar_base').upsert({ proyecto: pro, concepto: con, mes, usd: Math.round(v * 100) / 100, orden, f_inicio: ord ? ord.f_inicio : null, actualizado_en: new Date().toISOString() }, { onConflict: 'proyecto,concepto,mes' });
+      if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); est.tab = 'base'; pintar(); msg('Renglón guardado.', 'ok');
     }
     async function leerArchivo(file) {
       const $p = $('cp-prev'); est.lec = null; $('cp-acc').hidden = true; $p.className = 'est'; $p.textContent = 'Leyendo…';
@@ -111,17 +162,18 @@
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', sheetRows: 80 }); let r = null;
         for (const n of [...wb.SheetNames].sort((a, b) => (/copar/i.test(b) ? 1 : 0) - (/copar/i.test(a) ? 1 : 0))) { const x = C.leerBase(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, range: 'A1:BZ80' })); if (!x.errores.length) { r = x; break; } }
         if (!r) { $p.className = 'est mal'; $p.textContent = 'No encontré la hoja COPAR con el formato esperado (PROYECTO, CONCEPTO y una columna por mes).'; return; }
-        est.lec = r; const ms = [...new Set(r.filas.map(f => f.mes))].sort(); $p.className = 'est ' + (r.avisos.length ? 'av' : 'ok');
-        $p.textContent = r.filas.length + ' renglones · ' + new Set(r.filas.map(f => f.proyecto)).size + ' proyectos · ' + mmy(ms[0]) + ' a ' + mmy(ms[ms.length - 1]) + '. ' + r.avisos.slice(0, 3).join(' '); $('cp-acc').hidden = false;
+        est.lec = r; const ms = [...new Set(r.filas.map(f => f.mes))].sort(), ign = r.filas.filter(f => cerrado(f.mes)).length; $p.className = 'est ' + (r.avisos.length || ign ? 'av' : 'ok');
+        $p.textContent = r.filas.length + ' renglones · ' + new Set(r.filas.map(f => f.proyecto)).size + ' proyectos · ' + mmy(ms[0]) + ' a ' + mmy(ms[ms.length - 1]) + '.' + (ign ? ' ' + ign + ' son de meses cerrados y se van a ignorar.' : '') + ' ' + r.avisos.slice(0, 3).join(' '); $('cp-acc').hidden = false;
       } catch (e) { $p.className = 'est mal'; $p.textContent = 'No pude leer el Excel: ' + e.message; }
     }
     async function importarBase() {
-      const r = est.lec; if (!r) return; if (!window.confirm('Se reemplaza TODA la proyección actual por los ' + r.filas.length + ' renglones del archivo. ¿Seguir?')) return; $('cp-importar').disabled = true;
+      const r = est.lec; if (!r) return; const filas = r.filas.filter(f => !cerrado(f.mes)), cerr = [...est.meses.values()].filter(m => m.cerrado).map(m => m.mes);
+      if (!window.confirm('Se reemplaza la proyección de los meses abiertos por los ' + filas.length + ' renglones del archivo (' + (r.filas.length - filas.length) + ' de meses cerrados se ignoran). ¿Seguir?')) return; $('cp-importar').disabled = true;
       try {
-        const d = await sb.from('rrhh_copar_base').delete().gte('id', 0); if (d.error) throw new Error(d.error.message);
-        for (let i = 0; i < r.filas.length; i += 200) { const { error } = await sb.from('rrhh_copar_base').insert(r.filas.slice(i, i + 200)); if (error) throw new Error(error.message); }
-      } catch (e) { $('cp-importar').disabled = false; return msg('No pude guardar: ' + e.message, 'er'); }
-      est.lec = null; await cargar(); msg(r.filas.length + ' renglones cargados.', 'ok');
+        const d = cerr.length ? await sb.from('rrhh_copar_base').delete().not('mes', 'in', '(' + cerr.join(',') + ')') : await sb.from('rrhh_copar_base').delete().gte('id', 0); if (d.error) throw new Error(d.error.message);
+        for (let i = 0; i < filas.length; i += 200) { const { error } = await sb.from('rrhh_copar_base').insert(filas.slice(i, i + 200)); if (error) throw new Error(error.message); }
+      } catch (e) { $('cp-importar').disabled = false; return msg('No pude guardar: ' + e.message + ' ¿Se corrió sql/rrhh_19_copar_cierre_y_tc_promedio.sql?', 'er'); }
+      est.lec = null; await cargar(); msg(filas.length + ' renglones cargados.', 'ok');
     }
 
     /* ---------------- coeficientes ---------------- */
@@ -145,12 +197,13 @@
       const t = ev.target.closest('[data-ct],button'); if (!t || !$main.contains(t)) return;
       if (t.dataset.ct) { est.tab = t.dataset.ct; msg(''); return pintar(); }
       if (t.id === 'cp-xlsx') { const f = est.grid ? est.grid.filtradas() : [], aoa = [['Legajo', 'Persona', 'Categoría de copar', 'Coeficiente', 'Copar', 'Liquidado en Tango', 'Diferencia']].concat(f.map(x => [x.legajo, x.persona, x.categoria, x.coef, Math.round(x.importe * 100) / 100, x.liq == null ? '' : x.liq, x.liq == null ? '' : Math.round((x.importe - x.liq) * 100) / 100])); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Copar operarios'); XLSX.writeFile(wb, 'copar_operarios_' + est.mes + '.xlsx'); return; }
-      if (t.id === 'cp-tcp') return proponerTc(); if (t.id === 'cp-guardar') return guardarMes(); if (t.id === 'cp-importar') return importarBase(); if (t.id === 'cf-add') return agregarCoef();
+      if (t.id === 'cp-tcp') return proponerTc(); if (t.id === 'cp-guardar') return guardarMes(false); if (t.id === 'cp-cerrar') return guardarMes(true); if (t.id === 'cp-importar') return importarBase(); if (t.id === 'cf-add') return agregarCoef(); if (t.id === 'ba-add') return agregarRenglon();
     };
     $main.onchange = async ev => {
       const t = ev.target;
       if (t.id === 'cp-mes') { est.mes = t.value; est.form = null; await cargar(); return; }
       if (t.id === 'cp-file' && t.files[0]) return leerArchivo(t.files[0]);
+      if (t.dataset && t.dataset.cel) return editarCelda(t);
       if (est.form && ['cp-estado', 'cp-fecha', 'cp-tc', 'cp-aj'].includes(t.id)) { const k = { 'cp-estado': 'estado', 'cp-fecha': 'fecha', 'cp-tc': 'tc', 'cp-aj': 'ajuste' }[t.id]; est.form[k] = t.value; if (k === 'tc') est.form.tcFuente = 'manual'; pintarCalcTabla(); }
     };
     await cargar();

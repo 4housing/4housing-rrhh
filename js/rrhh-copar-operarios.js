@@ -19,21 +19,27 @@
     if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1); }
     const m = /^(\d{4})-(\d{2})/.exec(String(v == null ? '' : v).trim()); return m && +m[2] >= 1 && +m[2] <= 12 ? m[1] + '-' + m[2] : null;
   };
-  /** Hoja COPAR: fila de encabezados con PROYECTO y CONCEPTO y, a la derecha de TOTAL, una columna por mes (fecha de fin de mes). → { filas:[{ proyecto, concepto, mes, usd }], errores, avisos } */
+  const fechaIso = v => {
+    if (v instanceof Date) return isNaN(v) || v.getFullYear() < 1990 ? null : v.getFullYear() + '-' + pad(v.getMonth() + 1) + '-' + pad(v.getDate());
+    if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()); }
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v == null ? '' : v).trim()); return m ? m[0] : null;
+  };
+  /** Hoja COPAR: fila de encabezados con PROYECTO y CONCEPTO y, a la derecha de TOTAL, una columna por mes (fecha de fin de mes). → { filas:[{ proyecto, concepto, mes, usd, orden, f_inicio }], errores, avisos } (orden = posición del renglón en la hoja; f_inicio = columna F. INICIO) */
   function leerBase(matriz) {
     const out = { filas: [], errores: [], avisos: [] }, h = matriz.findIndex(r => { const n = (r || []).map(clave); return n.includes('PROYECTO') && n.includes('CONCEPTO'); });
     if (h < 0) { out.errores.push('No encontré las columnas «PROYECTO» y «CONCEPTO» (hoja COPAR).'); return out; }
     const enc = matriz[h], cols = []; enc.forEach((c, i) => { const p = aPeriodo(c); if (p && i >= 3) cols.push({ i, mes: p }); });
     if (!cols.length) { out.errores.push('No encontré columnas de meses.'); return out; }
-    const vistos = new Set();
+    const vistos = new Set(), orden = new Map();
     for (let i = h + 1; i < matriz.length; i++) {
       const r = matriz[i] || [], pro = r[0] == null ? '' : String(r[0]).trim(), con = r[1] == null ? '' : String(r[1]).trim();
       if ([r[1], r[3]].some(x => typeof x === 'string' && (/^\s*T\.?C\.?\s*$/i.test(x) || /BASE/i.test(x)))) break;   // desde la fila del tipo de cambio y la base empiezan los totales
       if (!pro || pro === '-' || !con || con === '-') continue;
+      const lk = pro + '|' + con; if (!orden.has(lk)) orden.set(lk, orden.size + 1);
       for (const c of cols) {
         const v = num(r[c.i]); if (v == null || v === 0) continue; const k = pro + '|' + con + '|' + c.mes;
         if (vistos.has(k)) { out.avisos.push('Fila ' + (i + 1) + ': ' + pro + ' / ' + con + ' / ' + c.mes + ' está repetido, se suma.'); out.filas.find(f => f.proyecto + '|' + f.concepto + '|' + f.mes === k).usd += v; continue; }
-        vistos.add(k); out.filas.push({ proyecto: pro, concepto: con, mes: c.mes, usd: Math.round(v * 100) / 100 });
+        vistos.add(k); out.filas.push({ proyecto: pro, concepto: con, mes: c.mes, usd: Math.round(v * 100) / 100, orden: orden.get(lk), f_inicio: fechaIso(r[2]) });
       }
     }
     if (!out.filas.length) out.errores.push('La hoja no tiene importes por mes.');
@@ -51,5 +57,5 @@
     for (const p of o.personas) { const c = cf.get(clave(p.categoria)); if (c == null) { sin.push(p.legajo); continue; } filas.push({ legajo: p.legajo, categoria: p.categoria, coef: c, importe: liquida ? c * ars : 0 }); }
     return { baseUsd: usd, tc, baseArs: ars, liquida, filas, total: filas.reduce((s, f) => s + f.importe, 0), sinCategoria: sin };
   }
-  return { leerBase, baseUsd, calcular, aPeriodo, clave };
+  return { leerBase, baseUsd, calcular, aPeriodo, clave, fechaIso };
 });
