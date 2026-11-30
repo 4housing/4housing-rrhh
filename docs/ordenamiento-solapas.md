@@ -21,3 +21,10 @@ Pendiente: el adicional por hora de operarios (hoy 0 en la escala por categoría
 ## Categoría única: la de Tango (sql/rrhh_14_categorias_tango.sql)
 La escala por categoría usa el **código de Tango** (administrativos: TRAINEE, PPT, INT I… COO V; UOM: OP, OPC, MOF, OPE, OEM, OFI, OFM, OMS, SPROC1…, SPROY1…, LIM). La pantalla Bonos de proyecto → Categorías: (1) carga el catálogo de Tango desde el Excel «Traducción de categorías» (hojas 4Commerce y 4Commerce Órdenes de compra), (2) traduce los Excel de sueldos a esos códigos y (3) muestra «Valor en Tango contra la escala vigente» (4H: bruto = sueldo de recibo ÷ 0,83; 4H OC: copar o valor hora).
 Verificado con los Excel de octubre/noviembre 2026 (en local, sin guardar): los administrativos coinciden en ambas empresas; en 4H OC las 14 categorías UOM tienen el valor de septiembre (Tango atrasado, ≈4 %), y la categoría OPC de 4H OC tiene el valor de OP de septiembre.
+
+## Adicional por hora de operarios (sql/rrhh_15_adicional_operarios.sql)
+En el libro de bonos el sueldo diario bruto de un operario es **valor hora × 9 + adicional × 8**, y el adicional sale de la tabla **AACFA** por categoría de Tango (en el libro hay un solo mes cargado, 2025-07, con 15 categorías; el tope es 230). Se carga en Bonos de proyecto → Categorías (paso 4) leyendo la hoja AACFA o a mano, y vale desde el mes cargado hasta que haya uno más nuevo. Sin adicional cargado, el precálculo lo toma como 0 y avisa.
+Pendiente: qué significa la sigla AACFA, quién lo actualiza y si cambió desde julio 2025.
+
+## Dato para la coparticipación de operarios
+Las «Tablas auxiliares» de Tango tienen COPOPE (coparticipación operarios): un **porcentaje por categoría gruesa de Tango** (SUPERV1, SUPERV2, INTERMED1…), que se aplica sobre las ventas; COPARNQN (importes fijos por legajo en Neuquén) y ADICIONAL (importe fijo por legajo). Es la base para construir la copar de operarios; no está construido.

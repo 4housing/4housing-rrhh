@@ -143,5 +143,27 @@
     }
     return out;
   }
-  return { leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
+
+  /* ---------------- adicional por hora de operarios (tabla AACFA del libro de bonos) ---------------- */
+  /** Hoja «AACFA»: columnas Periodo, Código (de Tango) y AACFA (adicional por hora). → { filas:[{ categoria, periodo, adicional_hora }], errores, avisos } */
+  function leerAacfa(matriz) {
+    const out = { filas: [], errores: [], avisos: [] }, h = matriz.findIndex(r => { const n = (r || []).map(norm); return n.includes('periodo') && n.includes('codigo') && n.includes('aacfa'); });
+    if (h < 0) { out.errores.push('No encontré las columnas «Periodo», «Código» y «AACFA» (hoja «AACFA»).'); return out; }
+    const ix = {}; matriz[h].forEach((c, i) => { const n = norm(c); if (n === 'periodo') ix.per = i; else if (n === 'codigo') ix.cod = i; else if (n === 'aacfa') ix.val = i; });
+    const vistos = new Set();
+    for (let i = h + 1; i < matriz.length; i++) {
+      const r = matriz[i] || [], cod = r[ix.cod] == null ? '' : String(r[ix.cod]).trim(), per = aPeriodo(r[ix.per]), v = num(r[ix.val]); if (!cod && !per) continue;
+      if (!cod || !per || v == null || v < 0) { out.avisos.push('Fila ' + (i + 1) + ': datos incompletos, se omite.'); continue; }
+      const k = cod + '|' + per; if (vistos.has(k)) continue; vistos.add(k); out.filas.push({ categoria: cod, periodo: per, adicional_hora: Math.round(v * 10000) / 10000 });
+    }
+    if (!out.filas.length) out.errores.push('La hoja no tiene valores.');
+    return out;
+  }
+  /** Adicional por hora vigente de una categoría: el del mes o el último anterior → fila o null. */
+  function vigenteAdicional(filas, categoria, periodo) {
+    let mejor = null; const c = clave(categoria);
+    for (const f of filas) if (clave(f.categoria) === c && f.periodo <= periodo && (!mejor || f.periodo > mejor.periodo)) mejor = f;
+    return mejor;
+  }
+  return { leerAacfa, vigenteAdicional, leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
 });
