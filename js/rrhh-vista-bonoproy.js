@@ -180,7 +180,7 @@
           Administrativos: «Sueldo Recibo» es el neto del recibo. UOM: valor por hora de la paritaria.</p></div></div>` : '<div class="est av">Tu usuario puede ver las categorías pero no cargarlas.</div>')
         + (puedeEditar ? `<div class="card"><div class="card-h"><h3>Actualizar un mes</h3></div><div class="card-b"><div class="barra">
           <label>Grupo<select id="u-grupo"><option value="administrativo">Administrativos</option><option value="operario">UOM</option></select></label>
-          <label>Mes nuevo<input type="month" id="u-mes"></label><label>Aumento (%)<input id="u-pct" size="6" inputmode="decimal" placeholder="p. ej. 5"></label>
+          <label>Mes nuevo<input type="month" id="u-mes"></label><label>Aumento (%)<input id="u-pct" size="6" inputmode="decimal" placeholder="p. ej. 5"></label><button type="button" class="btn-mini" id="u-ipc" title="Calcula el IPC acumulado de los 3 meses anteriores con los índices de Compras. Podés cambiar el % antes de calcular.">Proponer IPC trimestral</button>
           <label>Se calcula sobre<select id="u-base"><option value="ant">El mes anterior</option><option value="mes">Un mes base</option></select></label><label id="u-base-l" hidden>Mes base<input type="month" id="u-mesbase"></label>
           <label>Redondear a<input id="u-red" size="6" value="1000" inputmode="decimal"></label><button type="button" class="btn" id="u-calc">Calcular</button></div>
           <div class="est" id="u-msg" style="margin:8px 0"></div><div id="u-prev"></div>
@@ -248,6 +248,17 @@
     }
 
     /* ---------------- actualizar un mes ---------------- */
+
+    async function proponerIpc() {
+      const $m = $('u-msg'), mes = $('u-mes').value; if (!/^\d{4}-\d{2}$/.test(mes)) { $m.className = 'est mal'; $m.textContent = 'Primero elegí el mes nuevo.'; return; }
+      $m.className = 'est'; $m.textContent = 'Leyendo el IPC de Compras…';
+      const { data, error } = await sb.rpc('rrhh_ipc_indice');
+      if (error) { $m.className = 'est mal'; $m.textContent = 'No pude leer el IPC de Compras (' + error.message + '). ¿Se corrió sql/rrhh_17_ipc_indice.sql? Podés escribir el % a mano.'; return; }
+      const r = H.ipcTrimestral(data || [], mes), fm = x => x.split('-').reverse().join('/');
+      if (!r) { $m.className = 'est av'; $m.textContent = 'Compras todavía no tiene los índices necesarios para ' + fm(mes) + ' (hacen falta ' + fm(H.mesAnterior(H.mesAnterior(H.mesAnterior(H.mesAnterior(mes))))) + ' y ' + fm(H.mesAnterior(mes)) + '). Escribí el % a mano.'; return; }
+      $('u-pct').value = (Math.round(r.pct * 10000) / 100).toString().replace('.', ','); $m.className = 'est ok';
+      $m.textContent = 'IPC acumulado de ' + fm(r.desde) + ' a ' + fm(r.hasta) + ': ' + $('u-pct').value + ' % (índice ' + fm(r.hasta) + ' ÷ índice ' + fm(H.mesAnterior(r.desde)) + '). Es una propuesta: podés cambiar el % y apretar Calcular.';
+    }
     function calcularMes() {
       const grupo = $('u-grupo').value, mes = $('u-mes').value, pctTxt = $('u-pct').value.trim(), pct = pctTxt === '' ? 0 : numPlano(pctTxt), base = $('u-base').value, mesBase = $('u-mesbase').value, unidad = numPlano($('u-red').value), $m = $('u-msg');
       if (!/^\d{4}-\d{2}$/.test(mes)) { $m.className = 'est mal'; $m.textContent = 'Elegí el mes nuevo.'; return; } if (Number.isNaN(pct) || pct < 0) { $m.className = 'est mal'; $m.textContent = 'El aumento tiene que ser un número de 0 en adelante.'; return; }
@@ -435,7 +446,7 @@
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
       if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
       if (t.id === 'b-borrar') { if (!confirm('¿Borrar este precálculo y su planilla? No se puede deshacer.')) return; const { error } = await sb.from('rrhh_bonoproy').delete().eq('id', est.sel); if (error) return msg('No pude borrar: ' + error.message, 'er'); est.sel = null; await cargar(); return msg('Borrado.', 'ok'); }
-      if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos(); if (t.id === 'c-cat-ok') return guardarCatalogo(); if (t.id === 'c-aac-ok') return est.leAac && guardarAdicional(est.leAac); if (t.id === 'c-aac-add') return agregarAdicional(); if (t.id === 'u-calc') return calcularMes(); if (t.id === 'u-guardar') return guardarMes();
+      if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos(); if (t.id === 'c-cat-ok') return guardarCatalogo(); if (t.id === 'c-aac-ok') return est.leAac && guardarAdicional(est.leAac); if (t.id === 'c-aac-add') return agregarAdicional(); if (t.id === 'u-calc') return calcularMes(); if (t.id === 'u-ipc') return proponerIpc(); if (t.id === 'u-guardar') return guardarMes();
       if (t.id === 'bp-modelo') { ev.preventDefault(); return descargar('plan', [['Persona', 'Llegada', 'Inicio en obra', 'Fin en obra', 'Salida', 'Horas extra estimadas', 'Observaciones']]); }
       if (t.id === 'e-modelo') { ev.preventDefault(); return descargar('escalas', [ESC_COLS.map(c => c[0].toUpperCase() + c.slice(1))]); }
     };

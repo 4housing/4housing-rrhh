@@ -20,6 +20,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_14_categorias_tango.sql` | Catálogo de categorías de Tango (`rrhh_categorias_tango`): la escala usa el código de Tango y la app controla el valor de Tango contra la escala vigente. |
 | `rrhh_15_adicional_operarios.sql` | Adicional por hora de operarios por categoría y mes (`rrhh_adicional_hora`, tabla AACFA del libro de bonos). Los valores se cargan desde la pantalla. |
 | `rrhh_16_proyectos_y_presentismo.sql` | Función de solo lectura `rrhh_proyectos()` (instructivos de fabricación de Compras, auxiliar 03, habilitados) y la columna `presentismo` de la escala por categoría. |
+| `rrhh_17_ipc_indice.sql` | Función de solo lectura `rrhh_ipc_indice()`: índice IPC nacional por mes de Compras → Índices, para proponer el aumento trimestral de administrativos. |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.
