@@ -63,3 +63,10 @@ test('controlTango: administrativos 4H = bruto, 4H OC = copar, UOM = valor hora;
   assert.strictEqual(e('4H', 'INT I'), 'ok'); assert.strictEqual(e('4H_OC', 'INT I'), 'ok'); assert.strictEqual(e('4H_OC', 'OP'), 'tango_atrasado'); assert.strictEqual(e('4H', 'OP'), 'ok'); assert.strictEqual(e('4H', 'GER'), 'sin_escala'); assert.strictEqual(e('4H_OC', 'NU'), 'no_aplica');
   assert.strictEqual(r.find(x => x.empresa === '4H_OC' && x.codigo === 'OP').diferencia, -10);
 });
+
+test('leerAacfa y vigenteAdicional: adicional por hora por categoría de Tango y mes; vale el del mes o el último anterior', () => {
+  const r = H.leerAacfa([['', '', '', '', '', 0.03], ['CODIGO', 'PERIODO', 'Código', 'Descripción', 'AACFA', 'PRES'], ['203001OP', '203001', 'OP', 'OPERARIO', 100, 5], ['203001OFM', '203001', 'OFM', 'OFICIAL MULTIPLE', 200, 6], ['203004OP', 203004, 'OP', 'OPERARIO', 120, 7], ['', '', '', '', null, null], ['x', 'y', 'ZZ', 'Z', 'abc', 0]]);
+  assert.deepStrictEqual(r.errores, []); assert.strictEqual(r.filas.length, 3); assert.strictEqual(r.avisos.length, 1);
+  assert.strictEqual(H.vigenteAdicional(r.filas, 'OP', '2030-03').adicional_hora, 100); assert.strictEqual(H.vigenteAdicional(r.filas, 'op', '2030-04').adicional_hora, 120); assert.strictEqual(H.vigenteAdicional(r.filas, 'OFM', '2030-12').adicional_hora, 200);
+  assert.strictEqual(H.vigenteAdicional(r.filas, 'OP', '2029-12'), null); assert.ok(H.leerAacfa([['x']]).errores[0].includes('AACFA'));
+});
