@@ -1,0 +1,55 @@
+/* ==========================================================================
+   RRHH · coparticipación de operarios sobre la facturación. Lógica pura, sin DOM.
+   Cada persona cobra  coeficiente de su categoría de coparticipación × base del mes en pesos.
+   Base del mes en pesos = (facturación proyectada del mes en dólares + ajuste) × tipo de cambio de cierre.
+   · leerBase(matriz)  — hoja COPAR del Excel de base de cálculo: proyecto, concepto y un importe en dólares por mes → filas largas.
+   · baseUsd(filas, mes, ajuste) · calcular(o) — copar de cada persona.
+   El redondeo a miles NO se hace acá: Tango lo hace sobre el total no remunerativo de cada persona (concepto «Redondeo»).
+   No se leen ni guardan datos personales (solo legajos).
+   ========================================================================== */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHCopar = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const pad = n => String(n).padStart(2, '0');
+  const clave = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+  const num = x => { if (x == null || x === '') return null; const n = typeof x === 'number' ? x : Number(String(x).replace(/[^\d,.\-]/g, '').replace(/\./g, '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  const aPeriodo = v => {
+    if (v instanceof Date) return isNaN(v) ? null : v.getFullYear() + '-' + pad(v.getMonth() + 1);
+    if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Date.UTC(1899, 11, 30) + Math.round(v) * 86400000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1); }
+    const m = /^(\d{4})-(\d{2})/.exec(String(v == null ? '' : v).trim()); return m && +m[2] >= 1 && +m[2] <= 12 ? m[1] + '-' + m[2] : null;
+  };
+  /** Hoja COPAR: fila de encabezados con PROYECTO y CONCEPTO y, a la derecha de TOTAL, una columna por mes (fecha de fin de mes). → { filas:[{ proyecto, concepto, mes, usd }], errores, avisos } */
+  function leerBase(matriz) {
+    const out = { filas: [], errores: [], avisos: [] }, h = matriz.findIndex(r => { const n = (r || []).map(clave); return n.includes('PROYECTO') && n.includes('CONCEPTO'); });
+    if (h < 0) { out.errores.push('No encontré las columnas «PROYECTO» y «CONCEPTO» (hoja COPAR).'); return out; }
+    const enc = matriz[h], cols = []; enc.forEach((c, i) => { const p = aPeriodo(c); if (p && i >= 3) cols.push({ i, mes: p }); });
+    if (!cols.length) { out.errores.push('No encontré columnas de meses.'); return out; }
+    const vistos = new Set();
+    for (let i = h + 1; i < matriz.length; i++) {
+      const r = matriz[i] || [], pro = r[0] == null ? '' : String(r[0]).trim(), con = r[1] == null ? '' : String(r[1]).trim();
+      if ([r[1], r[3]].some(x => typeof x === 'string' && (/^\s*T\.?C\.?\s*$/i.test(x) || /BASE/i.test(x)))) break;   // desde la fila del tipo de cambio y la base empiezan los totales
+      if (!pro || pro === '-' || !con || con === '-') continue;
+      for (const c of cols) {
+        const v = num(r[c.i]); if (v == null || v === 0) continue; const k = pro + '|' + con + '|' + c.mes;
+        if (vistos.has(k)) { out.avisos.push('Fila ' + (i + 1) + ': ' + pro + ' / ' + con + ' / ' + c.mes + ' está repetido, se suma.'); out.filas.find(f => f.proyecto + '|' + f.concepto + '|' + f.mes === k).usd += v; continue; }
+        vistos.add(k); out.filas.push({ proyecto: pro, concepto: con, mes: c.mes, usd: Math.round(v * 100) / 100 });
+      }
+    }
+    if (!out.filas.length) out.errores.push('La hoja no tiene importes por mes.');
+    return out;
+  }
+  const baseUsd = (filas, mes, ajuste) => Math.round((filas.filter(f => f.mes === mes).reduce((s, f) => s + Number(f.usd), 0) + (Number(ajuste) || 0)) * 100) / 100;
+  /**
+   * o: { filas (proyección), mes, estado ('liquida'|'impago'), tc, ajusteUsd, coefs: { categoria: fracción }, personas: [{ legajo, categoria }] }
+   * → { baseUsd, tc, baseArs, liquida, filas:[{ legajo, categoria, coef, importe }], total, sinCategoria:[legajo] }
+   * Un mes «impago» no liquida (importe 0): los dólares se pasan a mano al mes en que se paguen (ajuste).
+   */
+  function calcular(o) {
+    const usd = baseUsd(o.filas, o.mes, o.ajusteUsd), tc = Number(o.tc) > 0 ? Number(o.tc) : null, ars = tc ? usd * tc : null, liquida = o.estado !== 'impago' && ars != null;
+    const cf = new Map(Object.entries(o.coefs || {}).map(([k, v]) => [clave(k), Number(v)])), filas = [], sin = [];
+    for (const p of o.personas) { const c = cf.get(clave(p.categoria)); if (c == null) { sin.push(p.legajo); continue; } filas.push({ legajo: p.legajo, categoria: p.categoria, coef: c, importe: liquida ? c * ars : 0 }); }
+    return { baseUsd: usd, tc, baseArs: ars, liquida, filas, total: filas.reduce((s, f) => s + f.importe, 0), sinCategoria: sin };
+  }
+  return { leerBase, baseUsd, calcular, aPeriodo, clave };
+});
