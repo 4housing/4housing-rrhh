@@ -23,7 +23,7 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Novedades: N, Tabla, Combo, titulo } = ctx, C = ctx.Codigos || root.RRHHCodigos, Imp = ctx.Importador || root.RRHHImportador;
+    const { sb, $main, esc, PERM, XLSX, Novedades: N, Tabla, Combo, titulo } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Novedades', 'Recibo de sueldo (Delta) y pagos en efectivo');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las novedades hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
@@ -34,7 +34,7 @@
 
     $main.innerHTML = `
       <div class="barra"><button type="button" class="btn" data-nvtab="recibo">Recibo (Delta)</button> <button type="button" class="btn sec" data-nvtab="efectivo">Efectivo</button></div>
-      <div id="nv-recibo"><div class="barra"><button type="button" class="btn" data-nvsub="app">Cargadas en la app</button> <button type="button" class="btn sec" data-nvsub="tango">Importadas de Tango</button></div>
+      <div id="nv-recibo"><div class="barra"><button type="button" class="btn" data-nvsub="app">Cargadas en la app</button> <button type="button" class="btn sec" data-nvsub="tango">Registradas en Tango</button></div>
       <div id="nv-app">
       ${puedeEditar ? `<div class="card"><div class="card-h"><h3>Agregar una novedad</h3></div><div class="card-b">
         <div class="barra">
@@ -163,15 +163,10 @@
     });
 
     /* ---------------- Recibo · importadas de Tango (historial de Delta) ---------------- */
-    const tg = { filas: [], meses: [], mes: mesHoy, empresa: 'todas', lectura: null, grid: null, listo: false };
+    const tg = { filas: [], meses: [], mes: mesHoy, empresa: 'todas', grid: null };
     const mesRango = m => { const [y, mm] = m.split('-').map(Number), ult = new Date(y, mm, 0).getDate(); return [m + '-01', m + '-' + pad(ult)]; };
     function pintarTangoShell() {
-      $('nv-tango').innerHTML = (puedeEditar ? `<div class="card"><div class="card-h"><h3>Importar el Excel de novedades de Delta</h3></div><div class="card-b"><div class="barra">
-          <label>Empresa<select id="nt-empresa">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
-          <label>Excel «Novedades registradas»<input type="file" id="nt-file" accept=".xlsx,.xls"></label>
-          <button type="button" class="btn" id="nt-importar" disabled>Importar</button></div>
-          <div class="est" id="nt-msg" style="margin-top:8px"></div>
-          <p class="nota" style="margin-bottom:0">Es lo que ya está en Tango/Delta (historial). No se vuelve a exportar. Importar un mes y una empresa que ya estaban cargados los <b>reemplaza completos</b>. Es el mismo proceso del menú Importar.</p></div></div>` : '<div class="est av">Tu usuario puede ver lo importado pero no importar.</div>')
+      $('nv-tango').innerHTML = '<div class="est av" style="margin-bottom:8px">Esto es lo que ya está registrado en Tango/Delta (historial, solo lectura). Para cargarlo o reemplazarlo usá <b>Importar de Tango</b> en el menú, que es el único lugar donde se importan los informes.</div>'
         + `<div class="barra"><label>Empresa<select id="nt-f-empresa"><option value="todas">Todas</option>${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
           <label>Mes<select id="nt-f-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="nt-xlsx">Exportar la tabla a Excel</button></div>
         <div class="est" id="nt-est" style="margin-bottom:8px"></div><div id="nt-tabla"></div>`;
@@ -182,36 +177,6 @@
         const filas = tg.grid ? tg.grid.filtradas() : tg.filas, aoa = [['Empresa', 'Fecha', 'Legajo', 'Persona', 'Código', 'Novedad', 'Cantidad', 'Valor', 'Origen']].concat(filas.map(f => [f.empresa, dmy(f.fecha), f.legajo, est.nombres.get(f.legajo) || '', f.cod_novedad, f.novedad || '', Number(f.cantidad), Number(f.valor), f.origen || '']));
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Importadas'); XLSX.writeFile(wb, 'novedades_importadas_' + tg.mes + '.xlsx');
       });
-      if (puedeEditar) {
-        $('nt-file').addEventListener('change', leerArchivoTango); $('nt-importar').addEventListener('click', importarTango);
-      }
-    }
-    const tmsg = (t, c, html) => { const e = $('nt-msg'); if (!e) return; e.className = 'est ' + (c || ''); if (html) e.innerHTML = t; else e.textContent = t || ''; };
-    async function leerArchivoTango(ev) {
-      tg.lectura = null; $('nt-importar').disabled = true; const f = ev.target.files[0]; if (!f) return tmsg('');
-      tmsg('Leyendo…');
-      try {
-        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); let m = null;
-        for (const n of wb.SheetNames) { if (Imp.esHojaDerivada(n)) continue; const x = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }); if (Imp.pareceInforme(x, 'novedades')) { m = x; break; } }
-        if (!m) return tmsg('No encontré ninguna hoja con el formato de «Novedades registradas».', 'mal');
-        const res = Imp.parseNovedades(m); tg.lectura = { nombre: f.name, res };
-        let h = esc(res.filas.length + ' filas' + (res.periodo ? ' · período ' + res.periodo : ''));
-        if (res.errores.length) h += '<ul class="lista">' + res.errores.slice(0, 8).map(e => '<li>' + esc(e) + '</li>').join('') + (res.errores.length > 8 ? '<li>… y ' + (res.errores.length - 8) + ' más</li>' : '') + '</ul>';
-        if (res.advertencias.length) h += '<ul class="lista">' + res.advertencias.slice(0, 5).map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>';
-        tmsg(h, res.errores.length ? 'mal' : res.advertencias.length ? 'av' : 'ok', true);
-        $('nt-importar').disabled = !!res.errores.length || !res.filas.length;
-      } catch (e) { tmsg('No pude leer el Excel: ' + e.message, 'mal'); }
-    }
-    async function importarTango() {
-      const L = tg.lectura; if (!L || L.res.errores.length || !L.res.periodo) return; const empresa = $('nt-empresa').value;
-      const { data: prev, error: e0 } = await sb.from('rrhh_lotes').select('id').eq('periodo', L.res.periodo).eq('empresa', empresa).eq('tipo', 'novedades');
-      if (e0) return tmsg('No pude consultar lotes existentes: ' + e0.message, 'mal');
-      if (!window.confirm((prev && prev.length ? 'Ya hay novedades de ' + L.res.periodo + ' para ' + N.EMPRESAS[empresa] + ': se van a REEMPLAZAR completas.\n\n' : '') + 'Importar ' + L.res.filas.length + ' novedades de ' + N.EMPRESAS[empresa] + ', período ' + L.res.periodo + '. ¿Seguir?')) return;
-      $('nt-importar').disabled = true;
-      const { error } = await sb.rpc('rrhh_importar_novedades', { p_periodo: L.res.periodo, p_empresa: empresa, p_archivo: L.nombre, p_filas: L.res.filas });
-      if (error) { $('nt-importar').disabled = false; return tmsg('No se pudo importar: ' + error.message, 'mal'); }
-      tmsg('Importadas ' + L.res.filas.length + ' novedades de ' + N.EMPRESAS[empresa] + ' (' + L.res.periodo + ').', 'ok'); tg.lectura = null; $('nt-file').value = ''; tg.mes = L.res.periodo; tg.empresa = empresa;
-      await cargarTango();
     }
     async function cargarTango() {
       if (!$('nt-tabla')) pintarTangoShell();

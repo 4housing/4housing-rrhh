@@ -46,8 +46,7 @@
           <p class="nota" style="margin-top:0">Elegí el <b>.txt</b> que genera Tango Fichadas (se pueden elegir varios). Se lee en tu navegador y se guardan las fichadas; las que ya estaban se ignoran.</p>
           ${puedeEditar ? '<input type="file" id="fi-archivo" accept=".txt" multiple> <button class="btn" id="fi-guardar" type="button" disabled>Guardar fichadas</button>' : '<div class="est av">Tu usuario puede ver las fichadas pero no cargarlas.</div>'}
           <div class="est" id="fi-estado" style="margin-top:8px"></div>
-          <p class="nota" style="margin:12px 0 4px"><b>Opcional:</b> el archivo de <b>Novedades registradas</b> (el de Delta). Sirve para reconocer las ausencias que ya están justificadas (enfermedad, ART, vacaciones…) y no marcarlas. No se guarda.</p>
-          <input type="file" id="fi-novedades" accept=".xlsx,.xls"> <span class="est" id="fi-est-nov"></span>
+          <p class="nota" style="margin:12px 0 0">Las ausencias justificadas se reconocen con las novedades que ya están en la base (las cargadas en la app y las importadas de Tango en «Importar de Tango»); no hace falta subir ningún otro archivo.</p>
         </div>
       </div>
       <div class="barra">
@@ -158,7 +157,7 @@
     function pintar() {
       const t = est.partes, rev = t.filter(p => p.revisado), pen = pendientes();
       $('fi-resumen').innerHTML = '<div class="est ' + (pen.length ? 'av' : 'ok') + '" style="margin-bottom:10px">' + t.length + ' partes · <b>' + t.filter(p => !p.revisado && p.clase === 'ok').length + '</b> sin novedades (no hace falta mirarlos) · <b>'
-        + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados · novedades de Delta del período: <b>' + [...est.novImp.values()].reduce((n, l) => n + l.length, 0) + '</b>' + (est.novImp.size ? '' : ' (no hay importadas: si hubo licencias o enfermedades, importá las novedades en «Importar informes» para que justifiquen las ausencias)') + '</div>';
+        + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados · novedades de Delta del período: <b>' + [...est.novImp.values()].reduce((n, l) => n + l.length, 0) + '</b>' + (est.novImp.size ? '' : ' (no hay importadas: si hubo licencias o enfermedades, importá las novedades en «Importar de Tango» para que justifiquen las ausencias)') + '</div>';
       pintarTabs();
       est.abierto && est.vista === 'resumen' ? (est.abierto = null, $('fi-panel').innerHTML = '') : 0;
       $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
@@ -548,23 +547,6 @@
         } catch (e) { estado('No pude guardar: ' + e.message, 'mal'); $('fi-guardar').disabled = false; }
       });
     }
-
-    /* ---------------- novedades (solo para reconocer ausencias justificadas) ---------------- */
-    $('fi-novedades').addEventListener('change', async ev => {
-      const f = ev.target.files[0]; if (!f) return;
-      try {
-        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true });
-        const h = wb.SheetNames.find(n => /novedades registradas/i.test(n)) || wb.SheetNames[0];
-        const filasX = XLSX.utils.sheet_to_json(wb.Sheets[h], { defval: null, raw: true }), m = new Map(); let n = 0;
-        for (const r of filasX) {
-          const leg = r['Número de legajo'], cod = String(r['Código de novedad'] || '').trim().toUpperCase(), d = r['Fecha'];
-          if (leg == null || !cod || !(d instanceof Date)) continue;
-          const k = Number(leg) + '|' + fechaIso(d); if (!m.has(k)) m.set(k, []); m.get(k).push(cod); n++;
-        }
-        if (!n) throw new Error('no encontré filas (Fecha, Número de legajo, Código de novedad)');
-        est.just = m; $('fi-est-nov').className = 'est ok'; $('fi-est-nov').textContent = 'Leí ' + n + ' novedades. Las ausencias con una novedad de enfermedad, ART, vacaciones, licencias u horas justificadas ya no se marcan.'; recalcular();
-      } catch (e) { est.just = new Map(); $('fi-est-nov').className = 'est mal'; $('fi-est-nov').textContent = 'No pude leer las novedades: ' + e.message; recalcular(); }
-    });
 
     /* ---------------- exportar ---------------- */
     function descargar(nombre, contenido, tipo) {

@@ -37,8 +37,8 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, Calc, F931Pdf, cargarPdfJs, titulo } = ctx;
-    titulo('Controles', 'F.931 de cada mes contra lo liquidado en el recibo');
+    const { sb, $main, esc, PERM, XLSX, Tabla, Control, Calc, F931Pdf, cargarPdfJs, titulo } = ctx;
+    titulo('Controles', 'Novedades de la app contra lo registrado en Tango, y F.931 contra lo liquidado');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los controles hace falta permiso de <b>Ver</b> en «Liquidación».</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
     $main.innerHTML = '<div class="empty">Cargando…</div>';
@@ -49,7 +49,7 @@
       periodos = rp.data || [];
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
-    if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar informes».</div>'; return; }
+    if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar de Tango».</div>'; return; }
 
     const est = { periodo: periodos[0].periodo, filas: [], guardado: null, pdf: null, valores: {} };
     $main.innerHTML = `
@@ -167,10 +167,49 @@
       est.guardado = fila; pintarEstado(); $g.className = 'est ok'; $g.textContent = '✓ F.931 guardado.';
     }
 
-    $('ct-periodo').addEventListener('change', ev => { est.periodo = ev.target.value; $('ct-pdf').value = ''; cargarPeriodo(); });
+    $('ct-periodo').addEventListener('change', ev => { est.periodo = ev.target.value; $('ct-pdf').value = ''; cargarPeriodo(); cargarNov(); });
     $('ct-tol').addEventListener('input', () => pintarControl());
     $('ct-pdf').addEventListener('change', alElegirPdf);
     await cargarPeriodo();
+
+    /* ---------------- novedades: lo que exportó la app vs lo que registró Tango ---------------- */
+    if (Control && Tabla) {
+      $main.insertAdjacentHTML('beforeend', '<div class="card" id="ct-nov-card"><div class="card-h"><h3>Novedades: app vs Tango</h3></div><div class="card-b"><div class="barra"><label>Empresa<select id="ct-nov-emp"><option value="4H">4H</option><option value="4H_OC">4H OC</option></select></label><label>Mostrar<select id="ct-nov-ver"><option value="dif">Solo diferencias</option><option value="todo">Todo</option></select></label><span class="sp"></span><button type="button" class="btn sec" id="ct-nov-xlsx">Exportar a Excel</button></div><div class="est" id="ct-nov-est" style="margin:8px 0"></div><div id="ct-nov-tabla"></div><p class="nota" style="margin-bottom:0">Compara las novedades que la app <b>exportó</b> para Delta con las «Novedades registradas» importadas de Tango, por empresa, legajo, día y código. <b>«Solo en Tango» no es un error</b>: Delta calcula las horas extra por su cuenta y pueden existir novedades cargadas a mano allá. Todavía no compara las horas extra aprobadas contra lo liquidado (falta definir qué conceptos corresponden).</p></div></div>');
+    }
+    const nv = { filas: [], grid: null };
+    const nombresNv = new Map();
+    async function cargarNov() {
+      if (!Control || !Tabla) return; const emp = $('ct-nov-emp').value, [y, m] = est.periodo.split('-').map(Number), d = est.periodo + '-01', h = est.periodo + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+      $('ct-nov-tabla').innerHTML = '<div class="empty">Cargando…</div>';
+      try {
+        const sel = (t, c) => async () => { const out = []; for (let a = 0; ; a += 1000) { const { data, error } = await sb.from(t).select(c).eq('empresa', emp).gte('fecha', d).lte('fecha', h).range(a, a + 999); if (error) throw new Error(t + ': ' + error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; };
+        const [app, tango] = await Promise.all([sel('rrhh_novedades_carga', 'empresa,legajo,fecha,codigo,cantidad,valor,exportado_en')().then(x => x.filter(r => r.exportado_en)), sel('rrhh_novedades', 'empresa,legajo,fecha,cod_novedad,cantidad,valor')()]);
+        if (!nombresNv.size) (await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre')).forEach(e => nombresNv.set(e.legajo, e.nombre));
+        const r = Control.comparar(app, tango); nv.filas = r.filas; nv.resumen = r.resumen; nv.nApp = app.length; nv.nTango = tango.length; pintarNov();
+      } catch (e) { $('ct-nov-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '</div>'; }
+    }
+    function pintarNov() {
+      const r = nv.resumen, ver = $('ct-nov-ver').value, filas = nv.filas.filter(f => ver === 'todo' || f.estado === 'falta' || f.estado === 'cantidad');
+      $('ct-nov-est').className = 'est ' + (!nv.nApp ? 'av' : r.falta || r.cantidad ? 'av' : 'ok');
+      $('ct-nov-est').innerHTML = !nv.nApp ? 'La app no exportó novedades de este mes y empresa (se marcan al exportar en Novedades). En Tango hay ' + nv.nTango + ' renglones registrados.'
+        : '<b>' + r.ok + '</b> coinciden · <b>' + r.cantidad + '</b> con distinta cantidad o valor · <b>' + r.falta + '</b> faltan en Tango · <b>' + r.solo_tango + '</b> solo en Tango (' + nv.nApp + ' renglones exportados, ' + nv.nTango + ' registrados).';
+      const dmy = iso => iso.split('-').reverse().join('/'), num = x => (x == null ? '' : String(x).replace('.', ','));
+      const cols = [{ k: 'fecha', titulo: 'Fecha', cls: 'izq', sticky: true, min: 80, fijo: true, texto: f => dmy(f.fecha).slice(0, 5), valor: f => f.fecha },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, fijo: true, texto: f => { const n = nombresNv.get(f.legajo) || '(sin padrón)', i = n.indexOf(','); return i < 0 ? n : n.slice(0, i) + ', ' + n.slice(i + 1).trim().slice(0, 3) + '.'; }, html: f => '<span title="' + esc(f.legajo + ' · ' + (nombresNv.get(f.legajo) || '')) + '">' + esc((() => { const n = nombresNv.get(f.legajo) || '(sin padrón)', i = n.indexOf(','); return i < 0 ? n : n.slice(0, i) + ', ' + n.slice(i + 1).trim().slice(0, 3) + '.'; })()) + '</span>', valor: f => nombresNv.get(f.legajo) || '' },
+        { k: 'codigo', titulo: 'Código', cls: 'izq', min: 96, fijo: true }, { k: 'estado', titulo: 'Estado', cls: 'izq', min: 150, fijo: true, texto: f => Control.ESTADOS[f.estado] },
+        { k: 'ac', titulo: 'Cant.\napp', tipo: 'n', min: 56, fijo: true, texto: f => num(f.appCantidad), valor: f => f.appCantidad || 0 }, { k: 'tc', titulo: 'Cant.\nTango', tipo: 'n', min: 62, fijo: true, texto: f => num(f.tangoCantidad), valor: f => f.tangoCantidad || 0 },
+        { k: 'av', titulo: 'Valor\napp', tipo: 'n', min: 66, fijo: true, texto: f => num(f.appValor), valor: f => f.appValor || 0 }, { k: 'tv', titulo: 'Valor\nTango', tipo: 'n', min: 70, fijo: true, texto: f => num(f.tangoValor), valor: f => f.tangoValor || 0 }];
+      nv.grid = Tabla.crear({ el: $('ct-nov-tabla'), id: 'control-novedades-v1', columnas: cols, esc, compacta: true, filaAttrs: f => (f.estado === 'falta' || f.estado === 'cantidad' ? 'style="background:#fbf6e6"' : ''), vacio: 'No hay renglones para mostrar con este filtro.' });
+      nv.grid.render(filas);
+    }
+    if (Control && Tabla) {
+      $('ct-nov-emp').addEventListener('change', cargarNov); $('ct-nov-ver').addEventListener('change', () => { if (nv.resumen) pintarNov(); });
+      $('ct-nov-xlsx').addEventListener('click', () => {
+        const f = nv.grid ? nv.grid.filtradas() : nv.filas, aoa = [['Empresa', 'Fecha', 'Legajo', 'Persona', 'Código', 'Estado', 'Cantidad app', 'Cantidad Tango', 'Valor app', 'Valor Tango']].concat(f.map(x => [x.empresa, x.fecha.split('-').reverse().join('/'), x.legajo, nombresNv.get(x.legajo) || '', x.codigo, Control.ESTADOS[x.estado], x.appCantidad, x.tangoCantidad, x.appValor, x.tangoValor]));
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'App vs Tango'); XLSX.writeFile(wb, 'control_novedades_' + est.periodo + '_' + $('ct-nov-emp').value + '.xlsx');
+      });
+      cargarNov();
+    }
   }
 
   root.RRHHVistaControles = { montar };
