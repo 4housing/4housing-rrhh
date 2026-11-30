@@ -224,6 +224,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-bonos.js"></script>
 <script src="js/rrhh-vista-bonos.js"></script>
 <script src="js/rrhh-bono-proyecto.js"></script>
+<script src="js/rrhh-escalas-historicas.js"></script>
 <script src="js/rrhh-planificacion.js"></script>
 <script src="js/rrhh-vista-bonoproy.js"></script>
 <script src="js/rrhh-f931-pdf.js"></script>
@@ -325,7 +326,7 @@ const VISTAS = {
   costos: () => RRHHVistaCostos.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, Tabla: RRHHTabla, titulo }),
   mesames: () => RRHHVistaMesAMes.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, MesAMes: RRHHMesAMes, Tabla: RRHHTabla, titulo }),
   bonos: () => RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos: RRHHBonos, Calc: RRHHCalculo, Tabla: RRHHTabla, titulo }),
-  bonoproy: () => RRHHVistaBonoProy.montar({ sb, $main, esc, PERM, XLSX, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
+  bonoproy: () => RRHHVistaBonoProy.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Tabla: RRHHTabla, titulo }),
   vacaciones: () => RRHHVistaVacaciones.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
   novedades: () => RRHHVistaNovedades.montar({ sb, $main, esc, PERM, XLSX, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
