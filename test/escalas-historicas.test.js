@@ -36,3 +36,30 @@ test('categoriaEscalaDeTango: administrativos por descripción de Tango; las dem
   assert.strictEqual(H.categoriaEscalaDeTango('COORDINACION II'), 'COO II'); assert.strictEqual(H.categoriaEscalaDeTango('Intermedio III'), 'INT III'); assert.strictEqual(H.categoriaEscalaDeTango('AVANZADO I'), 'AVZ I');
   assert.strictEqual(H.categoriaEscalaDeTango('PRINCIPIANTE'), 'PPT'); assert.strictEqual(H.categoriaEscalaDeTango('Oficiales'), null); assert.strictEqual(H.categoriaEscalaDeTango(null), null);
 });
+const cabCat = ['Código de convenio', 'Código', 'Descripción', 'Código de categoría de referencia', 'Es referencia de si misma', 'Aplica tope', 'Unidad de expresión', 'Sueldo'];
+test('leerCatalogoTango: código, descripción, unidad y valor de cada categoría', () => {
+  const r = H.leerCatalogoTango([cabCat, ['FC', 'TRAINEE', 'TRAINEE', '', 'No', 'No', 'Valor mensual', 1000], ['UOMRA', 'OP', 'OPERARIO', '', 'No', 'Si', 'Valor horario', 50.5], ['', '', '', '', '', '', '', ''], ['FC', 'NU', 'NO USAR', 'NOUSAR', 'No', 'Si', 'Valor mensual', 0.01]]);
+  assert.deepStrictEqual(r.errores, []); assert.strictEqual(r.filas.length, 3);
+  assert.deepStrictEqual(r.filas[1], { convenio: 'UOMRA', codigo: 'OP', descripcion: 'OPERARIO', unidad: 'horario', valor: 50.5, referencia: null }); assert.strictEqual(r.filas[2].referencia, 'NOUSAR');
+  assert.ok(H.leerCatalogoTango([['x']]).errores[0].includes('Unidad'));
+});
+const cat = [{ empresa: '4H', codigo: 'TRAINEE', descripcion: 'TRAINEE', unidad: 'mensual' }, { empresa: '4H', codigo: 'INT I', descripcion: 'INTERMEDIO I', unidad: 'mensual' }, { empresa: '4H', codigo: 'OP', descripcion: 'OPERARIO', unidad: 'horario' }, { empresa: '4H', codigo: 'COO V', descripcion: 'COORDINACION V', unidad: 'mensual' }];
+test('traducir: administrativos por código o descripción (plural), UOM por descripción; lo que no está en el catálogo queda aparte; una categoría nueva de un solo mes deja de ser sospechosa', () => {
+  const res = { filas: [{ grupo: 'administrativo', categoria: 'TRA', descripcion: 'Trainee', periodo: '2030-01', sueldo_recibo: 1 }, { grupo: 'administrativo', categoria: 'INT I', descripcion: 'Intermedios I', periodo: '2030-01', sueldo_recibo: 2 },
+    { grupo: 'administrativo', categoria: 'XXX', descripcion: 'Otra', periodo: '2030-01', sueldo_recibo: 3 }, { grupo: 'administrativo', categoria: 'COO V', descripcion: 'Coordinaciones V', periodo: '2030-01', sueldo_recibo: 4, sospechosa: 'La categoría COO V tiene un solo mes cargado' },
+    { grupo: 'operario', categoria: 'OPERARIO', periodo: '2030-01', valor_hora: 5 }], sospechosas: [] };
+  const t = H.traducir(res, [...cat, { empresa: '4H_OC', codigo: 'TRAINEE', descripcion: 'TRAINEE', unidad: 'mensual' }]);
+  assert.deepStrictEqual(t.filas.map(f => f.categoria), ['TRAINEE', 'INT I', 'COO V', 'OP']); assert.deepStrictEqual(t.sinTraduccion, ['XXX']); assert.strictEqual(t.sospechosas.length, 0);
+});
+test('categoriaEscalaDeTango con catálogo: por descripción; ambiguas o inexistentes quedan sin deducir', () => {
+  const c2 = [...cat, { codigo: 'MAES', descripcion: 'Maestranza' }, { codigo: 'MAEST', descripcion: 'Maestranza' }];
+  assert.strictEqual(H.categoriaEscalaDeTango('Coordinacion V', c2), 'COO V'); assert.strictEqual(H.categoriaEscalaDeTango('Maestranza', c2), null); assert.strictEqual(H.categoriaEscalaDeTango('Oficiales', c2), null);
+});
+test('controlTango: administrativos 4H = bruto, 4H OC = copar, UOM = valor hora; detecta Tango atrasado y sin escala; valores de relleno no aplican', () => {
+  const catT = [{ empresa: '4H', codigo: 'INT I', descripcion: 'I', unidad: 'mensual', valor: 1000 }, { empresa: '4H_OC', codigo: 'INT I', descripcion: 'I', unidad: 'mensual', valor: 500 }, { empresa: '4H_OC', codigo: 'OP', descripcion: 'O', unidad: 'horario', valor: 100 },
+    { empresa: '4H', codigo: 'OP', descripcion: 'O', unidad: 'horario', valor: 110 }, { empresa: '4H', codigo: 'GER', descripcion: 'G', unidad: 'mensual', valor: 3000 }, { empresa: '4H_OC', codigo: 'NU', descripcion: 'N', unidad: 'mensual', valor: 0.01 }];
+  const esc = [{ grupo: 'administrativo', categoria: 'INT I', periodo: '2030-01', sueldo_recibo: 830, copar: 500 }, { grupo: 'operario', categoria: 'OP', periodo: '2030-01', valor_hora: 110 }];
+  const r = H.controlTango(catT, esc, '2030-02'), e = (emp, cod) => r.find(x => x.empresa === emp && x.codigo === cod).estado;
+  assert.strictEqual(e('4H', 'INT I'), 'ok'); assert.strictEqual(e('4H_OC', 'INT I'), 'ok'); assert.strictEqual(e('4H_OC', 'OP'), 'tango_atrasado'); assert.strictEqual(e('4H', 'OP'), 'ok'); assert.strictEqual(e('4H', 'GER'), 'sin_escala'); assert.strictEqual(e('4H_OC', 'NU'), 'no_aplica');
+  assert.strictEqual(r.find(x => x.empresa === '4H_OC' && x.codigo === 'OP').diferencia, -10);
+});

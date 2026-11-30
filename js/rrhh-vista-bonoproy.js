@@ -30,7 +30,7 @@
     titulo('Bonos de proyecto', 'Precálculo del bono y el costo de un montaje');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de proyecto hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos');
-    const est = { tab: 'pre', empleados: [], nombres: new Map(), escalas: new Map(), escCat: [], emp: new Map(), lecCat: null, bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
+    const est = { tab: 'pre', empleados: [], nombres: new Map(), escalas: new Map(), escCat: [], emp: new Map(), lecCat: null, catTango: [], leCat: null, bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
     const $ = id => document.getElementById(id);
     $main.innerHTML = `
       <div class="barra"><button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="eva">Evaluación</button> <button type="button" class="btn sec" data-tab="cat">Categorías</button> <button type="button" class="btn sec" data-tab="esc">Escalas individuales</button></div>
@@ -42,7 +42,7 @@
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
         const [emp, esca, bonos, pers, fer] = await Promise.all([traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo,categoria,categoria_escala', ['legajo']).catch(() => traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo', ['legajo'])), traerTodo(sb, 'rrhh_escalas', '*', ['legajo']),
           traerTodo(sb, 'rrhh_bonoproy', '*', ['creado_en']), traerTodo(sb, 'rrhh_bonoproy_persona', '*', ['bono_id', 'legajo']), traerTodo(sb, 'rrhh_feriados', 'fecha', ['fecha']).catch(() => [])]);
-        est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', '*', ['grupo', 'categoria', 'periodo']).catch(() => []); est.emp = new Map(emp.map(e => [e.legajo, e]));
+        est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', '*', ['grupo', 'categoria', 'periodo']).catch(() => []); est.catTango = await traerTodo(sb, 'rrhh_categorias_tango', '*', ['empresa', 'codigo']).catch(() => []); est.emp = new Map(emp.map(e => [e.legajo, e]));
         Object.assign(est, { empleados: emp, nombres: new Map(emp.map(e => [e.legajo, e.nombre])), escalas: new Map(esca.map(e => [e.legajo, e])), bonos: bonos.reverse(), personas: pers, feriados: new Set(fer.map(f => f.fecha)) });
         if (est.sel && !bonos.some(b => b.id === est.sel)) est.sel = null;
       } catch (e) { $('bp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_11_bonos_proyecto.sql</code> en Supabase?</div>'; return; }
@@ -167,12 +167,15 @@
     const permConfig = PERM.editar.has('config');
     const catsEscala = () => [...new Set(est.escCat.map(f => f.categoria))].sort();
     function pintarCat() {
-      $('bp-form').innerHTML = (puedeEditar ? `<div class="card"><div class="card-h"><h3>Cargar el histórico de sueldos</h3></div><div class="card-b"><div class="barra">
+      $('bp-form').innerHTML = (puedeEditar ? `<div class="card"><div class="card-h"><h3>1 · Catálogo de categorías de Tango</h3></div><div class="card-b"><div class="barra">
+          <label>Excel «Traducción de categorías» (hojas 4commerce y 4commerce Órdenes de compra)<input type="file" id="c-cat" accept=".xlsx,.xls"></label><button type="button" class="btn" id="c-cat-ok" disabled>Guardar catálogo</button></div>
+          <div class="est" id="c-cat-est" style="margin:8px 0">${est.catTango.length ? 'Catálogo cargado: ' + est.catTango.length + ' categorías.' : 'Todavía no hay catálogo: cargalo primero, así los Excel de sueldos se traducen a la categoría de Tango.'}</div></div></div>` : '')
+        + (puedeEditar ? `<div class="card"><div class="card-h"><h3>2 · Cargar el histórico de sueldos</h3></div><div class="card-b"><div class="barra">
           <label>Excel de sueldos (administrativos «SUE Adm.» o UOM «Valor Diario»)<input type="file" id="c-file" accept=".xlsx,.xls"></label></div>
           <div class="est" id="c-prev" style="margin:8px 0"></div><div class="barra" id="c-acc" hidden><label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="c-sosp"> Incluir también las filas sospechosas</label><button type="button" class="btn" id="c-ok">Importar</button></div>
           <p class="nota" style="margin-bottom:0">Se leen en el navegador; solo se guardan categoría, mes, sueldo de recibo, copar, IPC y valor por hora. Los meses futuros se ignoran. Volver a importar actualiza los meses que ya estaban.
           Administrativos: «Sueldo Recibo» es el neto del recibo. UOM: valor por hora de la paritaria.</p></div></div>` : '<div class="est av">Tu usuario puede ver las categorías pero no cargarlas.</div>')
-        + `<div class="card"><div class="card-h"><h3>Categoría de cada persona</h3></div><div class="card-b"><div class="barra">${permConfig ? '<label>Leer las categorías de Tango del «Resumen de conceptos liquidados» (Excel)<input type="file" id="c-res" accept=".xlsx,.xls"></label>' : '<span class="nota">Para completar categorías hace falta permiso de Editar en «Config».</span>'}</div>
+        + `<div class="card"><div class="card-h"><h3>3 · Categoría de cada persona</h3></div><div class="card-b"><div class="barra">${permConfig ? '<label>Leer las categorías de Tango del «Resumen de conceptos liquidados» (Excel)<input type="file" id="c-res" accept=".xlsx,.xls"></label>' : '<span class="nota">Para completar categorías hace falta permiso de Editar en «Config».</span>'}</div>
           <div class="est" id="c-res-est" style="margin:8px 0"></div></div></div>`;
       $('bp-res').innerHTML = '';
       const cats = catsEscala(), filasH = est.escCat.map(f => ({ ...f }));
@@ -187,21 +190,51 @@
       const colsP = [{ k: 'leg', titulo: 'Legajo', tipo: 'n', cls: 'izq', sticky: true, min: 54, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
         { k: 'tango', titulo: 'Categoría\nen Tango', cls: 'izq', min: 150, texto: f => f.tango }, { k: 'escala', titulo: 'Categoría de la escala', cls: 'izq', min: 170, texto: f => f.escala || '(sin categoría)', html: sel, valor: f => f.escala }];
       colsP.forEach(c => { c.fijo = true; });
-      $('bp-tabla').innerHTML = '<div id="c-tp"></div><div style="height:14px"></div><div id="c-th"></div>';
+      $('bp-tabla').innerHTML = '<h3 style="margin:6px 0">Valor en Tango contra la escala vigente</h3><div id="c-tc"></div><div style="height:14px"></div><h3 style="margin:6px 0">Personas</h3><div id="c-tp"></div><div style="height:14px"></div><h3 style="margin:6px 0">Histórico por categoría y mes</h3><div id="c-th"></div>';
+      const hoyD = new Date(), perHoy = hoyD.getFullYear() + '-' + String(hoyD.getMonth() + 1).padStart(2, '0'), ctl = H.controlTango(est.catTango, est.escCat, perHoy, B.PARAMS.neto).filter(x => x.estado !== 'no_aplica'), EST = { ok: 'Coincide', tango_atrasado: 'Tango atrasado', tango_adelantado: 'Tango adelantado', sin_escala: 'Sin escala cargada' };
+      const fm = (x, u) => (x == null ? '' : u === 'horario' ? Number(x).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ars(Number(x)));
+      const colsC = [{ k: 'emp', titulo: 'Empresa', cls: 'izq', min: 50, texto: f => (f.empresa === '4H_OC' ? '4H OC' : '4H') }, { k: 'cod', titulo: 'Código', cls: 'izq', sticky: true, min: 72, texto: f => f.codigo }, { k: 'desc', titulo: 'Descripción', cls: 'izq', min: 150, texto: f => f.descripcion },
+        { k: 'que', titulo: 'Qué es', cls: 'izq', min: 74, texto: f => (f.unidad === 'horario' ? 'Valor hora' : f.empresa === '4H' ? 'Bruto' : 'Copar') }, { k: 'tg', titulo: 'En\nTango', tipo: 'n', min: 78, texto: f => fm(f.tango, f.unidad), valor: f => f.tango || 0 },
+        { k: 'es', titulo: 'Escala\nvigente', tipo: 'n', min: 78, texto: f => fm(f.escala, f.unidad), valor: f => f.escala || 0 }, { k: 'df', titulo: 'Diferencia', tipo: 'n', min: 78, texto: f => fm(f.diferencia, f.unidad), valor: f => f.diferencia || 0 },
+        { k: 'st', titulo: 'Estado', cls: 'izq', min: 116, texto: f => EST[f.estado] }];
+      colsC.forEach(c => { c.fijo = true; });
+      est.gridC = Tabla.crear({ el: $('c-tc'), id: 'bonoproy-cat-control-v1', columnas: colsC, esc, compacta: true, filaAttrs: f => (f.estado === 'ok' ? '' : 'style="background:#fbf6e6"'), vacio: 'Cargá el catálogo de Tango y las escalas para ver el control.' }); est.gridC.render(ctl);
       est.gridP = Tabla.crear({ el: $('c-tp'), id: 'bonoproy-cat-personas-v1', columnas: colsP, esc, compacta: true, filaAttrs: f => (f.escala ? '' : 'style="background:#fbf6e6"'), pie: rows => ['TOTAL', rows.length + ' personas', '', rows.filter(f => !f.escala).length + ' sin categoría'] }); est.gridP.render(pers);
       est.gridH = Tabla.crear({ el: $('c-th'), id: 'bonoproy-cat-historico-v1', columnas: colsH, esc, compacta: true, vacio: 'Todavía no hay escalas por categoría. Cargá el Excel de sueldos.' }); est.gridH.render(filasH);
     }
     function matrizHoja(wb, n) { return XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, range: 'A1:CZ400' }); }
+
+    async function leerCatalogo(file) {
+      const $e = $('c-cat-est'); est.leCat = null; $('c-cat-ok').disabled = true; $e.className = 'est'; $e.textContent = 'Leyendo…';
+      try {
+        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', sheetRows: 600 }), filas = [], avisos = [];
+        for (const n of wb.SheetNames) {
+          const emp = /orden/i.test(n) ? '4H_OC' : /commerce|4h/i.test(n) ? '4H' : null; if (!emp) continue;
+          const r = H.leerCatalogoTango(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, range: 'A1:N200' })); if (r.errores.length) { avisos.push('Hoja «' + n + '»: ' + r.errores[0]); continue; }
+          filas.push(...r.filas.map(f => ({ ...f, empresa: emp })));
+        }
+        if (!filas.length) { $e.className = 'est mal'; $e.textContent = 'No encontré hojas con el formato esperado. ' + avisos.join(' '); return; }
+        est.leCat = filas; $e.className = 'est ' + (avisos.length ? 'av' : 'ok'); $e.textContent = filas.length + ' categorías (' + filas.filter(f => f.empresa === '4H').length + ' en 4H y ' + filas.filter(f => f.empresa === '4H_OC').length + ' en 4H OC). ' + avisos.join(' '); $('c-cat-ok').disabled = false;
+      } catch (e) { $e.className = 'est mal'; $e.textContent = 'No pude leer el Excel: ' + e.message; }
+    }
+    async function guardarCatalogo() {
+      const f = est.leCat; if (!f) return; $('c-cat-ok').disabled = true;
+      try { for (let i = 0; i < f.length; i += 200) { const { error } = await sb.from('rrhh_categorias_tango').upsert(f.slice(i, i + 200).map(x => ({ empresa: x.empresa, codigo: x.codigo, descripcion: x.descripcion, convenio: x.convenio, unidad: x.unidad, valor: x.valor, referencia: x.referencia, actualizado_en: new Date().toISOString() })), { onConflict: 'empresa,codigo' }); if (error) throw new Error(error.message); } }
+      catch (e) { $('c-cat-ok').disabled = false; return msg('No pude guardar el catálogo: ' + e.message + ' ¿Se corrió sql/rrhh_14_categorias_tango.sql?', 'er'); }
+      est.leCat = null; await cargar(); msg(f.length + ' categorías guardadas.', 'ok');
+    }
     async function leerSueldos(file) {
       const $p = $('c-prev'); est.lecCat = null; $('c-acc').hidden = true; $p.className = 'est'; $p.textContent = 'Leyendo…';
       try {
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', sheetRows: 400 }), hoy = new Date(), hoyP = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0'); let res = null, hoja = '';
         for (const n of wb.SheetNames) { const m = matrizHoja(wb, n), r = H.leerAdmin(m, hoyP); if (!r.errores.length) { res = r; hoja = n; break; } const u = H.leerUom(m, hoyP); if (!u.errores.length) { res = u; hoja = n; break; } }
         if (!res) { $p.className = 'est mal'; $p.textContent = 'No encontré la hoja «SUE Adm.» ni «Valor Diario» con el formato esperado.'; return; }
+        if (!est.catTango.length) { $p.className = 'est mal'; $p.textContent = 'Primero cargá el catálogo de categorías de Tango (paso 1): hace falta para traducir las categorías.'; return; }
+        res = H.traducir(res, est.catTango);
         est.lecCat = res; const cats = new Set(res.filas.map(f => f.categoria)), pers = res.filas.map(f => f.periodo).sort(), sosp = res.sospechosas;
         $p.className = 'est ' + (sosp.length || res.avisos.length ? 'av' : 'ok');
         $p.innerHTML = esc('Hoja «' + hoja + '»: ' + res.filas.length + ' valores · ' + cats.size + ' categorías · ' + (pers[0] || '') + ' a ' + (pers[pers.length - 1] || '') + (res.ignoradasFuturas ? ' · ' + res.ignoradasFuturas + ' de meses futuros ignorados' : '') + '.')
-          + (sosp.length ? '<br><b>Sospechosas (no se cargan salvo que lo marques):</b><ul class="lista">' + sosp.slice(0, 8).map(x => '<li>' + esc(x.categoria + ' ' + x.periodo + ': ' + x.motivo) + '</li>').join('') + (sosp.length > 8 ? '<li>… y ' + (sosp.length - 8) + ' más</li>' : '') + '</ul>' : '')
+          + (res.sinTraduccion.length ? '<br><b>Sin traducción a Tango (no se cargan):</b> ' + esc(res.sinTraduccion.join(', ')) + '.' : '') + (sosp.length ? '<br><b>Sospechosas (no se cargan salvo que lo marques):</b><ul class="lista">' + sosp.slice(0, 8).map(x => '<li>' + esc(x.categoria + ' ' + x.periodo + ': ' + x.motivo) + '</li>').join('') + (sosp.length > 8 ? '<li>… y ' + (sosp.length - 8) + ' más</li>' : '') + '</ul>' : '')
           + (res.avisos.length ? '<ul class="lista">' + res.avisos.slice(0, 5).map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '');
         $('c-acc').hidden = false;
       } catch (e) { $p.className = 'est mal'; $p.textContent = 'No pude leer el Excel: ' + e.message; }
@@ -222,7 +255,7 @@
         const por = new Map(); for (const r of m.slice(1)) { const l = Number(r[ix.l]), c = r[ix.c] == null ? '' : String(r[ix.c]).trim(); if (Number.isInteger(l) && c && !por.has(l)) por.set(l, c); }
         let n = 0, deducidas = 0, sinPadron = 0;
         for (const [l, c] of por) {
-          const e = est.emp.get(l); if (!e) { sinPadron++; continue; } const e0 = H.categoriaEscalaDeTango(c), cambios = { categoria: c }; if (e0 && !e.categoria_escala) { cambios.categoria_escala = e0; deducidas++; }
+          const e = est.emp.get(l); if (!e) { sinPadron++; continue; } const e0 = H.categoriaEscalaDeTango(c, est.catTango), cambios = { categoria: c }; if (e0 && !e.categoria_escala && catsEscala().includes(e0)) { cambios.categoria_escala = e0; deducidas++; }
           const { error } = await sb.from('rrhh_empleados').update(cambios).eq('legajo', l); if (error) throw new Error(error.message); n++;
         }
         await cargar(); est.tab = 'cat'; pintar();
@@ -324,7 +357,7 @@
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
       if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
       if (t.id === 'b-borrar') { if (!confirm('¿Borrar este precálculo y su planilla? No se puede deshacer.')) return; const { error } = await sb.from('rrhh_bonoproy').delete().eq('id', est.sel); if (error) return msg('No pude borrar: ' + error.message, 'er'); est.sel = null; await cargar(); return msg('Borrado.', 'ok'); }
-      if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos();
+      if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos(); if (t.id === 'c-cat-ok') return guardarCatalogo();
       if (t.id === 'bp-modelo') { ev.preventDefault(); return descargar('plan', [['Persona', 'Llegada', 'Inicio en obra', 'Fin en obra', 'Salida', 'Horas extra estimadas', 'Observaciones']]); }
       if (t.id === 'e-modelo') { ev.preventDefault(); return descargar('escalas', [ESC_COLS.map(c => c[0].toUpperCase() + c.slice(1))]); }
     };
@@ -340,6 +373,7 @@
       if (t.id === 'e-grupo') { const op = t.value === 'operario'; document.querySelectorAll('.e-adm').forEach(e => { e.style.display = op ? 'none' : ''; }); document.querySelectorAll('.e-op').forEach(e => { e.style.display = op ? '' : 'none'; }); return; }
       if (t.id === 'e-file' && t.files[0]) return escalasDeExcel(t.files[0]);
       if (t.id === 'c-file' && t.files[0]) return leerSueldos(t.files[0]);
+      if (t.id === 'c-cat' && t.files[0]) return leerCatalogo(t.files[0]);
       if (t.id === 'c-res' && t.files[0]) return leerCategoriasTango(t.files[0]);
       if (t.dataset && t.dataset.catesc && permConfig) { const { error } = await sb.from('rrhh_empleados').update({ categoria_escala: t.value || null }).eq('legajo', Number(t.dataset.catesc)); if (error) return msg('No pude guardar: ' + error.message, 'er'); const e = est.emp.get(Number(t.dataset.catesc)); if (e) e.categoria_escala = t.value || null; msg('Categoría guardada.', 'ok'); return; }
       if (t.dataset && t.dataset.sinbono && puedeEditar) {

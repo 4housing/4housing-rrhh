@@ -46,7 +46,7 @@
   function leerAdmin(matriz, hoy) {
     const out = resultado(), h = matriz.findIndex(r => { const n = (r || []).map(norm); return n.some(c => c.startsWith('codigo cat')) && n.includes('periodo') && n.some(c => c === 'sueldo recibo'); });
     if (h < 0) { out.errores.push('No encontré las columnas «Código Cat.», «Periodo» y «Sueldo Recibo» (hoja «SUE Adm.»).'); return out; }
-    const idx = {}; matriz[h].forEach((c, i) => { const n = norm(c); if (n.startsWith('codigo cat')) idx.cat = i; else if (n === 'periodo') idx.per = i; else if (n === 'ipc') idx.ipc = i; else if (n === 'sueldo recibo') idx.sue = i; else if (n === 'copar') idx.cop = i; });
+    const idx = {}; matriz[h].forEach((c, i) => { const n = norm(c); if (n.startsWith('codigo cat')) idx.cat = i; else if (n === 'categoria') idx.desc = i; else if (n === 'periodo') idx.per = i; else if (n === 'ipc') idx.ipc = i; else if (n === 'sueldo recibo') idx.sue = i; else if (n === 'copar') idx.cop = i; });
     const vistos = new Set(), todas = [];
     for (let i = h + 1; i < matriz.length; i++) {
       const r = matriz[i] || [], cat = r[idx.cat] == null ? '' : String(r[idx.cat]).trim(), per = aPeriodo(r[idx.per]);
@@ -54,7 +54,7 @@
       const sue = num(r[idx.sue]); if (sue == null || !(sue > 0)) { out.avisos.push('Fila ' + (i + 1) + ': ' + cat + ' ' + per + ' sin sueldo, se omite.'); continue; }
       if (hoy && per > hoy) { out.ignoradasFuturas++; continue; }
       const k = cat + '|' + per; if (vistos.has(k)) { out.avisos.push('Fila ' + (i + 1) + ': ' + cat + ' ' + per + ' está repetida, se toma la primera.'); continue; } vistos.add(k);
-      todas.push({ grupo: 'administrativo', categoria: cat, periodo: per, sueldo_recibo: Math.round(sue * 100) / 100, copar: num(r[idx.cop]) == null ? 0 : Math.round(num(r[idx.cop]) * 100) / 100, ipc: num(r[idx.ipc]) });
+      todas.push({ grupo: 'administrativo', categoria: cat, descripcion: idx.desc != null && r[idx.desc] != null ? String(r[idx.desc]).trim() : '', periodo: per, sueldo_recibo: Math.round(sue * 100) / 100, copar: num(r[idx.cop]) == null ? 0 : Math.round(num(r[idx.cop]) * 100) / 100, ipc: num(r[idx.ipc]) });
     }
     revisar(todas, 'sueldo_recibo', out); out.filas = todas;
     if (!todas.length) out.errores.push('La hoja no tiene filas con categoría, período y sueldo.');
@@ -92,11 +92,56 @@
     return mejor;
   }
 
-  /** Categoría de Tango (descripción) → categoría de la escala de administrativos (código). null si no se puede deducir. */
-  function categoriaEscalaDeTango(desc) {
+  /** Categoría de Tango (descripción) → categoría de la escala (código de Tango). Con el catálogo busca por descripción (si es ambigua, null); sin catálogo usa reglas para administrativos. null si no se puede deducir. */
+  function categoriaEscalaDeTango(desc, catalogo) {
+    if (catalogo && catalogo.length) { const k = clave(desc), m = [...new Set(catalogo.filter(c => clave(c.descripcion) === k).map(c => c.codigo))]; return m.length === 1 ? m[0] : null; }
     const d = clave(desc), r = /^(AVANZADO|COORDINACION|INTERMEDIO) (I|II|III|IV|V)$/.exec(d);
     if (r) return { AVANZADO: 'AVZ', COORDINACION: 'COO', INTERMEDIO: 'INT' }[r[1]] + ' ' + r[2];
     return { PRINCIPIANTE: 'PPT', TRAINEE: 'TRA' }[d] || null;
   }
-  return { leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior };
+
+  /* ---------------- catálogo de categorías de Tango ---------------- */
+  const singular = d => { const p = clave(d).split(' '); p[0] = p[0].endsWith('CIONES') ? p[0].slice(0, -2) : p[0].length > 3 && p[0].endsWith('S') ? p[0].slice(0, -1) : p[0]; return p.join(' '); };
+  /** Hoja «Traducción de categorías» (una por empresa): Código de convenio, Código, Descripción, Código de categoría de referencia, Unidad de expresión, Sueldo. → { filas:[{ convenio, codigo, descripcion, unidad, valor, referencia }], errores } */
+  function leerCatalogoTango(matriz) {
+    const out = { filas: [], errores: [] }, h = matriz.findIndex(r => { const n = (r || []).map(norm); return n.includes('codigo') && n.includes('descripcion') && n.some(c => c.startsWith('unidad de expresion')); });
+    if (h < 0) { out.errores.push('No encontré las columnas «Código», «Descripción» y «Unidad de expresión».'); return out; }
+    const ix = {}; matriz[h].forEach((c, i) => { const n = norm(c); if (n === 'codigo de convenio') ix.conv = i; else if (n === 'codigo') ix.cod = i; else if (n === 'descripcion') ix.desc = i; else if (n.startsWith('codigo de categoria de ref')) ix.ref = i; else if (n.startsWith('unidad de expresion')) ix.uni = i; else if (n === 'sueldo') ix.val = i; });
+    const vistos = new Set();
+    for (let i = h + 1; i < matriz.length; i++) {
+      const r = matriz[i] || [], cod = r[ix.cod] == null ? '' : String(r[ix.cod]).trim(), desc = r[ix.desc] == null ? '' : String(r[ix.desc]).trim(); if (!cod || !desc) continue;
+      if (vistos.has(cod)) continue; vistos.add(cod); const u = norm(r[ix.uni]);
+      out.filas.push({ convenio: r[ix.conv] == null ? null : String(r[ix.conv]).trim(), codigo: cod, descripcion: desc, unidad: u.includes('horari') ? 'horario' : u.includes('mensual') ? 'mensual' : null, valor: num(r[ix.val]), referencia: r[ix.ref] == null || r[ix.ref] === '' ? null : String(r[ix.ref]).trim() });
+    }
+    if (!out.filas.length) out.errores.push('La hoja no tiene categorías.');
+    return out;
+  }
+  /** Traduce las categorías de los Excel de sueldos al código de Tango. catalogo: [{ codigo, descripcion, unidad }]. → { filas (con categoria = código de Tango), sinTraduccion:[texto], sospechosas }. */
+  function traducir(res, catalogo) {
+    const porCod = new Map(catalogo.map(c => [clave(c.codigo), c])), porDesc = new Map();
+    for (const c of catalogo) { const k = clave(c.descripcion), x = porDesc.get(k); porDesc.set(k, x === undefined ? c : x && clave(x.codigo) === clave(c.codigo) ? x : null); }   // la misma descripción con el mismo código en las dos empresas no es ambigua
+    const sin = new Set(), filas = [];
+    for (const f of res.filas) {
+      const hor = f.grupo === 'operario'; let c = null;
+      if (!hor) c = porCod.get(clave(f.categoria)) || (f.descripcion && (porDesc.get(clave(f.descripcion)) || porDesc.get(singular(f.descripcion)))) || null;
+      else c = porDesc.get(clave(f.categoria)) || porCod.get(clave(f.categoria)) || null;
+      if (!c) { sin.add(f.categoria); continue; }
+      const g = { ...f, categoria: c.codigo, categoriaOrigen: f.categoria }; if (g.sospechosa && /^La categoría/.test(g.sospechosa)) delete g.sospechosa; filas.push(g);
+    }
+    return { ...res, filas, sinTraduccion: [...sin], sospechosas: filas.filter(f => f.sospechosa).map(f => ({ categoria: f.categoria, periodo: f.periodo, motivo: f.sospechosa })) };
+  }
+  /** Control: el valor de cada categoría en Tango contra la escala vigente. empresa '4H': mensual = bruto (= sueldo de recibo ÷ 0,83); '4H_OC': mensual = coparticipación; horario = valor por hora.
+   *  → [{ empresa, codigo, descripcion, unidad, tango, escala, diferencia, estado }] estado: ok · tango_atrasado · tango_adelantado · sin_escala · no_aplica (valores de relleno de Tango, 10 o menos) */
+  function controlTango(catalogo, escCat, periodo, neto) {
+    neto = neto || 0.83; const out = [];
+    for (const c of catalogo) {
+      const v = Number(c.valor); if (!(v > 10)) { out.push({ empresa: c.empresa, codigo: c.codigo, descripcion: c.descripcion, unidad: c.unidad, tango: v || null, escala: null, diferencia: null, estado: 'no_aplica' }); continue; }
+      const grupo = c.unidad === 'horario' ? 'operario' : 'administrativo', f = vigente(escCat, grupo, c.codigo, periodo);
+      let e = null; if (f) e = grupo === 'operario' ? Number(f.valor_hora) : c.empresa === '4H' ? Number(f.sueldo_recibo) / neto : Number(f.copar);
+      const tol = c.unidad === 'horario' ? 0.02 : 2, d = e == null ? null : Math.round((v - e) * 100) / 100;
+      out.push({ empresa: c.empresa, codigo: c.codigo, descripcion: c.descripcion, unidad: c.unidad, tango: v, escala: e == null ? null : Math.round(e * 100) / 100, diferencia: d, estado: e == null ? 'sin_escala' : Math.abs(d) <= tol ? 'ok' : d < 0 ? 'tango_atrasado' : 'tango_adelantado' });
+    }
+    return out;
+  }
+  return { leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
 });
