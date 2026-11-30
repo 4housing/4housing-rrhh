@@ -171,7 +171,9 @@
     const catsEscala = () => [...new Set(est.escCat.map(f => f.categoria))].sort();
     function pintarCat() {
       $('bp-form').innerHTML = (puedeEditar ? `<div class="card"><div class="card-h"><h3>1 · Catálogo de categorías de Tango</h3></div><div class="card-b"><div class="barra">
-          <label>Excel «Traducción de categorías» (hojas 4commerce y 4commerce Órdenes de compra)<input type="file" id="c-cat" accept=".xlsx,.xls"></label><button type="button" class="btn" id="c-cat-ok" disabled>Guardar catálogo</button></div>
+          <label>Excel de categorías<input type="file" id="c-cat" accept=".xlsx,.xls"></label>
+          <label>Empresa del archivo<select id="c-cat-emp"><option value="auto">Según el nombre de la hoja</option><option value="4H">4H · 4Commerce</option><option value="4H_OC">4H OC · Órdenes de compra</option></select></label><button type="button" class="btn" id="c-cat-ok" disabled>Guardar catálogo</button></div>
+          <p class="nota" style="margin:6px 0 0">Sirve el Excel «Traducción de categorías» (hojas «4commerce» y «4commerce Ordenes de compra») o el export de <b>Categorías</b> de Tango de una empresa: en ese caso elegí la empresa. Hace falta que tenga las columnas Código, Descripción, Unidad de expresión y Sueldo.</p>
           <div class="est" id="c-cat-est" style="margin:8px 0">${est.catTango.length ? 'Catálogo cargado: ' + est.catTango.length + ' categorías.' : 'Todavía no hay catálogo: cargalo primero, así los Excel de sueldos se traducen a la categoría de Tango.'}</div></div></div>` : '')
         + (puedeEditar ? `<div class="card"><div class="card-h"><h3>2 · Cargar el histórico de sueldos</h3></div><div class="card-b"><div class="barra">
           <label>Excel de sueldos (administrativos «SUE Adm.» o UOM «Valor Diario»)<input type="file" id="c-file" accept=".xlsx,.xls"></label></div>
@@ -290,14 +292,15 @@
       est.upd = null; await cargar(); msg('Mes ' + u.mes.split('-').reverse().join('/') + ' guardado (' + filas.length + ' categorías' + (adic.length ? ', ' + adic.length + ' adicionales' : '') + ').', 'ok');
     }
     async function leerCatalogo(file) {
-      const $e = $('c-cat-est'); est.leCat = null; $('c-cat-ok').disabled = true; $e.className = 'est'; $e.textContent = 'Leyendo…';
+      est.catFile = file; const $e = $('c-cat-est'); est.leCat = null; $('c-cat-ok').disabled = true; $e.className = 'est'; $e.textContent = 'Leyendo…';
       try {
-        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', sheetRows: 600 }), filas = [], avisos = [];
+        const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', sheetRows: 600 }), filas = [], avisos = [], forzada = $('c-cat-emp').value, sinEmpresa = [];
         for (const n of wb.SheetNames) {
-          const emp = /orden/i.test(n) ? '4H_OC' : /commerce|4h/i.test(n) ? '4H' : null; if (!emp) continue;
-          const r = H.leerCatalogoTango(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, range: 'A1:N200' })); if (r.errores.length) { avisos.push('Hoja «' + n + '»: ' + r.errores[0]); continue; }
-          filas.push(...r.filas.map(f => ({ ...f, empresa: emp })));
+          const emp = forzada !== 'auto' ? forzada : /orden/i.test(n) ? '4H_OC' : /commerce|4h/i.test(n) ? '4H' : null;
+          const r = H.leerCatalogoTango(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, range: 'A1:N200' })); if (r.errores.length) continue;   // hojas de ayuda o de metadatos
+          if (!emp) { sinEmpresa.push(n); continue; } filas.push(...r.filas.map(f => ({ ...f, empresa: emp })));
         }
+        if (!filas.length && sinEmpresa.length) { $e.className = 'est mal'; $e.textContent = 'Encontré las categorías en la hoja «' + sinEmpresa[0] + '», pero no sé de qué empresa son. Elegí la empresa del archivo en el selector y volvé a subirlo.'; return; }
         if (!filas.length) { $e.className = 'est mal'; $e.textContent = 'No encontré hojas con el formato esperado. ' + avisos.join(' '); return; }
         est.leCat = filas; $e.className = 'est ' + (avisos.length ? 'av' : 'ok'); $e.textContent = filas.length + ' categorías (' + filas.filter(f => f.empresa === '4H').length + ' en 4H y ' + filas.filter(f => f.empresa === '4H_OC').length + ' en 4H OC). ' + avisos.join(' '); $('c-cat-ok').disabled = false;
       } catch (e) { $e.className = 'est mal'; $e.textContent = 'No pude leer el Excel: ' + e.message; }
@@ -463,6 +466,7 @@
       if (t.id === 'e-file' && t.files[0]) return escalasDeExcel(t.files[0]);
       if (t.id === 'c-file' && t.files[0]) return leerSueldos(t.files[0]);
       if (t.id === 'c-cat' && t.files[0]) return leerCatalogo(t.files[0]);
+      if (t.id === 'c-cat-emp' && est.catFile) return leerCatalogo(est.catFile);   // al elegir la empresa se vuelve a leer el archivo ya elegido
       if (t.id === 'u-grupo') { $('u-red').value = t.value === 'operario' ? '0,01' : '1000'; $('u-prev').innerHTML = ''; $('u-msg').textContent = ''; est.upd = null; return; }
       if (t.id === 'u-base') { $('u-base-l').hidden = t.value !== 'mes'; return; }
       if (t.dataset && t.dataset.upd && est.upd) { const [i, k] = t.dataset.upd.split(':'), v = t.value.trim() === '' ? null : numPlano(t.value); est.upd.filas[Number(i)][k] = v; if (Number.isNaN(v)) { msg('Ese valor no es un número.', 'er'); } return; }

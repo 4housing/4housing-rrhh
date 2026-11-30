@@ -58,3 +58,18 @@ Las «Tablas auxiliares» de Tango tienen COPOPE (coparticipación operarios): u
 - **Cierre de mes:** una vez cerrado, el mes **no se puede modificar** (ni el tipo de cambio ni el ajuste ni la proyección de ese mes); lo futuro sí. Lo hace cumplir la base (sql/rrhh_19_copar_cierre_y_tc_promedio.sql) y no se reabre desde la app.
 - **Proyección «tal cual»:** la pestaña muestra los renglones y los meses como el Excel (proyecto, concepto, fecha de inicio, total y una columna por mes), con los importes de los meses abiertos editables, y debajo los totales por mes con el tipo de cambio y la base de cálculo. Importar un archivo solo reemplaza los meses abiertos.
 - **Meses impagos:** julio a septiembre 2026 no se pagaron y se acumularon en octubre.
+
+## Presentismo: reglas confirmadas por RRHH (2026-11-30)
+- Se descuenta por **cualquier tipo de ausencia** o llegada tarde, sea cual sea el motivo.
+- **No se descuenta por vacaciones**: ahí se mantiene.
+- Una llegada tarde **justificada y avalada** por supervisor, RRHH o gerencia se reconoce (se paga la hora) pero **el presentismo igual se pierde**.
+- Coincide con las opciones por defecto de `js/rrhh-presentismo.js` (vacaciones no cuentan como falta; las llegadas tarde y salidas antes de hora sí). Se liquida por quincena, sin prorrateo, y el importe de la categoría es por quincena (verificado con la 1ª quincena de noviembre 2026: lo cobraron quienes tenían la quincena completa).
+- Pendiente: la pantalla de presentismo.
+
+## Copar de operarios: proyección con pie, control y formato USD (2026-11-30)
+- Bajo la matriz, tres filas alineadas con cada mes, como el Excel: **sumatoria mensual en USD**, **T.C.** (editable en los meses abiertos) y **total en $ (base de cálculo de copar)**, más una fila de estado.
+- **Control por renglón:** el TOTAL del contrato (columna TOTAL del Excel, editable) contra la suma de sus meses: «✓ coincide», «Faltan USD x» o «Se pasa USD x». Sirve, por ejemplo, para detectar un monto acumulado en un mes que todavía figura en los meses anteriores.
+- **Carga de un mes:** monto («230.000,00», «USD 230.000,00») o **porcentaje del TOTAL** del renglón («25%»).
+- **Formato:** USD siempre con 2 decimales (`USD 275.238,33`, negativos `-USD 32.000,00`); pesos con 2 decimales.
+- Necesita `sql/rrhh_20_copar_total_contrato.sql`.
+- La tabla estándar (`js/rrhh-tabla.js`) acepta ahora un pie de varias filas.
