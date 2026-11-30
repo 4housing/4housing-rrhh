@@ -70,3 +70,14 @@ test('leerAacfa y vigenteAdicional: adicional por hora por categoría de Tango y
   assert.strictEqual(H.vigenteAdicional(r.filas, 'OP', '2030-03').adicional_hora, 100); assert.strictEqual(H.vigenteAdicional(r.filas, 'op', '2030-04').adicional_hora, 120); assert.strictEqual(H.vigenteAdicional(r.filas, 'OFM', '2030-12').adicional_hora, 200);
   assert.strictEqual(H.vigenteAdicional(r.filas, 'OP', '2029-12'), null); assert.ok(H.leerAacfa([['x']]).errores[0].includes('AACFA'));
 });
+
+test('redondear y proponerMes: aumento sobre el mes anterior o sobre un mes base, redondeo configurable, presentismo y adicional heredados', () => {
+  assert.strictEqual(H.redondear(997500, 1000), 998000); assert.strictEqual(H.redondear(1234.5678, 0.01), 1234.57); assert.strictEqual(H.redondear(5, 0), 5);
+  const esc = [{ grupo: 'administrativo', categoria: 'A', periodo: '2030-01', sueldo_recibo: 100000, copar: 20000 }, { grupo: 'administrativo', categoria: 'A', periodo: '2030-02', sueldo_recibo: 110000, copar: 22000 },
+    { grupo: 'operario', categoria: 'OP', periodo: '2030-01', valor_hora: 1000, presentismo: 30000 }, { grupo: 'operario', categoria: 'OP', periodo: '2030-02', valor_hora: 1100, presentismo: 31000 }, { grupo: 'operario', categoria: 'ZZ', periodo: '2030-06', valor_hora: 5 }];
+  const a = H.proponerMes({ grupo: 'administrativo', escCat: esc, adic: [], mes: '2030-03', pct: 0.05, base: 'ant', unidad: 1000 });
+  assert.deepStrictEqual(a.filas, [{ categoria: 'A', anteriorSueldo: 110000, anteriorCopar: 22000, sueldo_recibo: 116000, copar: 23000 }]); assert.strictEqual(a.fuente, '2030-02');
+  const b = H.proponerMes({ grupo: 'administrativo', escCat: esc, adic: [], mes: '2030-03', pct: 0.05, base: 'mes', mesBase: '2030-01', unidad: 1000 }); assert.strictEqual(b.filas[0].sueldo_recibo, 105000); assert.strictEqual(b.fuente, '2030-01');
+  const u = H.proponerMes({ grupo: 'operario', escCat: esc, adic: [{ categoria: 'OP', periodo: '2029-07', adicional_hora: 118 }], mes: '2030-03', pct: 0.1, base: 'ant', unidad: 0.01 });
+  assert.deepStrictEqual(u.filas[0], { categoria: 'OP', anterior: 1100, valor_hora: 1210, adicional: 118, presentismo: 31000 }); assert.deepStrictEqual(u.sinFuente, ['ZZ']);
+});

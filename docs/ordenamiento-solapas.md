@@ -28,3 +28,10 @@ En Tango es la tabla auxiliar **ACFA-PRES, «A cuenta F.Aum y Presentismo»**: l
 
 ## Dato para la coparticipación de operarios
 Las «Tablas auxiliares» de Tango tienen COPOPE (coparticipación operarios): un **porcentaje por categoría gruesa de Tango** (SUPERV1, SUPERV2, INTERMED1…), que se aplica sobre las ventas; COPARNQN (importes fijos por legajo en Neuquén) y ADICIONAL (importe fijo por legajo). Es la base para construir la copar de operarios; no está construido.
+
+## Escalas salariales (solapa nueva) y reglas dichas por administración (2026-11-30)
+- La solapa **Escalas salariales** (grupo «Preparar el mes») concentra el valor de cada categoría **mes a mes**: administrativos (sueldo de recibo, copar, IPC) y UOM (valor hora, adicional, presentismo), el catálogo de Tango con su control y la categoría de cada persona. Bonos de proyecto queda con precálculos y evaluación.
+- **Actualizar un mes:** se elige grupo y mes nuevo, se carga el % y se elige si se calcula sobre el mes anterior o sobre un mes base («depende de lo que determine el sindicato»); la app propone los valores (administrativos redondeados a 1.000 por defecto, UOM a 0,01), se pueden corregir y se guardan. El adicional y el presentismo se heredan del mes anterior.
+- **IPC trimestral de administrativos:** la regla exacta (qué meses, acumulado simple o compuesto) está en revisión con RRHH; el último aumento aplicado no coincide con ninguna de las dos. Por eso el % se carga a mano y se revisa antes de guardar.
+- **Presentismo (UOM):** se liquida solo si la persona no tiene **ninguna falta, sin importar el motivo**. No entra en el costo del bono. Pendiente: si se paga por quincena o por mes, y si se prorratea al ingresar o salir en el mes.
+- **Proyectos:** los instructivos de fabricación (auxiliar 03 de Tango, sincronizados en Compras) se leen con `rrhh_proyectos()`; se ofrecen los que empiezan con IF o PL en el precálculo de bonos y en Asientos (bono montaje; sábados, extras y feriados).

@@ -165,5 +165,26 @@
     for (const f of filas) if (clave(f.categoria) === c && f.periodo <= periodo && (!mejor || f.periodo > mejor.periodo)) mejor = f;
     return mejor;
   }
-  return { leerAacfa, vigenteAdicional, leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
+
+  /* ---------------- actualización mensual ---------------- */
+  /** Redondea x al múltiplo más cercano de u (1000 para administrativos, 0,01 para UOM). */
+  function redondear(x, u) { u = u > 0 ? u : 0.01; return Number((Math.round(x / u) * u).toFixed(4)); }
+  /**
+   * Propone los valores de un mes nuevo: cada categoría del grupo × (1 + pct) sobre el mes anterior o sobre un mes base (según lo que fije el sindicato o el IPC).
+   * o: { grupo, escCat, adic, mes:'AAAA-MM', pct (0,05 = 5 %), base:'ant'|'mes', mesBase, unidad }
+   * → { filas:[administrativo { categoria, anteriorSueldo, anteriorCopar, sueldo_recibo, copar } · operario { categoria, anterior, valor_hora, adicional, presentismo }], sinFuente:[categorías sin valor en el mes de partida], fuente }
+   */
+  function proponerMes(o) {
+    const fuente = o.base === 'mes' && o.mesBase ? o.mesBase : mesAnterior(o.mes), f = 1 + (Number(o.pct) || 0), u = o.unidad > 0 ? o.unidad : (o.grupo === 'operario' ? 0.01 : 1000);
+    const cats = [...new Set(o.escCat.filter(x => x.grupo === o.grupo).map(x => x.categoria))].sort(), out = { filas: [], sinFuente: [], fuente };
+    for (const c of cats) {
+      const src = vigente(o.escCat, o.grupo, c, fuente); if (!src) { out.sinFuente.push(c); continue; }
+      if (o.grupo === 'operario') {
+        const prev = vigente(o.escCat, 'operario', c, mesAnterior(o.mes)), ad = vigenteAdicional(o.adic || [], c, o.mes);
+        out.filas.push({ categoria: c, anterior: Number(src.valor_hora), valor_hora: redondear(Number(src.valor_hora) * f, u), adicional: ad ? Number(ad.adicional_hora) : null, presentismo: prev && prev.presentismo != null ? Number(prev.presentismo) : null });
+      } else out.filas.push({ categoria: c, anteriorSueldo: Number(src.sueldo_recibo), anteriorCopar: Number(src.copar) || 0, sueldo_recibo: redondear(Number(src.sueldo_recibo) * f, u), copar: redondear((Number(src.copar) || 0) * f, u) });
+    }
+    return out;
+  }
+  return { redondear, proponerMes, leerAacfa, vigenteAdicional, leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
 });

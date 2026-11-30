@@ -26,14 +26,14 @@
   const ESC_COLS = ['legajo', 'grupo', 'bruto', 'copar', 'jornal', 'adicional'];
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Bono: B, Plan: P, Tabla, titulo } = ctx, H = ctx.Hist || root.RRHHEscalasHist;
-    titulo('Bonos de proyecto', 'Precálculo del bono y el costo de un montaje');
+    const { sb, $main, esc, PERM, XLSX, Bono: B, Plan: P, Tabla, titulo } = ctx, H = ctx.Hist || root.RRHHEscalasHist, PR = ctx.Proyectos || root.RRHHProyectos, modo = ctx.modo || 'bonos';
+    if (modo === 'escalas') titulo('Escalas salariales', 'Valor de cada categoría mes a mes: sueldo, copar, valor hora, adicional y presentismo'); else titulo('Bonos de proyecto', 'Precálculo del bono y el costo de un montaje');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de proyecto hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos');
-    const est = { tab: 'pre', empleados: [], nombres: new Map(), escalas: new Map(), escCat: [], emp: new Map(), lecCat: null, catTango: [], leCat: null, adic: [], leAac: null, bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
+    const est = { tab: modo === 'escalas' ? 'cat' : 'pre', proy: { lista: [], error: null }, empleados: [], nombres: new Map(), escalas: new Map(), escCat: [], emp: new Map(), lecCat: null, catTango: [], leCat: null, adic: [], leAac: null, bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
     const $ = id => document.getElementById(id);
     $main.innerHTML = `
-      <div class="barra"><button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="eva">Evaluación</button> <button type="button" class="btn sec" data-tab="cat">Categorías</button> <button type="button" class="btn sec" data-tab="esc">Escalas individuales</button></div>
+      <div class="barra">${modo === 'escalas' ? '<button type="button" class="btn" data-tab="cat">Valores por categoría</button> <button type="button" class="btn sec" data-tab="esc">Escalas individuales</button>' : '<button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="eva">Evaluación</button>'}</div>
       <div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-form"></div><div id="bp-res"></div><div id="bp-tabla"></div>`;
     const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
 
@@ -42,7 +42,8 @@
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
         const [emp, esca, bonos, pers, fer] = await Promise.all([traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo,categoria,categoria_escala', ['legajo']).catch(() => traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo', ['legajo'])), traerTodo(sb, 'rrhh_escalas', '*', ['legajo']),
           traerTodo(sb, 'rrhh_bonoproy', '*', ['creado_en']), traerTodo(sb, 'rrhh_bonoproy_persona', '*', ['bono_id', 'legajo']), traerTodo(sb, 'rrhh_feriados', 'fecha', ['fecha']).catch(() => [])]);
-        est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', '*', ['grupo', 'categoria', 'periodo']).catch(() => []); est.catTango = await traerTodo(sb, 'rrhh_categorias_tango', '*', ['empresa', 'codigo']).catch(() => []); est.adic = await traerTodo(sb, 'rrhh_adicional_hora', '*', ['categoria', 'periodo']).catch(() => []); est.emp = new Map(emp.map(e => [e.legajo, e]));
+        est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', '*', ['grupo', 'categoria', 'periodo']).catch(() => []); if (PR && !est.proyCargado) { est.proy = await PR.cargar(sb); est.proyCargado = true; }
+        est.catTango = await traerTodo(sb, 'rrhh_categorias_tango', '*', ['empresa', 'codigo']).catch(() => []); est.adic = await traerTodo(sb, 'rrhh_adicional_hora', '*', ['categoria', 'periodo']).catch(() => []); est.emp = new Map(emp.map(e => [e.legajo, e]));
         Object.assign(est, { empleados: emp, nombres: new Map(emp.map(e => [e.legajo, e.nombre])), escalas: new Map(esca.map(e => [e.legajo, e])), bonos: bonos.reverse(), personas: pers, feriados: new Set(fer.map(f => f.fecha)) });
         if (est.sel && !bonos.some(b => b.id === est.sel)) est.sel = null;
       } catch (e) { $('bp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_11_bonos_proyecto.sql</code> en Supabase?</div>'; return; }
@@ -81,15 +82,17 @@
       let h = `<div class="barra"><label>Precálculo<select id="bp-sel"><option value="">— elegir —</option>${opts}</select></label>`
         + (puedeEditar ? ' <button type="button" class="btn sec" id="bp-nuevo">Nuevo desde la planilla de producción</button> <a href="#" id="bp-modelo" class="btn-mini">Descargar modelo vacío</a>' : '') + '</div>';
       if (est.nuevo && puedeEditar) h += `<div class="card"><div class="card-h"><h3>Nuevo precálculo</h3></div><div class="card-b"><div class="barra">
-          <label>Nombre<input id="n-nombre" placeholder="p. ej. Montaje Obra X"></label><label>Tipo<select id="n-tipo"><option value="montaje">Montaje</option><option value="posventa">Posventa</option><option value="produccion">Producción</option><option value="otro">Otro</option></select></label>
+          <label>Proyecto<input id="n-proy" list="dl-proy" autocomplete="off" placeholder="Buscá IF o PL…" size="26"></label><label>Nombre (si lo dejás vacío, el del proyecto)<input id="n-nombre" placeholder="p. ej. Montaje Obra X"></label><label>Tipo<select id="n-tipo"><option value="montaje">Montaje</option><option value="posventa">Posventa</option><option value="produccion">Producción</option><option value="otro">Otro</option></select></label>
           <label>Planilla (Excel)<input type="file" id="n-file" accept=".xlsx,.xls"></label><button type="button" class="btn" id="n-ok">Leer y guardar</button> <button type="button" class="btn sec" id="n-no">Cancelar</button></div></div></div>`;
       if (b) h += `<div class="card"><div class="card-h"><h3>${esc(b.nombre)}</h3></div><div class="card-b"><div class="barra">
+          <label>Proyecto<input id="b-proy" list="dl-proy" autocomplete="off" size="26" value="${esc(b.proyecto || '')}"></label>
           <label>T. de cambio ($/USD)<input id="b-tc" size="9" value="${b.tipo_cambio == null ? '' : String(b.tipo_cambio).replace('.', ',')}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="b-tcc" title="Promedio del dólar blue en Compras entre la primera llegada y la última salida">Tomar de Compras</button>' : ''}
           <label>Presupuesto (USD)<input id="b-pre" size="9" value="${b.presupuesto_usd == null ? '' : String(b.presupuesto_usd).replace('.', ',')}"></label>
           <label>Tercerizado (USD)<input id="b-ter" size="9" value="${b.tercerizado_usd == null ? '' : String(b.tercerizado_usd).replace('.', ',')}"></label>
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-fds"${b.fin_de_semana ? ' checked' : ''}> Fin de semana (domingo como sábado)</label>
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-dom"${b.domingo_adicional ? ' checked' : ''}> Domingo adicional</label>
           ${puedeEditar ? '<button type="button" class="btn" id="b-guardar">Guardar</button> <button type="button" class="btn sec" id="b-borrar">Borrar precálculo</button>' : ''}</div></div></div>`;
+      if (PR) h += PR.datalist('dl-proy', PR.filtrar(est.proy.lista)) + (est.proy.error ? '<div class="est av" style="margin-top:6px">No pude leer la lista de proyectos (' + esc(est.proy.error) + '). ¿Se corrió sql/rrhh_16_proyectos_y_presentismo.sql? Mientras tanto podés escribir el proyecto a mano.</div>' : '');
       $('bp-form').innerHTML = h;
     }
 
@@ -104,7 +107,7 @@
         (bono $ ${ars(r.total.bono)} · sueldo $ ${ars(r.total.sueldo)} · descanso $ ${ars(r.total.descanso)} · cargas $ ${ars(r.total.ccss)})<br>
         Administrativos $ ${ars(r.porGrupo.administrativo.total)} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
         ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}
-        ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en la pestaña Categorías o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (pestaña Categorías, paso 4).</span>' : ''}</div></div>`;
+        ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en «Escalas salariales» o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (Escalas salariales, paso 4).</span>' : ''}</div></div>`;
       const cols = [
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 88, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona + ' · ' + (f.grupo === 'operario' ? 'operario' : 'administrativo') + (f.fuente ? ' · escala: ' + f.fuente : '') + (f.obs ? ' — ' + f.obs : '')) + '">' + esc(corto(f.persona)) + (f.sinEscala ? ' ⚠' : '') + '</span>', valor: f => f.persona },
         { k: 'per', titulo: 'Período', cls: 'izq', min: 88, texto: f => dmy(f.llegada).slice(0, 5) + '-' + dmy(f.salida).slice(0, 5), valor: f => f.llegada },
@@ -175,6 +178,13 @@
           <div class="est" id="c-prev" style="margin:8px 0"></div><div class="barra" id="c-acc" hidden><label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="c-sosp"> Incluir también las filas sospechosas</label><button type="button" class="btn" id="c-ok">Importar</button></div>
           <p class="nota" style="margin-bottom:0">Se leen en el navegador; solo se guardan categoría, mes, sueldo de recibo, copar, IPC y valor por hora. Los meses futuros se ignoran. Volver a importar actualiza los meses que ya estaban.
           Administrativos: «Sueldo Recibo» es el neto del recibo. UOM: valor por hora de la paritaria.</p></div></div>` : '<div class="est av">Tu usuario puede ver las categorías pero no cargarlas.</div>')
+        + (puedeEditar ? `<div class="card"><div class="card-h"><h3>Actualizar un mes</h3></div><div class="card-b"><div class="barra">
+          <label>Grupo<select id="u-grupo"><option value="administrativo">Administrativos</option><option value="operario">UOM</option></select></label>
+          <label>Mes nuevo<input type="month" id="u-mes"></label><label>Aumento (%)<input id="u-pct" size="6" inputmode="decimal" placeholder="p. ej. 5"></label>
+          <label>Se calcula sobre<select id="u-base"><option value="ant">El mes anterior</option><option value="mes">Un mes base</option></select></label><label id="u-base-l" hidden>Mes base<input type="month" id="u-mesbase"></label>
+          <label>Redondear a<input id="u-red" size="6" value="1000" inputmode="decimal"></label><button type="button" class="btn" id="u-calc">Calcular</button></div>
+          <div class="est" id="u-msg" style="margin:8px 0"></div><div id="u-prev"></div>
+          <p class="nota" style="margin-bottom:0">Administrativos: el % (IPC acumulado del trimestre, a revisar con RRHH) se aplica al sueldo de recibo y a la copar. UOM: el % de la paritaria se aplica al valor hora, sobre el mes anterior o sobre un mes base según lo que determine el sindicato; el adicional y el presentismo se heredan y se pueden corregir. Siempre ves la propuesta antes de guardar.</p></div></div>` : '')
         + `<div class="card"><div class="card-h"><h3>3 · Categoría de cada persona</h3></div><div class="card-b"><div class="barra">${permConfig ? '<label>Leer las categorías de Tango del «Resumen de conceptos liquidados» (Excel)<input type="file" id="c-res" accept=".xlsx,.xls"></label>' : '<span class="nota">Para completar categorías hace falta permiso de Editar en «Config».</span>'}</div>
           <div class="est" id="c-res-est" style="margin:8px 0"></div></div></div>`
         + (puedeEditar ? `<div class="card"><div class="card-h"><h3>4 · Adicional por hora de operarios (AACFA = «A cuenta F.Aum» en Tango)</h3></div><div class="card-b"><div class="barra">
@@ -189,6 +199,7 @@
         { k: 'per', titulo: 'Mes', cls: 'izq', min: 60, texto: f => f.periodo.split('-').reverse().join('/'), valor: f => f.periodo },
         { k: 'sue', titulo: 'Sueldo\nrecibo', tipo: 'n', min: 84, texto: f => (f.sueldo_recibo == null ? '' : ars(Number(f.sueldo_recibo))), valor: f => Number(f.sueldo_recibo) || 0 }, { k: 'cop', titulo: 'Copar', tipo: 'n', min: 80, texto: f => (f.copar == null ? '' : ars(Number(f.copar))), valor: f => Number(f.copar) || 0 },
         { k: 'vh', titulo: 'Valor\nhora', tipo: 'n', min: 74, texto: f => (f.valor_hora == null ? '' : Number(f.valor_hora).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })), valor: f => Number(f.valor_hora) || 0 },
+        { k: 'pre', titulo: 'Presen-\ntismo', tipo: 'n', min: 74, texto: f => (f.presentismo == null ? '' : ars(Number(f.presentismo))), valor: f => Number(f.presentismo) || 0 },
         { k: 'ipc', titulo: 'IPC', tipo: 'n', min: 56, texto: f => (f.ipc == null ? '' : pct(Number(f.ipc))), valor: f => Number(f.ipc) || 0 }];
       colsH.forEach(c => { c.fijo = true; });
       const pers = est.empleados.filter(e => e.activo !== false).map(e => ({ legajo: e.legajo, persona: e.nombre, tango: e.categoria || '', escala: e.categoria_escala || '' }));
@@ -234,6 +245,38 @@
       const cat = $('c-aac-cat').value, mes = $('c-aac-mes').value, v = numPlano($('c-aac-val').value);
       if (!cat) return msg('Primero cargá las escalas UOM para tener categorías de operarios.', 'er'); if (!/^\d{4}-\d{2}$/.test(mes)) return msg('Elegí el mes.', 'er'); if (v == null || Number.isNaN(v) || v < 0) return msg('El adicional tiene que ser un número de 0 en adelante.', 'er');
       guardarAdicional([{ categoria: cat, periodo: mes, adicional_hora: v }]);
+    }
+
+    /* ---------------- actualizar un mes ---------------- */
+    function calcularMes() {
+      const grupo = $('u-grupo').value, mes = $('u-mes').value, pctTxt = $('u-pct').value.trim(), pct = pctTxt === '' ? 0 : numPlano(pctTxt), base = $('u-base').value, mesBase = $('u-mesbase').value, unidad = numPlano($('u-red').value), $m = $('u-msg');
+      if (!/^\d{4}-\d{2}$/.test(mes)) { $m.className = 'est mal'; $m.textContent = 'Elegí el mes nuevo.'; return; } if (Number.isNaN(pct) || pct < 0) { $m.className = 'est mal'; $m.textContent = 'El aumento tiene que ser un número de 0 en adelante.'; return; }
+      if (base === 'mes' && !/^\d{4}-\d{2}$/.test(mesBase)) { $m.className = 'est mal'; $m.textContent = 'Elegí el mes base.'; return; } if (!(unidad > 0)) { $m.className = 'est mal'; $m.textContent = 'El redondeo tiene que ser mayor que 0.'; return; }
+      const r = H.proponerMes({ grupo, escCat: est.escCat, adic: est.adic, mes, pct: pct / 100, base, mesBase, unidad });
+      if (!r.filas.length) { $m.className = 'est mal'; $m.textContent = 'No hay valores cargados en ' + r.fuente + ' para este grupo. Cargá primero el histórico (paso 2).'; $('u-prev').innerHTML = ''; return; }
+      est.upd = { grupo, mes, pct, filas: r.filas.map(f => ({ ...f })) }; const yaEsta = est.escCat.some(f => f.grupo === grupo && f.periodo === mes);
+      $m.className = 'est ' + (r.sinFuente.length || yaEsta ? 'av' : 'ok'); $m.textContent = 'Propuesta de ' + mes.split('-').reverse().join('/') + ' sobre ' + r.fuente.split('-').reverse().join('/') + ' (+' + pct + ' %). Podés corregir cualquier valor antes de guardar.' + (yaEsta ? ' Ese mes ya tiene valores: se reemplazan.' : '') + (r.sinFuente.length ? ' Sin valor en el mes de partida: ' + r.sinFuente.join(', ') + '.' : '');
+      const inp = (i, k, v, an) => '<input type="text" inputmode="decimal" style="width:' + (an || 84) + 'px;text-align:right" data-upd="' + i + ':' + k + '" value="' + (v == null ? '' : String(v).replace('.', ',')) + '">';
+      const cols = grupo === 'operario'
+        ? [{ k: 'cat', titulo: 'Categoría', cls: 'izq', sticky: true, min: 110, texto: f => f.categoria }, { k: 'ant', titulo: 'Valor hora\nanterior', tipo: 'n', min: 90, texto: f => Number(f.anterior).toLocaleString('es-AR', { minimumFractionDigits: 2 }) }, { k: 'nue', titulo: 'Valor hora\nnuevo', tipo: 'n', min: 100, texto: f => f.valor_hora, html: f => inp(est.upd.filas.indexOf(f), 'valor_hora', f.valor_hora, 90) },
+          { k: 'adi', titulo: 'Adicional\npor hora', tipo: 'n', min: 92, texto: f => f.adicional, html: f => inp(est.upd.filas.indexOf(f), 'adicional', f.adicional, 76) }, { k: 'pre', titulo: 'Presentismo', tipo: 'n', min: 104, texto: f => f.presentismo, html: f => inp(est.upd.filas.indexOf(f), 'presentismo', f.presentismo, 90) }]
+        : [{ k: 'cat', titulo: 'Categoría', cls: 'izq', sticky: true, min: 110, texto: f => f.categoria }, { k: 'as', titulo: 'Sueldo recibo\nanterior', tipo: 'n', min: 104, texto: f => ars(f.anteriorSueldo) }, { k: 'ns', titulo: 'Sueldo recibo\nnuevo', tipo: 'n', min: 116, texto: f => f.sueldo_recibo, html: f => inp(est.upd.filas.indexOf(f), 'sueldo_recibo', f.sueldo_recibo, 100) },
+          { k: 'ac', titulo: 'Copar\nanterior', tipo: 'n', min: 90, texto: f => ars(f.anteriorCopar) }, { k: 'nc', titulo: 'Copar\nnuevo', tipo: 'n', min: 100, texto: f => f.copar, html: f => inp(est.upd.filas.indexOf(f), 'copar', f.copar, 90) }];
+      cols.forEach(c => { c.fijo = true; });
+      $('u-prev').innerHTML = '<div id="u-tabla"></div><div class="barra" style="margin-top:8px"><button type="button" class="btn" id="u-guardar">Guardar el mes</button></div>';
+      est.gridU = Tabla.crear({ el: $('u-tabla'), id: 'escalas-actualizar-' + grupo + '-v1', columnas: cols, esc, compacta: true }); est.gridU.render(est.upd.filas);
+    }
+    async function guardarMes() {
+      const u = est.upd; if (!u) return; const $m = $('u-msg'), val = x => (x == null || x === '' ? null : x);
+      for (const f of u.filas) for (const k of ['sueldo_recibo', 'copar', 'valor_hora', 'adicional', 'presentismo']) if (k in f && f[k] != null && (!Number.isFinite(Number(f[k])) || Number(f[k]) < 0)) { $m.className = 'est mal'; $m.textContent = 'Hay un valor que no es un número (' + f.categoria + ').'; return; }
+      if (!window.confirm('Se guardan los valores de ' + u.mes.split('-').reverse().join('/') + ' para ' + u.filas.length + ' categorías (si ese mes ya existía, se reemplaza). ¿Seguir?')) return; $('u-guardar').disabled = true;
+      const now = new Date().toISOString();
+      const filas = u.filas.map(f => u.grupo === 'operario' ? { grupo: 'operario', categoria: f.categoria, periodo: u.mes, valor_hora: Number(f.valor_hora), presentismo: val(f.presentismo) == null ? null : Number(f.presentismo), ipc: u.pct / 100, actualizado_en: now }
+        : { grupo: 'administrativo', categoria: f.categoria, periodo: u.mes, sueldo_recibo: Number(f.sueldo_recibo), copar: Number(f.copar), ipc: u.pct / 100, actualizado_en: now });
+      const adic = u.grupo === 'operario' ? u.filas.filter(f => f.adicional != null && f.adicional !== '').filter(f => { const v = H.vigenteAdicional(est.adic, f.categoria, u.mes); return !v || Number(v.adicional_hora) !== Number(f.adicional); }).map(f => ({ categoria: f.categoria, periodo: u.mes, adicional_hora: Number(f.adicional), actualizado_en: now })) : [];
+      try { const a = await sb.from('rrhh_escala_categoria').upsert(filas, { onConflict: 'grupo,categoria,periodo' }); if (a.error) throw new Error(a.error.message); if (adic.length) { const b = await sb.from('rrhh_adicional_hora').upsert(adic, { onConflict: 'categoria,periodo' }); if (b.error) throw new Error(b.error.message); } }
+      catch (e) { $('u-guardar').disabled = false; $m.className = 'est mal'; $m.textContent = 'No pude guardar: ' + e.message + ' ¿Se corrieron sql/rrhh_13 y rrhh_16?'; return; }
+      est.upd = null; await cargar(); msg('Mes ' + u.mes.split('-').reverse().join('/') + ' guardado (' + filas.length + ' categorías' + (adic.length ? ', ' + adic.length + ' adicionales' : '') + ').', 'ok');
     }
     async function leerCatalogo(file) {
       const $e = $('c-cat-est'); est.leCat = null; $('c-cat-ok').disabled = true; $e.className = 'est'; $e.textContent = 'Leyendo…';
@@ -327,12 +370,14 @@
     const hojaMatriz = (wb, nombre) => { const n = wb.SheetNames.find(s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase() === nombre) || wb.SheetNames[0]; return XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }); };
 
     async function crearNuevo() {
-      const nombre = $('n-nombre').value.trim(), f = $('n-file').files[0];
-      if (!nombre) return msg('Falta el nombre del precálculo.', 'er'); if (!f) return msg('Elegí la planilla de producción (Excel).', 'er');
+      const proyTxt = $('n-proy').value.trim(), pOk = PR && proyTxt ? PR.valido(proyTxt, est.proy.lista) : null;
+      if (proyTxt && est.proy.lista.length && !pOk) return msg('Elegí el proyecto de la lista (escribí el código, por ejemplo PL0030, y elegí la opción).', 'er');
+      const proyecto = pOk ? pOk.nombre : proyTxt, nombre = $('n-nombre').value.trim() || proyecto, f = $('n-file').files[0];
+      if (!nombre) return msg('Elegí el proyecto o escribí un nombre para el precálculo.', 'er'); if (!f) return msg('Elegí la planilla de producción (Excel).', 'er');
       msg('Leyendo la planilla…');
       let lec; try { lec = P.leer(hojaMatriz(await leerExcel(f), 'planificacion'), est.nombres); } catch (e) { return msg('No pude leer el Excel: ' + e.message, 'er'); }
       if (lec.errores.length) return msg('La planilla tiene errores, corregilos y volvé a subirla: ' + lec.errores.join(' · '), 'er');
-      const { data: b, error } = await sb.from('rrhh_bonoproy').insert({ nombre, tipo: $('n-tipo').value }).select().single();
+      const { data: b, error } = await sb.from('rrhh_bonoproy').insert({ nombre, proyecto: proyecto || null, tipo: $('n-tipo').value }).select().single();
       if (error) return msg('No pude guardar: ' + error.message, 'er');
       const { error: e2 } = await sb.from('rrhh_bonoproy_persona').insert(lec.filas.map(x => ({ bono_id: b.id, legajo: x.legajo, llegada: x.llegada, inicio: x.inicio, fin: x.fin, salida: x.salida, horas_extra: x.horasExtra, obs: x.obs || null })));
       if (e2) { await sb.from('rrhh_bonoproy').delete().eq('id', b.id); return msg('No pude guardar las personas: ' + e2.message, 'er'); }
@@ -341,7 +386,9 @@
     async function guardarBono() {
       const b = bonoSel(), tc = numPlano($('b-tc').value), pre = numPlano($('b-pre').value), ter = numPlano($('b-ter').value);
       if ([tc, pre, ter].some(x => Number.isNaN(x))) return msg('Revisá los números: usá solo cifras y coma o punto decimal.', 'er');
-      const { error } = await sb.from('rrhh_bonoproy').update({ tipo_cambio: tc, presupuesto_usd: pre, tercerizado_usd: ter, fin_de_semana: $('b-fds').checked, domingo_adicional: $('b-dom').checked }).eq('id', b.id);
+      const proyTxt = $('b-proy').value.trim(), pOk = PR && proyTxt ? PR.valido(proyTxt, est.proy.lista) : null;
+      if (proyTxt && est.proy.lista.length && !pOk) return msg('Elegí el proyecto de la lista.', 'er');
+      const { error } = await sb.from('rrhh_bonoproy').update({ proyecto: (pOk ? pOk.nombre : proyTxt) || null, tipo_cambio: tc, presupuesto_usd: pre, tercerizado_usd: ter, fin_de_semana: $('b-fds').checked, domingo_adicional: $('b-dom').checked }).eq('id', b.id);
       if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); msg('Guardado.', 'ok');
     }
     async function tomarTc() {
@@ -388,7 +435,7 @@
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
       if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
       if (t.id === 'b-borrar') { if (!confirm('¿Borrar este precálculo y su planilla? No se puede deshacer.')) return; const { error } = await sb.from('rrhh_bonoproy').delete().eq('id', est.sel); if (error) return msg('No pude borrar: ' + error.message, 'er'); est.sel = null; await cargar(); return msg('Borrado.', 'ok'); }
-      if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos(); if (t.id === 'c-cat-ok') return guardarCatalogo(); if (t.id === 'c-aac-ok') return est.leAac && guardarAdicional(est.leAac); if (t.id === 'c-aac-add') return agregarAdicional();
+      if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos(); if (t.id === 'c-cat-ok') return guardarCatalogo(); if (t.id === 'c-aac-ok') return est.leAac && guardarAdicional(est.leAac); if (t.id === 'c-aac-add') return agregarAdicional(); if (t.id === 'u-calc') return calcularMes(); if (t.id === 'u-guardar') return guardarMes();
       if (t.id === 'bp-modelo') { ev.preventDefault(); return descargar('plan', [['Persona', 'Llegada', 'Inicio en obra', 'Fin en obra', 'Salida', 'Horas extra estimadas', 'Observaciones']]); }
       if (t.id === 'e-modelo') { ev.preventDefault(); return descargar('escalas', [ESC_COLS.map(c => c[0].toUpperCase() + c.slice(1))]); }
     };
@@ -405,6 +452,9 @@
       if (t.id === 'e-file' && t.files[0]) return escalasDeExcel(t.files[0]);
       if (t.id === 'c-file' && t.files[0]) return leerSueldos(t.files[0]);
       if (t.id === 'c-cat' && t.files[0]) return leerCatalogo(t.files[0]);
+      if (t.id === 'u-grupo') { $('u-red').value = t.value === 'operario' ? '0,01' : '1000'; $('u-prev').innerHTML = ''; $('u-msg').textContent = ''; est.upd = null; return; }
+      if (t.id === 'u-base') { $('u-base-l').hidden = t.value !== 'mes'; return; }
+      if (t.dataset && t.dataset.upd && est.upd) { const [i, k] = t.dataset.upd.split(':'), v = t.value.trim() === '' ? null : numPlano(t.value); est.upd.filas[Number(i)][k] = v; if (Number.isNaN(v)) { msg('Ese valor no es un número.', 'er'); } return; }
       if (t.id === 'c-aac' && t.files[0]) return leerAacfaArchivo(t.files[0]);
       if (t.id === 'c-res' && t.files[0]) return leerCategoriasTango(t.files[0]);
       if (t.dataset && t.dataset.catesc && permConfig) { const { error } = await sb.from('rrhh_empleados').update({ categoria_escala: t.value || null }).eq('legajo', Number(t.dataset.catesc)); if (error) return msg('No pude guardar: ' + error.message, 'er'); const e = est.emp.get(Number(t.dataset.catesc)); if (e) e.categoria_escala = t.value || null; msg('Categoría guardada.', 'ok'); return; }

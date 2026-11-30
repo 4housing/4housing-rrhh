@@ -21,7 +21,7 @@
   function guardarCfg(personas, proyectos) { try { localStorage.setItem(CLAVE_CFG, JSON.stringify({ personas, proyectos })); } catch (e) { /* sin almacenamiento: no se recuerda */ } }
 
   async function montar(ctx) {
-    const { $main, esc, PERM, XLSX, Asientos, Tabla, titulo } = ctx;
+    const { $main, esc, PERM, XLSX, Asientos, Tabla, titulo } = ctx, PRY = ctx.Proyectos || root.RRHHProyectos;
     titulo('Asientos', 'Asientos contables de los adicionales pagados en efectivo, para cargar en Tango');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para generar asientos hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
 
@@ -49,10 +49,10 @@
             <label>Período<select id="as-periodo"></select></label>
             <label>Fecha del asiento<input type="date" id="as-fecha"></label>
             <label>Cotización del dólar (préstamos)<input type="number" id="as-cot" step="0.01" min="0" placeholder="p. ej. 1550"></label>
-            <label>Proyecto del Bono Montaje<input type="text" id="as-bono" placeholder="p. ej. PL0030 VDP"></label>
+            <label>Proyecto del Bono Montaje<input type="text" id="as-bono" list="as-dl-proy" autocomplete="off" placeholder="Buscá el proyecto (PL…)" size="28"></label><datalist id="as-dl-proy"></datalist>
           </div>
           <div class="barra">
-            <label>Proyecto de sábados, horas extra y feriados<input type="text" id="as-sab-proy" placeholder="p. ej. IF4417 VICUÑA"></label>
+            <label>Proyecto de sábados, horas extra y feriados<input type="text" id="as-sab-proy" list="as-dl-proy" autocomplete="off" placeholder="Buscá el proyecto (IF… o PL…)" size="28"></label>
             <label>Motivo por el que se trabajaron<input type="text" id="as-sab-motivo" size="46" placeholder="p. ej. Entrega adelantada del proyecto"></label>
           </div>
           <div class="barra" id="as-meses-box" hidden><fieldset class="bonos-sel"><legend>Meses de la planilla COPAR para repartir la coparticipación de operarios entre proyectos</legend><span id="as-meses"></span></fieldset></div>
@@ -75,6 +75,10 @@
         <div id="as-tabla"></div>
         <p class="nota" id="as-nota"></p>
       </div>`;
+    if (ctx.sb && PRY) PRY.cargar(ctx.sb).then(r => {   // lista de proyectos (instructivos de fabricación de Compras) para elegir en vez de escribir
+      const dl = document.getElementById('as-dl-proy'); if (!dl) return; dl.innerHTML = PRY.datalist('x', PRY.filtrar(r.lista)).replace(/^<datalist[^>]*>|<\/datalist>$/g, '');
+      if (r.error) { const i = document.getElementById('as-bono'); if (i) i.placeholder = 'Escribí el proyecto (no pude leer la lista)'; }
+    });
     const $ = id => document.getElementById(id);
 
     async function leerLibro(file) { return XLSX.read(await file.arrayBuffer(), { type: 'array', cellDates: true }); }
