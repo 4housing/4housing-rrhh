@@ -70,16 +70,16 @@
     function pintarCalcTabla() {
       const r = resultado(), nom = new Map(est.emp.map(e => [e.legajo, e.nombre])), liqTotal = [...est.liq.values()].reduce((s, x) => s + x, 0);
       $('cp-res').innerHTML = `<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>Base:</b> USD ${usd(r.baseUsd)}${r.tc ? ' × $ ' + usd(r.tc) + ' = $ ' + ars(r.baseArs) : ' · <i>falta el tipo de cambio</i>'}${est.form.estado === 'impago' ? ' · <b>mes impago: no se liquida</b>' : ''}<br>
-        <b>Copar de operarios:</b> $ ${ars(r.total)} · <b>Liquidado en Tango:</b> ${est.liq.size ? '$ ' + ars(liqTotal) + ' · <b>diferencia:</b> $ ' + ars(r.total - liqTotal) : '<i>no hay liquidación importada de este mes</i>'}
+        <b>Copar de operarios:</b> $ ${ars(r.total)} · <b>redondeado a miles:</b> $ ${ars(r.totalRedondeado)} · <b>Liquidado en Tango:</b> ${est.liq.size ? '$ ' + ars(liqTotal) + ' · <b>diferencia:</b> $ ' + ars(r.total - liqTotal) : '<i>no hay liquidación importada de este mes</i>'}
         ${!Object.keys(est.coefs).length ? '<br><span style="color:#a15c00">⚠ Cargá los coeficientes en la pestaña Coeficientes.</span>' : ''}${!r.baseUsd ? '<br><span style="color:#a15c00">⚠ No hay facturación proyectada para este mes (pestaña Proyección de facturación).</span>' : ''}</div></div>`;
       const filas = r.filas.map(x => ({ ...x, persona: nom.get(x.legajo) || '(sin padrón)', liq: est.liq.has(x.legajo) ? est.liq.get(x.legajo) : null }));
       const cols = [{ k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
         { k: 'cat', titulo: 'Categoría de copar', cls: 'izq', min: 150, texto: f => f.categoria }, { k: 'coef', titulo: 'Coef.', tipo: 'n', min: 64, texto: f => (f.coef * 100).toLocaleString('es-AR', { maximumFractionDigits: 4 }) + ' %', valor: f => f.coef },
-        { k: 'imp', titulo: 'Copar', tipo: 'n', min: 92, texto: f => ars(f.importe), valor: f => f.importe }, { k: 'liq', titulo: 'Liquidado\nen Tango', tipo: 'n', min: 92, texto: f => (f.liq == null ? '' : ars(f.liq)), valor: f => f.liq || 0 },
+        { k: 'imp', titulo: 'Copar', tipo: 'n', min: 92, texto: f => ars(f.importe), valor: f => f.importe }, { k: 'red', titulo: 'Redondeado\na miles', tipo: 'n', min: 96, texto: f => ars(f.redondeado), valor: f => f.redondeado }, { k: 'liq', titulo: 'Liquidado\nen Tango', tipo: 'n', min: 92, texto: f => (f.liq == null ? '' : ars(f.liq)), valor: f => f.liq || 0 },
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 84, texto: f => (f.liq == null ? '' : ars(f.importe - f.liq)), valor: f => (f.liq == null ? 0 : f.importe - f.liq) }];
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('cp-tabla'), id: 'copar-calculo-v1', columnas: cols, esc, compacta: true, filaAttrs: f => (f.liq != null && Math.abs(f.importe - f.liq) > 1 ? 'style="background:#fbf6e6"' : ''), vacio: 'No hay operarios con categoría de copar. Revisá las categorías y los coeficientes.',
-        pie: rows => ['TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.importe, 0)), ars(rows.reduce((s, f) => s + (f.liq || 0), 0)), ars(rows.reduce((s, f) => s + (f.liq == null ? 0 : f.importe - f.liq), 0))] });
+        pie: rows => ['TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.importe, 0)), ars(rows.reduce((s, f) => s + f.redondeado, 0)), ars(rows.reduce((s, f) => s + (f.liq || 0), 0)), ars(rows.reduce((s, f) => s + (f.liq == null ? 0 : f.importe - f.liq), 0))] });
       est.grid.render(filas);
     }
     async function proponerTc() {
@@ -237,7 +237,7 @@
     $main.onclick = async ev => {
       const t = ev.target.closest('[data-ct],button'); if (!t || !$main.contains(t)) return;
       if (t.dataset.ct) { est.tab = t.dataset.ct; msg(''); return pintar(); }
-      if (t.id === 'cp-xlsx') { const f = est.grid ? est.grid.filtradas() : [], aoa = [['Legajo', 'Persona', 'Categoría de copar', 'Coeficiente', 'Copar', 'Liquidado en Tango', 'Diferencia']].concat(f.map(x => [x.legajo, x.persona, x.categoria, x.coef, Math.round(x.importe * 100) / 100, x.liq == null ? '' : x.liq, x.liq == null ? '' : Math.round((x.importe - x.liq) * 100) / 100])); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Copar operarios'); XLSX.writeFile(wb, 'copar_operarios_' + est.mes + '.xlsx'); return; }
+      if (t.id === 'cp-xlsx') { const f = est.grid ? est.grid.filtradas() : [], aoa = [['Legajo', 'Persona', 'Categoría de copar', 'Coeficiente', 'Copar', 'Redondeado a miles', 'Liquidado en Tango', 'Diferencia']].concat(f.map(x => [x.legajo, x.persona, x.categoria, x.coef, Math.round(x.importe * 100) / 100, x.redondeado, x.liq == null ? '' : x.liq, x.liq == null ? '' : Math.round((x.importe - x.liq) * 100) / 100])); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Copar operarios'); XLSX.writeFile(wb, 'copar_operarios_' + est.mes + '.xlsx'); return; }
       if (t.id === 'cp-tcp') return proponerTc(); if (t.id === 'cp-guardar') return guardarMes(false); if (t.id === 'cp-cerrar') return guardarMes(true); if (t.id === 'cp-importar') return importarBase(); if (t.id === 'cf-add') return agregarCoef(); if (t.id === 'ba-add') return agregarRenglon();
     };
     $main.onchange = async ev => {

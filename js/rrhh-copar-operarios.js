@@ -46,17 +46,19 @@
     out.totales = [...totales].map(([k, v]) => { const i = k.indexOf('|'); return { proyecto: k.slice(0, i), concepto: k.slice(i + 1), total_usd: v }; });
     return out;
   }
+  /** Redondea al múltiplo más cercano de la unidad (por defecto 1.000); la mitad sube: 91.600 → 92.000, 91.500 → 92.000, 91.400 → 91.000. */
+  const redondearA = (x, u) => { u = u > 0 ? u : 1000; return Math.floor(Number(x) / u + 0.5 + 1e-9) * u; };
   const baseUsd = (filas, mes, ajuste) => Math.round((filas.filter(f => f.mes === mes).reduce((s, f) => s + Number(f.usd), 0) + (Number(ajuste) || 0)) * 100) / 100;
   /**
    * o: { filas (proyección), mes, estado ('liquida'|'impago'), tc, ajusteUsd, coefs: { categoria: fracción }, personas: [{ legajo, categoria }] }
-   * → { baseUsd, tc, baseArs, liquida, filas:[{ legajo, categoria, coef, importe }], total, sinCategoria:[legajo] }
+   * → { baseUsd, tc, baseArs, liquida, filas:[{ legajo, categoria, coef, importe, redondeado }], total, totalRedondeado, sinCategoria:[legajo] } (redondeado = importe cerrado en miles; o.unidadRedondeo lo cambia)
    * Un mes «impago» no liquida (importe 0): los dólares se pasan a mano al mes en que se paguen (ajuste).
    */
   function calcular(o) {
     const usd = baseUsd(o.filas, o.mes, o.ajusteUsd), tc = Number(o.tc) > 0 ? Number(o.tc) : null, ars = tc ? usd * tc : null, liquida = o.estado !== 'impago' && ars != null;
     const cf = new Map(Object.entries(o.coefs || {}).map(([k, v]) => [clave(k), Number(v)])), filas = [], sin = [];
-    for (const p of o.personas) { const c = cf.get(clave(p.categoria)); if (c == null) { sin.push(p.legajo); continue; } filas.push({ legajo: p.legajo, categoria: p.categoria, coef: c, importe: liquida ? c * ars : 0 }); }
-    return { baseUsd: usd, tc, baseArs: ars, liquida, filas, total: filas.reduce((s, f) => s + f.importe, 0), sinCategoria: sin };
+    for (const p of o.personas) { const c = cf.get(clave(p.categoria)); if (c == null) { sin.push(p.legajo); continue; } const importe = liquida ? c * ars : 0; filas.push({ legajo: p.legajo, categoria: p.categoria, coef: c, importe, redondeado: redondearA(importe, o.unidadRedondeo) }); }
+    return { baseUsd: usd, tc, baseArs: ars, liquida, filas, total: filas.reduce((s, f) => s + f.importe, 0), totalRedondeado: filas.reduce((s, f) => s + f.redondeado, 0), sinCategoria: sin };
   }
 
   /** Texto de una celda → número. Acepta «USD 1.234,56», «1234,56», «$ 1.540», «-32.000» y «25 %» (porcentaje del total del renglón). null si está vacío; NaN si no se entiende o si pide % sin total. */
@@ -75,5 +77,5 @@
     if (total == null || !Number.isFinite(Number(total))) return { estado: 'sin_total', dif: null }; const d = Math.round((Number(total) - Number(suma)) * 100) / 100, t = tol == null ? 0.05 : tol;
     return { estado: Math.abs(d) <= t ? 'ok' : d > 0 ? 'falta' : 'excede', dif: d };
   }
-  return { leerBase, baseUsd, calcular, aPeriodo, clave, fechaIso, parseUsd, fmtUsd, controlLinea };
+  return { redondearA, leerBase, baseUsd, calcular, aPeriodo, clave, fechaIso, parseUsd, fmtUsd, controlLinea };
 });
