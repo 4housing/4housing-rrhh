@@ -28,7 +28,7 @@
     titulo('Copar operarios', 'Coparticipación de operarios sobre la facturación proyectada');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la copar de operarios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { tab: 'calc', uid: null, base: [], meses: new Map(), coefs: {}, emp: [], liq: new Map(), mes: mesHoy, form: null, lec: null };
+    const est = { tab: 'calc', uid: null, lineasTot: new Map(), base: [], meses: new Map(), coefs: {}, emp: [], liq: new Map(), mes: mesHoy, form: null, lec: null };
     const $ = id => document.getElementById(id);
     $main.innerHTML = `<div class="barra"><button type="button" class="btn" data-ct="calc">Cálculo del mes</button> <button type="button" class="btn sec" data-ct="base">Proyección de facturación</button> <button type="button" class="btn sec" data-ct="coef">Coeficientes</button></div>
       <div class="est" id="cp-msg" style="margin:8px 0"></div><div id="cp-form"></div><div id="cp-res"></div><div id="cp-tabla"></div>`;
@@ -38,7 +38,8 @@
     async function cargar() {
       try {
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
-        const [base, meses, coef, emp] = await Promise.all([traerTodo(sb, 'rrhh_copar_base', '*', ['mes', 'proyecto', 'concepto']), traerTodo(sb, 'rrhh_copar_mes', '*', ['mes']), traerTodo(sb, 'rrhh_copar_coef', '*', ['categoria']), traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,categoria,activo', ['legajo'])]);
+        const [base, meses, coef, emp, lineas] = await Promise.all([traerTodo(sb, 'rrhh_copar_base', '*', ['mes', 'proyecto', 'concepto']), traerTodo(sb, 'rrhh_copar_mes', '*', ['mes']), traerTodo(sb, 'rrhh_copar_coef', '*', ['categoria']), traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,categoria,activo', ['legajo']), traerTodo(sb, 'rrhh_copar_linea', '*', ['proyecto', 'concepto']).catch(() => [])]);
+        est.lineasTot = new Map(lineas.map(l => [l.proyecto + '\u0001' + l.concepto, Number(l.total_usd)]));
         est.base = base; est.meses = new Map(meses.map(m => [m.mes, m])); est.coefs = Object.fromEntries(coef.map(c => [c.categoria, Number(c.coef)])); est.emp = emp;
         est.liq = new Map(); try { (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,importe', ['legajo'], { periodo: est.mes, descripcion: 'Coparticipación Ope.' })).forEach(r => est.liq.set(r.legajo, (est.liq.get(r.legajo) || 0) + Number(r.importe))); } catch (e) { /* sin liquidación importada */ }
       } catch (e) { $('cp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_18_copar_operarios.sql</code> en Supabase?</div>'; return; }
@@ -104,57 +105,90 @@
     /* ---------------- proyección de facturación (tal cual el Excel: renglones × meses) ---------------- */
     const mesCorto = m => { const [y, mm] = m.split('-'); return ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(mm) - 1] + '/' + y.slice(2); };
     const sumaMes = (a, b) => { const [y, m] = a.split('-').map(Number), d = new Date(y, m - 1 + b, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+    const fmtArs = n => (n == null || !isFinite(n) ? '' : '$ ' + Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+    const kl = (p, c) => p + '\u0001' + c, totalDe = (p, c) => est.lineasTot.get(kl(p, c)), sumaLinea = l => [...l.celdas.values()].reduce((a, b) => a + b, 0);
+    const usdMes = m => C.baseUsd(est.base, m, (est.meses.get(m) || {}).ajuste_usd);
     function rangoMeses() { const ms = est.base.map(f => f.mes).concat([mesHoy]).sort(), out = []; for (let m = ms[0]; m <= ms[ms.length - 1]; m = sumaMes(m, 1)) out.push(m); return out; }
     function renglones() {
-      const m = new Map(); for (const f of est.base) { const k = f.proyecto + '\u0001' + f.concepto; if (!m.has(k)) m.set(k, { proyecto: f.proyecto, concepto: f.concepto, orden: f.orden == null ? 9999 : f.orden, f_inicio: f.f_inicio || null, celdas: new Map() }); const r = m.get(k); r.celdas.set(f.mes, Number(f.usd)); if (f.f_inicio && !r.f_inicio) r.f_inicio = f.f_inicio; }
+      const m = new Map(); for (const f of est.base) { const k = kl(f.proyecto, f.concepto); if (!m.has(k)) m.set(k, { proyecto: f.proyecto, concepto: f.concepto, orden: f.orden == null ? 9999 : f.orden, f_inicio: f.f_inicio || null, celdas: new Map() }); const r = m.get(k); r.celdas.set(f.mes, Number(f.usd)); if (f.f_inicio && !r.f_inicio) r.f_inicio = f.f_inicio; }
       return [...m.values()].sort((a, b) => a.orden - b.orden || a.proyecto.localeCompare(b.proyecto) || a.concepto.localeCompare(b.concepto));
+    }
+    const usdInput = (attrs, valor, ancho) => '<input type="text" inputmode="decimal" style="width:' + ancho + 'px;text-align:right" ' + attrs + ' value="' + esc(valor == null ? '' : C.fmtUsd(valor)) + '">';
+    function textoControl(l) {
+      const c = C.controlLinea(totalDe(l.proyecto, l.concepto), sumaLinea(l));
+      return c.estado === 'ok' ? ['✓ coincide', '#587848'] : c.estado === 'sin_total' ? ['Sin total', '#94917f'] : c.estado === 'falta' ? ['Faltan ' + C.fmtUsd(c.dif), '#a15c00'] : ['Se pasa ' + C.fmtUsd(-c.dif), '#b5563f'];
+    }
+    const estadoMes = m => { const r = est.meses.get(m) || {}; return r.cerrado ? '🔒 Cerrado' : r.estado === 'impago' ? 'Impago' : r.tc != null ? 'Guardado' : 'Abierto'; };
+    function refrescarPie() {
+      const set = (sel, txt) => document.querySelectorAll(sel).forEach(e => { e.textContent = txt; });
+      rangoMeses().forEach(m => { const u = usdMes(m), tc = (est.meses.get(m) || {}).tc; set('[data-fu="' + m + '"]', C.fmtUsd(u)); set('[data-fa="' + m + '"]', tc == null ? '' : fmtArs(u * Number(tc))); set('[data-fe="' + m + '"]', estadoMes(m)); });
+      set('[data-gt]', C.fmtUsd([...est.lineasTot.values()].reduce((a, b) => a + Number(b), 0)));
+      (est.lineas || []).forEach((l, i) => { const [t, c] = textoControl(l); document.querySelectorAll('[data-ctl="' + i + '"]').forEach(e => { e.textContent = t; e.style.color = c; }); });
     }
     function pintarBase() {
       const meses = rangoMeses();
       $('cp-form').innerHTML = (puedeEditar ? `<div class="card"><div class="card-h"><h3>Cargar la proyección de facturación</h3></div><div class="card-b"><div class="barra"><label>Excel de base de cálculo (hoja COPAR)<input type="file" id="cp-file" accept=".xlsx,.xls"></label></div>
         <div class="est" id="cp-prev" style="margin:8px 0"></div><div class="barra" id="cp-acc" hidden><button type="button" class="btn" id="cp-importar">Importar (reemplaza lo de los meses abiertos)</button></div>
-        <p class="nota" style="margin-bottom:0">Es la proyección de cómo se factura cada proyecto, en dólares y por mes (a futuro saldrá de ventas). <b>Los meses cerrados no se modifican</b>: el archivo solo reemplaza los meses abiertos. Los importes de los meses abiertos se pueden corregir directamente en la tabla.</p></div></div>
+        <p class="nota" style="margin-bottom:0">Es la proyección de cómo se factura cada proyecto, en dólares y por mes (a futuro saldrá de ventas). <b>Los meses cerrados no se modifican</b>. En la tabla podés corregir los importes de los meses abiertos escribiendo un <b>monto</b> (230.000,00) o un <b>porcentaje del TOTAL</b> del renglón (25%). La columna «Control» compara el TOTAL de cada renglón con la suma de sus meses.</p></div></div>
         <div class="card"><div class="card-h"><h3>Agregar un renglón</h3></div><div class="card-b"><div class="barra"><label>Proyecto<input id="ba-pro" list="ba-dl" autocomplete="off" size="26" placeholder="PL… o IF…"></label><datalist id="ba-dl">${[...new Set(est.base.map(f => f.proyecto))].map(p => '<option value="' + esc(p) + '"></option>').join('')}</datalist>
           <label>Concepto<input id="ba-con" list="ba-dc" size="18" placeholder="Contrato Original"></label><datalist id="ba-dc">${[...new Set(est.base.map(f => f.concepto))].map(p => '<option value="' + esc(p) + '"></option>').join('')}</datalist>
-          <label>Mes<input type="month" id="ba-mes" value="${mesHoy}"></label><label>USD<input id="ba-usd" size="10" inputmode="decimal"></label><button type="button" class="btn sec" id="ba-add">Agregar</button></div></div></div>` : '<div class="est av">Tu usuario puede ver la proyección pero no cargarla.</div>');
-      $('cp-res').innerHTML = '';
-      $('cp-tabla').innerHTML = '<div id="cp-td"></div><div style="height:14px"></div><h3 style="margin:6px 0">Totales por mes</h3><div id="cp-tm"></div>';
+          <label>TOTAL del contrato (USD)<input id="ba-tot" size="14" inputmode="decimal"></label><label>Mes<input type="month" id="ba-mes" value="${mesHoy}"></label><label>Importe del mes (USD o %)<input id="ba-usd" size="14" inputmode="decimal"></label><button type="button" class="btn sec" id="ba-add">Agregar</button></div></div></div>` : '<div class="est av">Tu usuario puede ver la proyección pero no cargarla.</div>');
+      $('cp-res').innerHTML = ''; $('cp-tabla').innerHTML = '<div id="cp-td"></div>';
       est.lineas = renglones();
-      const cols = [{ k: 'pro', titulo: 'PROYECTO', cls: 'izq', sticky: true, min: 170, texto: f => f.proyecto }, { k: 'con', titulo: 'CONCEPTO', cls: 'izq', min: 130, texto: f => f.concepto }, { k: 'fi', titulo: 'F. INICIO', cls: 'izq', min: 76, texto: f => (f.f_inicio ? f.f_inicio.slice(8, 10) + '/' + f.f_inicio.slice(5, 7) + '/' + f.f_inicio.slice(2, 4) : ''), valor: f => f.f_inicio || '' },
-        { k: 'tot', titulo: 'TOTAL', tipo: 'n', min: 92, texto: f => 'USD ' + usd([...f.celdas.values()].reduce((a, b) => a + b, 0)), valor: f => [...f.celdas.values()].reduce((a, b) => a + b, 0) }];
-      meses.forEach(m => cols.push({ k: 'm_' + m, titulo: mesCorto(m) + (cerrado(m) ? '\n🔒 cerrado' : ''), tipo: 'n', min: 98, texto: f => (f.celdas.has(m) ? usd(f.celdas.get(m)) : ''), valor: f => f.celdas.get(m) || 0,
-        html: f => (cerrado(m) || !puedeEditar ? esc(f.celdas.has(m) ? usd(f.celdas.get(m)) : '') : '<input type="text" inputmode="decimal" style="width:84px;text-align:right" data-cel="' + est.lineas.indexOf(f) + '|' + m + '" value="' + (f.celdas.has(m) ? String(f.celdas.get(m)).replace('.', ',') : '') + '">') }));
+      const cols = [{ k: 'pro', titulo: 'PROYECTO', cls: 'izq', sticky: true, min: 190, texto: f => f.proyecto }, { k: 'con', titulo: 'CONCEPTO', cls: 'izq', min: 130, texto: f => f.concepto }, { k: 'fi', titulo: 'F. INICIO', cls: 'izq', min: 76, texto: f => (f.f_inicio ? f.f_inicio.slice(8, 10) + '/' + f.f_inicio.slice(5, 7) + '/' + f.f_inicio.slice(2, 4) : ''), valor: f => f.f_inicio || '' },
+        { k: 'tot', titulo: 'TOTAL', tipo: 'n', min: 140, texto: f => C.fmtUsd(totalDe(f.proyecto, f.concepto)), valor: f => totalDe(f.proyecto, f.concepto) || 0, html: f => (puedeEditar ? usdInput('data-tot="' + est.lineas.indexOf(f) + '"', totalDe(f.proyecto, f.concepto), 124) : esc(C.fmtUsd(totalDe(f.proyecto, f.concepto)))) },
+        { k: 'ctl', titulo: 'CONTROL', cls: 'izq', min: 150, texto: f => textoControl(f)[0], valor: f => textoControl(f)[0], html: f => { const [t, c] = textoControl(f); return '<span data-ctl="' + est.lineas.indexOf(f) + '" style="color:' + c + ';font-weight:600">' + esc(t) + '</span>'; } }];
+      meses.forEach(m => cols.push({ k: 'm_' + m, titulo: mesCorto(m) + (cerrado(m) ? '\n🔒 cerrado' : ''), tipo: 'n', min: 136, texto: f => (f.celdas.has(m) ? C.fmtUsd(f.celdas.get(m)) : ''), valor: f => f.celdas.get(m) || 0,
+        html: f => (cerrado(m) || !puedeEditar ? esc(f.celdas.has(m) ? C.fmtUsd(f.celdas.get(m)) : '') : usdInput('data-cel="' + est.lineas.indexOf(f) + '|' + m + '"', f.celdas.get(m), 120)) }));
       cols.forEach(c => { c.fijo = true; });
-      est.gridB = Tabla.crear({ el: $('cp-td'), id: 'copar-proyeccion-v1', columnas: cols, esc, compacta: true, vacio: 'Todavía no hay proyección cargada.' }); est.gridB.render(est.lineas);
-      pintarTotalesMes(meses);
+      const pie = () => [
+        ['<b>SUMATORIA MENSUAL USD</b>', '', '', '<b data-gt></b>', '', ...meses.map(m => '<b data-fu="' + m + '">' + C.fmtUsd(usdMes(m)) + '</b>')],
+        ['<b>T.C.</b>', '', '', '', '', ...meses.map(m => { const r = est.meses.get(m) || {}; return cerrado(m) || !puedeEditar ? esc(r.tc == null ? '' : fmtArs(Number(r.tc))) : '<input type="text" inputmode="decimal" style="width:120px;text-align:right" data-tcm="' + m + '" value="' + esc(r.tc == null ? '' : fmtArs(Number(r.tc))) + '">'; })],
+        ['<b>TOTAL EN $ (BASE CÁLCULO COPAR)</b>', '', '', '', '', ...meses.map(m => { const r = est.meses.get(m) || {}; return '<b data-fa="' + m + '">' + (r.tc == null ? '' : fmtArs(usdMes(m) * Number(r.tc))) + '</b>'; })],
+        ['<b>ESTADO</b>', '', '', '', '', ...meses.map(m => '<span data-fe="' + m + '">' + estadoMes(m) + '</span>')]];
+      est.gridB = Tabla.crear({ el: $('cp-td'), id: 'copar-proyeccion-v2', columnas: cols, esc, compacta: true, vacio: 'Todavía no hay proyección cargada.', pie }); est.gridB.render(est.lineas);
+      refrescarPie();
     }
-    function pintarTotalesMes(meses) {
-      meses = meses || rangoMeses();
-      const filas = meses.map(m => { const r = est.meses.get(m) || {}, u = C.baseUsd(est.base, m, r.ajuste_usd); return { mes: m, usd: u, tc: r.tc == null ? null : Number(r.tc), base: r.tc == null ? null : u * Number(r.tc), estado: r.cerrado ? 'Cerrado' : r.estado === 'impago' ? 'Impago' : r.tc != null ? 'Guardado' : 'Abierto' }; });
-      const cols = [{ k: 'mes', titulo: 'Mes', cls: 'izq', min: 70, texto: f => mesCorto(f.mes), valor: f => f.mes }, { k: 'usd', titulo: 'Total\nUSD', tipo: 'n', min: 100, texto: f => 'USD ' + usd(f.usd), valor: f => f.usd }, { k: 'tc', titulo: 'T.C.', tipo: 'n', min: 80, texto: f => (f.tc == null ? '' : '$ ' + usd(f.tc)), valor: f => f.tc || 0 },
-        { k: 'base', titulo: 'BASE CÁLCULO\nCOPAR', tipo: 'n', min: 140, texto: f => (f.base == null ? '' : '$ ' + ars(f.base)), valor: f => f.base || 0 }, { k: 'est', titulo: 'Estado', cls: 'izq', min: 90, texto: f => f.estado }]; cols.forEach(c => { c.fijo = true; });
-      Tabla.crear({ el: $('cp-tm'), id: 'copar-totales-mes-v1', columnas: cols, esc, compacta: true, filaAttrs: f => (f.estado === 'Cerrado' ? 'style="background:#eef1e8"' : '') }).render(filas);
+    const reponer = () => setTimeout(pintarBase, 0);   // se repinta fuera del evento del campo (si no, el navegador se queja al sacar el campo que tiene el foco)
+    async function guardarLinea(proyecto, concepto, total) {
+      if (total == null) { const { error } = await sb.from('rrhh_copar_linea').delete().eq('proyecto', proyecto).eq('concepto', concepto); if (error) return error; est.lineasTot.delete(kl(proyecto, concepto)); return null; }
+      const { error } = await sb.from('rrhh_copar_linea').upsert({ proyecto, concepto, total_usd: total, actualizado_en: new Date().toISOString() }, { onConflict: 'proyecto,concepto' }); if (!error) est.lineasTot.set(kl(proyecto, concepto), total); return error;
+    }
+    async function editarTotal(t) {
+      const l = est.lineas[Number(t.dataset.tot)], v = C.parseUsd(t.value); if (Number.isNaN(v) || (v != null && v < 0)) { msg('Ese total no es un número.', 'er'); return reponer(); }
+      const error = await guardarLinea(l.proyecto, l.concepto, v === 0 ? null : v); if (error) { msg('No pude guardar el total: ' + error.message + ' ¿Se corrió sql/rrhh_20_copar_total_contrato.sql?', 'er'); return reponer(); }
+      t.value = v ? C.fmtUsd(v) : ''; msg(''); refrescarPie();
+    }
+    async function editarTc(t) {
+      const mes = t.dataset.tcm; if (cerrado(mes)) { msg('Ese mes está cerrado: no se puede modificar.', 'er'); return reponer(); }
+      const v = C.parseUsd(t.value); if (Number.isNaN(v) || (v != null && v <= 0)) { msg('El tipo de cambio tiene que ser un número mayor que 0.', 'er'); return reponer(); }
+      const { error } = await sb.from('rrhh_copar_mes').upsert({ mes, tc: v, tc_fuente: v == null ? null : 'manual', actualizado_en: new Date().toISOString() }, { onConflict: 'mes' }); if (error) { msg('No pude guardar el tipo de cambio: ' + error.message, 'er'); return reponer(); }
+      const r = est.meses.get(mes); if (r) { r.tc = v; r.tc_fuente = v == null ? null : 'manual'; } else est.meses.set(mes, { mes, estado: 'liquida', tc: v, tc_fuente: v == null ? null : 'manual', ajuste_usd: 0, cerrado: false });
+      t.value = v == null ? '' : fmtArs(v); msg(''); refrescarPie();
     }
     async function editarCelda(t) {
-      const [i, mes] = t.dataset.cel.split('|'), l = est.lineas[Number(i)], v = t.value.trim() === '' ? null : numPlano(t.value);
-      if (cerrado(mes)) { msg('Ese mes está cerrado: no se puede modificar.', 'er'); return pintarBase(); } if (Number.isNaN(v)) { msg('Ese importe no es un número.', 'er'); return pintarBase(); }
+      const [i, mes] = t.dataset.cel.split('|'), l = est.lineas[Number(i)], tot = totalDe(l.proyecto, l.concepto), esPct = /%\s*$/.test(t.value), v = C.parseUsd(t.value, tot);
+      if (cerrado(mes)) { msg('Ese mes está cerrado: no se puede modificar.', 'er'); return reponer(); }
+      if (Number.isNaN(v)) { msg(esPct && !(tot > 0) ? 'Para cargar un porcentaje primero cargá el TOTAL del renglón.' : 'Ese importe no es un número.', 'er'); return reponer(); }
       const clave = f => f.proyecto === l.proyecto && f.concepto === l.concepto && f.mes === mes;
       if (v == null || v === 0) {
-        const { error } = await sb.from('rrhh_copar_base').delete().eq('proyecto', l.proyecto).eq('concepto', l.concepto).eq('mes', mes); if (error) { msg('No pude borrar: ' + error.message, 'er'); return pintarBase(); }
-        est.base = est.base.filter(f => !clave(f)); l.celdas.delete(mes);
+        const { error } = await sb.from('rrhh_copar_base').delete().eq('proyecto', l.proyecto).eq('concepto', l.concepto).eq('mes', mes); if (error) { msg('No pude borrar: ' + error.message, 'er'); return reponer(); }
+        est.base = est.base.filter(f => !clave(f)); l.celdas.delete(mes); t.value = '';
       } else {
-        const fila = { proyecto: l.proyecto, concepto: l.concepto, mes, usd: Math.round(v * 100) / 100, orden: l.orden === 9999 ? null : l.orden, f_inicio: l.f_inicio, actualizado_en: new Date().toISOString() };
-        const { error } = await sb.from('rrhh_copar_base').upsert(fila, { onConflict: 'proyecto,concepto,mes' }); if (error) { msg('No pude guardar: ' + error.message, 'er'); return pintarBase(); }
-        const e = est.base.find(clave); if (e) e.usd = fila.usd; else est.base.push({ ...fila }); l.celdas.set(mes, fila.usd);
+        const fila = { proyecto: l.proyecto, concepto: l.concepto, mes, usd: v, orden: l.orden === 9999 ? null : l.orden, f_inicio: l.f_inicio, actualizado_en: new Date().toISOString() };
+        const { error } = await sb.from('rrhh_copar_base').upsert(fila, { onConflict: 'proyecto,concepto,mes' }); if (error) { msg('No pude guardar: ' + error.message, 'er'); return reponer(); }
+        const e = est.base.find(clave); if (e) e.usd = fila.usd; else est.base.push({ ...fila }); l.celdas.set(mes, fila.usd); t.value = C.fmtUsd(v);
       }
-      msg(''); pintarTotalesMes();
+      msg(esPct && v ? 'Se cargó ' + C.fmtUsd(v) + ' (el porcentaje sobre el TOTAL del renglón).' : ''); refrescarPie();
     }
     async function agregarRenglon() {
-      const pro = $('ba-pro').value.trim(), con = $('ba-con').value.trim(), mes = $('ba-mes').value, v = numPlano($('ba-usd').value);
-      if (!pro || !con) return msg('Completá el proyecto y el concepto.', 'er'); if (!/^\d{4}-\d{2}$/.test(mes)) return msg('Elegí el mes.', 'er'); if (v == null || Number.isNaN(v) || v === 0) return msg('Escribí el importe en USD.', 'er'); if (cerrado(mes)) return msg('Ese mes está cerrado: no se puede modificar.', 'er');
+      const pro = $('ba-pro').value.trim(), con = $('ba-con').value.trim(), mes = $('ba-mes').value, tot = C.parseUsd($('ba-tot').value), v = C.parseUsd($('ba-usd').value, Number.isNaN(tot) ? null : tot);
+      if (!pro || !con) return msg('Completá el proyecto y el concepto.', 'er'); if (!/^\d{4}-\d{2}$/.test(mes)) return msg('Elegí el mes.', 'er'); if (Number.isNaN(tot)) return msg('El TOTAL del contrato no es un número.', 'er');
+      if (v == null || Number.isNaN(v) || v === 0) return msg('Escribí el importe del mes en USD (o en %, si cargaste el TOTAL).', 'er'); if (cerrado(mes)) return msg('Ese mes está cerrado: no se puede modificar.', 'er');
       const ord = est.base.find(f => f.proyecto === pro && f.concepto === con), orden = ord && ord.orden != null ? ord.orden : Math.max(0, ...est.base.map(f => f.orden || 0)) + 1;
-      const { error } = await sb.from('rrhh_copar_base').upsert({ proyecto: pro, concepto: con, mes, usd: Math.round(v * 100) / 100, orden, f_inicio: ord ? ord.f_inicio : null, actualizado_en: new Date().toISOString() }, { onConflict: 'proyecto,concepto,mes' });
-      if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); est.tab = 'base'; pintar(); msg('Renglón guardado.', 'ok');
+      const { error } = await sb.from('rrhh_copar_base').upsert({ proyecto: pro, concepto: con, mes, usd: v, orden, f_inicio: ord ? ord.f_inicio : null, actualizado_en: new Date().toISOString() }, { onConflict: 'proyecto,concepto,mes' });
+      if (error) return msg('No pude guardar: ' + error.message, 'er'); if (tot) { const e2 = await guardarLinea(pro, con, tot); if (e2) msg('El renglón se guardó pero no el TOTAL: ' + e2.message, 'av'); }
+      await cargar(); est.tab = 'base'; pintar(); msg('Renglón guardado.', 'ok');
     }
     async function leerArchivo(file) {
       const $p = $('cp-prev'); est.lec = null; $('cp-acc').hidden = true; $p.className = 'est'; $p.textContent = 'Leyendo…';
@@ -162,8 +196,10 @@
         const wb = XLSX.read(await file.arrayBuffer(), { type: 'array', sheetRows: 80 }); let r = null;
         for (const n of [...wb.SheetNames].sort((a, b) => (/copar/i.test(b) ? 1 : 0) - (/copar/i.test(a) ? 1 : 0))) { const x = C.leerBase(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null, range: 'A1:BZ80' })); if (!x.errores.length) { r = x; break; } }
         if (!r) { $p.className = 'est mal'; $p.textContent = 'No encontré la hoja COPAR con el formato esperado (PROYECTO, CONCEPTO y una columna por mes).'; return; }
-        est.lec = r; const ms = [...new Set(r.filas.map(f => f.mes))].sort(), ign = r.filas.filter(f => cerrado(f.mes)).length; $p.className = 'est ' + (r.avisos.length || ign ? 'av' : 'ok');
-        $p.textContent = r.filas.length + ' renglones · ' + new Set(r.filas.map(f => f.proyecto)).size + ' proyectos · ' + mmy(ms[0]) + ' a ' + mmy(ms[ms.length - 1]) + '.' + (ign ? ' ' + ign + ' son de meses cerrados y se van a ignorar.' : '') + ' ' + r.avisos.slice(0, 3).join(' '); $('cp-acc').hidden = false;
+        est.lec = r; const ms = [...new Set(r.filas.map(f => f.mes))].sort(), ign = r.filas.filter(f => cerrado(f.mes)).length;
+        const sumas = new Map(); r.filas.forEach(f => sumas.set(kl(f.proyecto, f.concepto), (sumas.get(kl(f.proyecto, f.concepto)) || 0) + f.usd));
+        const malos = r.totales.filter(t => C.controlLinea(t.total_usd, sumas.get(kl(t.proyecto, t.concepto)) || 0).estado !== 'ok'); $p.className = 'est ' + (r.avisos.length || ign || malos.length ? 'av' : 'ok');
+        $p.textContent = r.filas.length + ' renglones · ' + new Set(r.filas.map(f => f.proyecto)).size + ' proyectos · ' + mmy(ms[0]) + ' a ' + mmy(ms[ms.length - 1]) + '.' + (ign ? ' ' + ign + ' son de meses cerrados y se van a ignorar.' : '') + (malos.length ? ' Control: ' + malos.length + ' renglón(es) no coinciden con su TOTAL (' + malos.slice(0, 3).map(t => t.proyecto + ' / ' + t.concepto).join('; ') + ').' : ' Control: todos los renglones coinciden con su TOTAL.') + ' ' + r.avisos.slice(0, 3).join(' '); $('cp-acc').hidden = false;
       } catch (e) { $p.className = 'est mal'; $p.textContent = 'No pude leer el Excel: ' + e.message; }
     }
     async function importarBase() {
@@ -172,7 +208,8 @@
       try {
         const d = cerr.length ? await sb.from('rrhh_copar_base').delete().not('mes', 'in', '(' + cerr.join(',') + ')') : await sb.from('rrhh_copar_base').delete().gte('id', 0); if (d.error) throw new Error(d.error.message);
         for (let i = 0; i < filas.length; i += 200) { const { error } = await sb.from('rrhh_copar_base').insert(filas.slice(i, i + 200)); if (error) throw new Error(error.message); }
-      } catch (e) { $('cp-importar').disabled = false; return msg('No pude guardar: ' + e.message + ' ¿Se corrió sql/rrhh_19_copar_cierre_y_tc_promedio.sql?', 'er'); }
+        if (r.totales.length) { const { error } = await sb.from('rrhh_copar_linea').upsert(r.totales.map(t => ({ ...t, actualizado_en: new Date().toISOString() })), { onConflict: 'proyecto,concepto' }); if (error) msg('La proyección se cargó pero no los TOTALES: ' + error.message + ' ¿Se corrió sql/rrhh_20_copar_total_contrato.sql?', 'av'); }
+      } catch (e) { $('cp-importar').disabled = false; return msg('No pude guardar: ' + e.message, 'er'); }
       est.lec = null; await cargar(); msg(filas.length + ' renglones cargados.', 'ok');
     }
 
@@ -204,6 +241,8 @@
       if (t.id === 'cp-mes') { est.mes = t.value; est.form = null; await cargar(); return; }
       if (t.id === 'cp-file' && t.files[0]) return leerArchivo(t.files[0]);
       if (t.dataset && t.dataset.cel) return editarCelda(t);
+      if (t.dataset && t.dataset.tot) return editarTotal(t);
+      if (t.dataset && t.dataset.tcm) return editarTc(t);
       if (est.form && ['cp-estado', 'cp-fecha', 'cp-tc', 'cp-aj'].includes(t.id)) { const k = { 'cp-estado': 'estado', 'cp-fecha': 'fecha', 'cp-tc': 'tc', 'cp-aj': 'ajuste' }[t.id]; est.form[k] = t.value; if (k === 'tc') est.form.tcFuente = 'manual'; pintarCalcTabla(); }
     };
     await cargar();

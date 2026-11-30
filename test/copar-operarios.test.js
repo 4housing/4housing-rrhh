@@ -20,3 +20,16 @@ test('baseUsd y calcular: (dólares del mes + ajuste) × tipo de cambio × coefi
 test('fechaIso: fechas de Excel, texto ISO; la fecha cero de Excel no cuenta', () => {
   assert.strictEqual(C.fechaIso(new Date(2030, 4, 6)), '2030-05-06'); assert.strictEqual(C.fechaIso(46121), '2026-04-09'); assert.strictEqual(C.fechaIso('2030-05-06T00:00'), '2030-05-06'); assert.strictEqual(C.fechaIso(0), null); assert.strictEqual(C.fechaIso(new Date(1899, 11, 30)), null);
 });
+
+test('leerBase devuelve el TOTAL de cada renglón', () => {
+  const r = C.leerBase([['PROYECTO', 'CONCEPTO', 'F. INICIO', 'TOTAL', new Date(2030, 0, 31)], ['A', 'c1', null, 100, 60], ['B', 'c2', null, 0, 5]]);
+  assert.deepStrictEqual(r.totales, [{ proyecto: 'A', concepto: 'c1', total_usd: 100 }]);
+});
+test('parseUsd: monto en formato argentino, con o sin USD, negativos y porcentaje del total; fmtUsd: siempre 2 decimales', () => {
+  assert.strictEqual(C.parseUsd('USD 1.234,56'), 1234.56); assert.strictEqual(C.parseUsd('230000'), 230000); assert.strictEqual(C.parseUsd('1.540'), 1540); assert.strictEqual(C.parseUsd('275238.33'), 275238.33); assert.strictEqual(C.parseUsd('-USD 32.000,00'), -32000);
+  assert.strictEqual(C.parseUsd('25%', 1000), 250); assert.strictEqual(C.parseUsd('12,5 %', 200), 25); assert.ok(Number.isNaN(C.parseUsd('25%'))); assert.ok(Number.isNaN(C.parseUsd('abc'))); assert.strictEqual(C.parseUsd(''), null); assert.strictEqual(C.parseUsd('(1.000,00)'), -1000);
+  assert.strictEqual(C.fmtUsd(545000), 'USD 545.000,00'); assert.strictEqual(C.fmtUsd(-32000), '-USD 32.000,00'); assert.strictEqual(C.fmtUsd(275238.333), 'USD 275.238,33'); assert.strictEqual(C.fmtUsd(null), '');
+});
+test('controlLinea: total del contrato contra la suma de los meses, con una tolerancia de centavos', () => {
+  assert.deepStrictEqual(C.controlLinea(604000, 604000.02), { estado: 'ok', dif: -0.02 }); assert.strictEqual(C.controlLinea(1000, 900).estado, 'falta'); assert.strictEqual(C.controlLinea(1000, 900).dif, 100); assert.strictEqual(C.controlLinea(1000, 1100).estado, 'excede'); assert.strictEqual(C.controlLinea(null, 5).estado, 'sin_total');
+});

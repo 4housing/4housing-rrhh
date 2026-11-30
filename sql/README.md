@@ -23,6 +23,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_17_ipc_indice.sql` | Función de solo lectura `rrhh_ipc_indice()`: índice IPC nacional por mes de Compras → Índices, para proponer el aumento trimestral de administrativos. |
 | `rrhh_18_copar_operarios.sql` | Copar de operarios: proyección de facturación (`rrhh_copar_base`), estado y tipo de cambio por mes (`rrhh_copar_mes`), coeficientes por categoría (`rrhh_copar_coef`) y la función de solo lectura `rrhh_tc_blue_dia(fecha)`. |
 | `rrhh_19_copar_cierre_y_tc_promedio.sql` | Copar de operarios: cierre de mes (un mes cerrado no se modifica, lo hace cumplir RLS), orden y fecha de inicio de los renglones de la proyección, y el tipo de cambio propuesto como dólar blue promedio del día. |
+| `rrhh_20_copar_total_contrato.sql` | Copar de operarios: el TOTAL en dólares de cada renglón de la proyección (`rrhh_copar_linea`), para controlarlo contra la suma de sus meses. |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.

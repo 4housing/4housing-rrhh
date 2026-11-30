@@ -65,3 +65,11 @@ Las «Tablas auxiliares» de Tango tienen COPOPE (coparticipación operarios): u
 - Una llegada tarde **justificada y avalada** por supervisor, RRHH o gerencia se reconoce (se paga la hora) pero **el presentismo igual se pierde**.
 - Coincide con las opciones por defecto de `js/rrhh-presentismo.js` (vacaciones no cuentan como falta; las llegadas tarde y salidas antes de hora sí). Se liquida por quincena, sin prorrateo, y el importe de la categoría es por quincena (verificado con la 1ª quincena de noviembre 2026: lo cobraron quienes tenían la quincena completa).
 - Pendiente: la pantalla de presentismo.
+
+## Copar de operarios: proyección con pie, control y formato USD (2026-11-30)
+- Bajo la matriz, tres filas alineadas con cada mes, como el Excel: **sumatoria mensual en USD**, **T.C.** (editable en los meses abiertos) y **total en $ (base de cálculo de copar)**, más una fila de estado.
+- **Control por renglón:** el TOTAL del contrato (columna TOTAL del Excel, editable) contra la suma de sus meses: «✓ coincide», «Faltan USD x» o «Se pasa USD x». Sirve, por ejemplo, para detectar un monto acumulado en un mes que todavía figura en los meses anteriores.
+- **Carga de un mes:** monto («230.000,00», «USD 230.000,00») o **porcentaje del TOTAL** del renglón («25%»).
+- **Formato:** USD siempre con 2 decimales (`USD 275.238,33`, negativos `-USD 32.000,00`); pesos con 2 decimales.
+- Necesita `sql/rrhh_20_copar_total_contrato.sql`.
+- La tabla estándar (`js/rrhh-tabla.js`) acepta ahora un pie de varias filas.

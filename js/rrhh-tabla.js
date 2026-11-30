@@ -62,7 +62,7 @@
   const MAX_OPCIONES = 300, ANCHO_MIN = 56;
 
   /**
-   * opts: { el, id, columnas, esc?, pie?(filas)→[html por columna], pieEtiqueta?, filaAttrs?(f)→string, vacio?,
+   * opts: { el, id, columnas, esc?, pie?(filas)→[html por columna] o varias filas [[html por columna], …], pieEtiqueta?, filaAttrs?(f)→string, vacio?,
    *         agrupar?: { clave(f), orden?(a,b), fila(clave, filas)→[html por columna] } }
    * → { render(filas, {agrupar:bool}), filtradas(), limpiarFiltros(), ajustar() }
    */
@@ -152,7 +152,11 @@
         for (const k of ks) body += filaHtml(opts.agrupar.fila(k, mapa.get(k)), 'grupo') + mapa.get(k).map(f => '<tr ' + (opts.filaAttrs ? opts.filaAttrs(f) : '') + '>' + celdas(f) + '</tr>').join('');
       } else body = fs.map(f => '<tr ' + (opts.filaAttrs ? opts.filaAttrs(f) : '') + '>' + celdas(f) + '</tr>').join('');
       let pie = '';
-      if (opts.pie) { const p = opts.pie(fs); est.pieTextos = {}; cols.forEach((c, i) => { est.pieTextos[c.k] = String(p[i] == null ? '' : p[i]).replace(/<[^>]*>/g, ''); }); pie = '<tfoot>' + filaHtml(p, 'tot') + '</tfoot>'; }
+      if (opts.pie) {   // pie() devuelve una fila (arreglo de celdas) o varias (arreglo de arreglos)
+        const p = opts.pie(fs), filasPie = Array.isArray(p[0]) ? p : [p]; est.pieTextos = {};
+        cols.forEach((c, i) => { est.pieTextos[c.k] = filasPie.map(r => String(r[i] == null ? '' : r[i]).replace(/<[^>]*>/g, '')).sort((x, y) => y.length - x.length)[0]; });
+        pie = '<tfoot>' + filasPie.map(r => filaHtml(r, 'tot')).join('') + '</tfoot>';
+      }
       const anchoTabla = cols.reduce((s, c) => s + ancho(c), 0);
       $el.innerHTML = barra + (fs.length
         ? '<div class="tblwrap"><table class="tbl fija' + (opts.compacta ? ' compacta' : '') + '" style="width:' + anchoTabla + 'px"><colgroup>' + cols.map(c => '<col style="width:' + ancho(c) + 'px">').join('') + '</colgroup>' + cabecera() + '<tbody>' + body + '</tbody>' + pie + '</table></div>'
