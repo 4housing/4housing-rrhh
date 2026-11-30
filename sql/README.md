@@ -15,6 +15,9 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_04_lineas_propias.sql` | Aguinaldo y bajas como líneas propias. |
 | `rrhh_05_bonos.sql` | Bonos de proyecto (histórico): `rrhh_bonos`, `rrhh_bonos_persona` y `rrhh_importar_bonos()`. Sección «costos». |
 | `rrhh_11_bonos_proyecto.sql` | Bonos de proyecto (precálculo): `rrhh_escalas` (las carga RRHH), `rrhh_bonoproy`, `rrhh_bonoproy_persona` y la función de solo lectura `rrhh_tc_blue_promedio(desde, hasta)` (dólar blue de Compras). Sección «costos». Probado en un Postgres temporal con stubs, no contra la base real. |
+| `rrhh_12_bonos_evaluacion.sql` | Evaluación de bonos de proyecto: pesos de los 4 criterios y notas por persona (solo agrega columnas). |
+| `rrhh_13_escalas_categoria.sql` | Escalas por categoría y mes (`rrhh_escala_categoria`) y `rrhh_empleados.categoria_escala`. Los valores se cargan desde la pantalla, no desde el archivo. |
+| `rrhh_14_categorias_tango.sql` | Catálogo de categorías de Tango (`rrhh_categorias_tango`): la escala usa el código de Tango y la app controla el valor de Tango contra la escala vigente. |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.
