@@ -33,3 +33,13 @@ test('parseUsd: monto en formato argentino, con o sin USD, negativos y porcentaj
 test('controlLinea: total del contrato contra la suma de los meses, con una tolerancia de centavos', () => {
   assert.deepStrictEqual(C.controlLinea(604000, 604000.02), { estado: 'ok', dif: -0.02 }); assert.strictEqual(C.controlLinea(1000, 900).estado, 'falta'); assert.strictEqual(C.controlLinea(1000, 900).dif, 100); assert.strictEqual(C.controlLinea(1000, 1100).estado, 'excede'); assert.strictEqual(C.controlLinea(null, 5).estado, 'sin_total');
 });
+
+test('redondearA: cierra en miles, la mitad sube', () => {
+  assert.strictEqual(C.redondearA(91600), 92000); assert.strictEqual(C.redondearA(91500), 92000); assert.strictEqual(C.redondearA(91400), 91000); assert.strictEqual(C.redondearA(0), 0); assert.strictEqual(C.redondearA(145051.2), 145000); assert.strictEqual(C.redondearA(725256.4), 725000); assert.strictEqual(C.redondearA(1234, 500), 1000);
+});
+test('calcular propone el importe redondeado a miles de cada persona y su total', () => {
+  const r = C.calcular({ filas: [{ proyecto: 'A', concepto: 'c', mes: '2030-05', usd: 100 }], mes: '2030-05', estado: 'liquida', tc: 1000, coefs: { Oficiales: 0.0009155, Otros: 0.0009 }, personas: [{ legajo: 1, categoria: 'Oficiales' }, { legajo: 2, categoria: 'Otros' }] });
+  assert.deepStrictEqual(r.filas.map(f => [Math.round(f.importe), f.redondeado]), [[92, 0], [90, 0]]); assert.strictEqual(r.totalRedondeado, 0);
+  const g = C.calcular({ filas: [{ proyecto: 'A', concepto: 'c', mes: '2030-05', usd: 100000 }], mes: '2030-05', estado: 'liquida', tc: 1000, coefs: { Oficiales: 0.000916, Otros: 0.000915, Bajo: 0.000914 }, personas: [{ legajo: 1, categoria: 'Oficiales' }, { legajo: 2, categoria: 'Otros' }, { legajo: 3, categoria: 'Bajo' }] });
+  assert.deepStrictEqual(g.filas.map(f => f.redondeado), [92000, 92000, 91000]); assert.strictEqual(g.totalRedondeado, 275000);
+});
