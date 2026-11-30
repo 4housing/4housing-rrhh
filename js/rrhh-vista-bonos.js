@@ -28,7 +28,7 @@
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo } = ctx;
-    titulo('Bonos', 'Bonos de proyecto: histórico por bono, proyecto y persona, y lo liquidado por mes');
+    titulo('Bonos (histórico)', 'Histórico de bonos por bono, proyecto y persona, y lo liquidado por mes. Los bonos nuevos se calculan en «Bonos de proyecto»');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos'), verLiq = PERM.ver.has('liquidacion');
     const est = { vista: 'bono', bonos: [], personas: [], empleados: [], catalogo: [], liq: null, archivo: null, lectura: null };
