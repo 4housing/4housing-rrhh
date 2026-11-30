@@ -41,8 +41,8 @@
     if (!matriz || !matriz.length) return false;
     const h = matriz[0].map(norm);
     const clave = { resumen: 'nro de concepto', novedades: 'cod novedad', padron: 'apellido y nombre' }[tipo];
-    const tieneLegajo = h.includes('legajo') || (tipo === 'padron' && h.includes('numero'));   // el Excel de control llama «Número» al legajo
-    return tieneLegajo && h.some(x => x.startsWith(clave));
+    const tieneLegajo = h.includes('legajo') || (tipo === 'padron' && h.includes('numero')) || (tipo === 'novedades' && h.includes('numero de legajo'));   // el Excel de control llama «Número» al legajo
+    return tieneLegajo && (h.some(x => x.startsWith(clave)) || (tipo === 'novedades' && h.includes('codigo de novedad')));
   }
 
   const MS_DIA = 86400000;
@@ -126,19 +126,31 @@
     return cerrarPeriodo(out, periodos, 'Período liquidado');
   }
 
-  /** Novedades registradas (4H o 4H OC), handoff §3.2. */
-  function parseNovedades(matriz) {
-    const out = resultado();
-    const { idx, faltan } = columnas(matriz[0] || [], {
+  /**
+   * Novedades registradas (4H o 4H OC), handoff §3.2. Acepta dos formatos de Excel de Tango:
+   *  · el informe «Novedades registradas» (Fecha, Legajo, Cód. novedad, Novedad, Cantidad, Expresión, Valor, Origen);
+   *  · la planilla de edición masiva (Fecha, Número de legajo, Código de novedad, Cantidad, Valor, Observaciones, Eliminar), que puede traer años de historia:
+   *    las filas marcadas «Eliminar = Sí» se descartan.
+   * opts.periodo ('AAAA-MM'): se quedan solo las filas de ese mes (el resto se ignora con una advertencia); sin filas de ese mes es un error.
+   */
+  function parseNovedades(matriz, opts) {
+    const out = resultado(), enc = matriz[0] || [];
+    let { idx, faltan } = columnas(enc, {
       fecha: ['fecha'], legajo: ['legajo'], cod_novedad: ['cod novedad'], novedad: ['novedad'],
       cantidad: ['cantidad'], expresion: ['expresion'], valor: ['valor'], origen: ['origen'],
     });
-    if (faltan.length) { out.errores.push('Faltan columnas: ' + faltan.join(', ')); return out; }
-    const opc = columnasOpc(matriz[0], { departamento: ['departamento'] });
-    const periodos = [];
+    let masiva = false;
+    if (faltan.length) {
+      const b = columnas(enc, { fecha: ['fecha'], legajo: ['numero de legajo', 'legajo'], cod_novedad: ['codigo de novedad', 'cod novedad'], cantidad: ['cantidad'], valor: ['valor'] });
+      if (b.faltan.length) { out.errores.push('Faltan columnas: ' + faltan.join(', ')); return out; }
+      idx = b.idx; masiva = true;
+    }
+    const opc = columnasOpc(enc, { departamento: ['departamento'], eliminar: ['eliminar'] });
+    const periodos = []; let otros = 0, eliminadas = 0; const meses = new Set();
     for (let i = 1; i < matriz.length; i++) {
       const r = matriz[i];
       if (!r || r[idx.legajo] == null || r[idx.legajo] === '') continue;
+      if (masiva && opc.eliminar != null && /^s[ií]$/i.test(String(r[opc.eliminar] == null ? '' : r[opc.eliminar]).trim())) { eliminadas++; continue; }
       const legajo = aEntero(r[idx.legajo]), fecha = aFechaISO(r[idx.fecha]);
       const cantidad = aNumero(r[idx.cantidad]), valor = aNumero(r[idx.valor]);
       const cod = texto(r[idx.cod_novedad]);
@@ -149,11 +161,16 @@
       if (cantidad === undefined) mal.push('cantidad');
       if (valor === undefined) mal.push('valor');
       if (mal.length) { if (out.errores.length < MAX_ERRORES) out.errores.push('Fila ' + (i + 1) + ': dato inválido en ' + mal.join(', ')); continue; }
+      meses.add(fecha.slice(0, 7));
+      if (opts && opts.periodo && fecha.slice(0, 7) !== opts.periodo) { otros++; continue; }
       periodos.push(fecha.slice(0, 7));
-      out.filas.push({ fecha, legajo, cod_novedad: cod, novedad: texto(r[idx.novedad]), cantidad,
-                       expresion: texto(r[idx.expresion]), valor, origen: texto(r[idx.origen]),
+      out.filas.push({ fecha, legajo, cod_novedad: cod, novedad: idx.novedad != null ? texto(r[idx.novedad]) : null, cantidad,
+                       expresion: idx.expresion != null ? texto(r[idx.expresion]) : null, valor, origen: idx.origen != null ? texto(r[idx.origen]) : null,
                        departamento: opc.departamento != null ? texto(r[opc.departamento]) : null });
     }
+    if (opts && opts.periodo && !out.filas.length && !out.errores.length) { out.errores.push('El archivo no tiene novedades de ' + opts.periodo + (meses.size ? ' (trae ' + meses.size + ' meses, de ' + [...meses].sort()[0] + ' a ' + [...meses].sort().pop() + ').' : '.')); return out; }
+    if (otros) out.advertencias.push('Se ignoran ' + otros + ' filas de otros meses: el archivo trae ' + meses.size + ' meses y solo se importa ' + opts.periodo + '.');
+    if (eliminadas) out.advertencias.push(eliminadas + ' fila(s) marcadas «Eliminar = Sí» se descartaron.');
     return cerrarPeriodo(out, periodos, 'Fecha');
   }
 

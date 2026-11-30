@@ -156,3 +156,18 @@ test('renumeración de legajos: solo en el mes indicado; otros meses no se tocan
   const sep = R.parseResumen(mk('2026-09-01'));
   assert.deepEqual(sep.filas.map(f => f.legajo), [85, 5]);
 });
+
+// Planilla de edición masiva de Tango (la que baja «Novedades registradas»): Número de legajo, Código de novedad, Eliminar. Datos inventados.
+const H_NOV_MASIVA = ['Fecha', 'Número de legajo', 'Código de novedad', 'Cantidad', 'Valor', 'Observaciones', 'Eliminar', 'ROW_VERSION'];
+test('novedades en el formato de edición masiva: se reconoce la hoja y se leen legajo y código', () => {
+  assert.ok(I.pareceInforme([H_NOV_MASIVA], 'novedades')); assert.ok(I.pareceInforme([H_NOV], 'novedades')); assert.ok(!I.pareceInforme([['Fecha', 'Algo']], 'novedades'));
+  const r = I.parseNovedades([H_NOV_MASIVA, [serial(2030, 5, 6), 7, 'HSENF', 8, 0, 'obs', 'No', 'x'], ['2030-05-07', 7, 'LICART', 8, null, null, 'No', 'y']]);
+  assert.deepEqual(r.errores, []); assert.equal(r.filas.length, 2); assert.equal(r.filas[0].legajo, 7); assert.equal(r.filas[0].cod_novedad, 'HSENF'); assert.equal(r.filas[0].novedad, null); assert.equal(r.periodo, '2030-05');
+});
+test('novedades en el formato masivo: descarta las filas con Eliminar = Sí y se queda con el mes pedido (el archivo puede traer años)', () => {
+  const m = [H_NOV_MASIVA, ['2030-04-30', 7, 'HSTRA', 8, 0, null, 'No', 'a'], ['2030-05-02', 7, 'HSTRA', 8, 0, null, 'No', 'b'], ['2030-05-03', 7, 'HSTRA', 8, 0, null, 'Sí', 'c'], ['2030-05-04', 8, 'HSINJ', 8, 0, null, 'No', 'd'], ['2030-06-01', 7, 'HSTRA', 8, 0, null, 'No', 'e']];
+  const r = I.parseNovedades(m, { periodo: '2030-05' });
+  assert.deepEqual(r.errores, []); assert.deepEqual(r.filas.map(f => f.fecha), ['2030-05-02', '2030-05-04']); assert.equal(r.periodo, '2030-05');
+  assert.ok(r.advertencias.some(a => /2 filas de otros meses/.test(a))); assert.ok(r.advertencias.some(a => /Eliminar/.test(a)));
+  const v = I.parseNovedades(m, { periodo: '2031-01' }); assert.ok(v.errores[0].includes('no tiene novedades de 2031-01')); assert.ok(v.errores[0].includes('2030-04'));
+});
