@@ -177,7 +177,7 @@
           Administrativos: «Sueldo Recibo» es el neto del recibo. UOM: valor por hora de la paritaria.</p></div></div>` : '<div class="est av">Tu usuario puede ver las categorías pero no cargarlas.</div>')
         + `<div class="card"><div class="card-h"><h3>3 · Categoría de cada persona</h3></div><div class="card-b"><div class="barra">${permConfig ? '<label>Leer las categorías de Tango del «Resumen de conceptos liquidados» (Excel)<input type="file" id="c-res" accept=".xlsx,.xls"></label>' : '<span class="nota">Para completar categorías hace falta permiso de Editar en «Config».</span>'}</div>
           <div class="est" id="c-res-est" style="margin:8px 0"></div></div></div>`
-        + (puedeEditar ? `<div class="card"><div class="card-h"><h3>4 · Adicional por hora de operarios (AACFA)</h3></div><div class="card-b"><div class="barra">
+        + (puedeEditar ? `<div class="card"><div class="card-h"><h3>4 · Adicional por hora de operarios (AACFA = «A cuenta F.Aum» en Tango)</h3></div><div class="card-b"><div class="barra">
           <label>Libro de bonos (hoja «AACFA»)<input type="file" id="c-aac" accept=".xlsx,.xls"></label><button type="button" class="btn" id="c-aac-ok" disabled>Importar</button></div>
           <div class="est" id="c-aac-est" style="margin:8px 0"></div>
           <div class="barra"><label>O a mano: categoría<select id="c-aac-cat">${[...new Set(est.escCat.filter(f => f.grupo === 'operario').map(f => f.categoria))].sort().map(c => '<option>' + esc(c) + '</option>').join('')}</select></label>
