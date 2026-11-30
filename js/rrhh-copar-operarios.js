@@ -65,7 +65,7 @@
     if (s.startsWith('-')) { neg = true; s = s.slice(1); } else if (/^\(.*\)$/.test(s)) { neg = true; s = s.slice(1, -1); }
     if (!/^[\d.,]+$/.test(s)) return NaN;
     if (s.includes(',')) s = s.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-    let n = Number(s); if (!Number.isFinite(n)) return NaN; if (pct) { if (!(total > 0)) return NaN; n = total * n / 100; }
+    let n = Number(s); if (!Number.isFinite(n)) return NaN; if (pct) { if (!total || !Number.isFinite(Number(total))) return NaN; n = Number(total) * n / 100; }   // el total de un ajuste puede ser negativo
     return Math.round((neg ? -n : n) * 100) / 100;
   }
   /** Número → «USD 1.234,56» (siempre 2 decimales; negativos «-USD 32.000,00»). */

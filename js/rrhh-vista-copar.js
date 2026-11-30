@@ -155,7 +155,7 @@
       const { error } = await sb.from('rrhh_copar_linea').upsert({ proyecto, concepto, total_usd: total, actualizado_en: new Date().toISOString() }, { onConflict: 'proyecto,concepto' }); if (!error) est.lineasTot.set(kl(proyecto, concepto), total); return error;
     }
     async function editarTotal(t) {
-      const l = est.lineas[Number(t.dataset.tot)], v = C.parseUsd(t.value); if (Number.isNaN(v) || (v != null && v < 0)) { msg('Ese total no es un número.', 'er'); return reponer(); }
+      const l = est.lineas[Number(t.dataset.tot)], v = C.parseUsd(t.value); if (Number.isNaN(v)) { msg('Ese total no es un número.', 'er'); return reponer(); }   // un ajuste puede ser negativo
       const error = await guardarLinea(l.proyecto, l.concepto, v === 0 ? null : v); if (error) { msg('No pude guardar el total: ' + error.message + ' ¿Se corrió sql/rrhh_20_copar_total_contrato.sql?', 'er'); return reponer(); }
       t.value = v ? C.fmtUsd(v) : ''; msg(''); refrescarPie();
     }
@@ -169,7 +169,7 @@
     async function editarCelda(t) {
       const [i, mes] = t.dataset.cel.split('|'), l = est.lineas[Number(i)], tot = totalDe(l.proyecto, l.concepto), esPct = /%\s*$/.test(t.value), v = C.parseUsd(t.value, tot);
       if (cerrado(mes)) { msg('Ese mes está cerrado: no se puede modificar.', 'er'); return reponer(); }
-      if (Number.isNaN(v)) { msg(esPct && !(tot > 0) ? 'Para cargar un porcentaje primero cargá el TOTAL del renglón.' : 'Ese importe no es un número.', 'er'); return reponer(); }
+      if (Number.isNaN(v)) { msg(esPct && !tot ? 'Para cargar un porcentaje primero cargá el TOTAL del renglón.' : 'Ese importe no es un número.', 'er'); return reponer(); }
       const clave = f => f.proyecto === l.proyecto && f.concepto === l.concepto && f.mes === mes;
       if (v == null || v === 0) {
         const { error } = await sb.from('rrhh_copar_base').delete().eq('proyecto', l.proyecto).eq('concepto', l.concepto).eq('mes', mes); if (error) { msg('No pude borrar: ' + error.message, 'er'); return reponer(); }
