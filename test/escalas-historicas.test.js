@@ -81,3 +81,9 @@ test('redondear y proponerMes: aumento sobre el mes anterior o sobre un mes base
   const u = H.proponerMes({ grupo: 'operario', escCat: esc, adic: [{ categoria: 'OP', periodo: '2029-07', adicional_hora: 118 }], mes: '2030-03', pct: 0.1, base: 'ant', unidad: 0.01 });
   assert.deepStrictEqual(u.filas[0], { categoria: 'OP', anterior: 1100, valor_hora: 1210, adicional: 118, presentismo: 31000 }); assert.deepStrictEqual(u.sinFuente, ['ZZ']);
 });
+
+test('ipcTrimestral: acumulado de los 3 meses anteriores con los índices (compuesto); sin índices devuelve null', () => {
+  const idx = [{ periodo: '2030-01', nacional: 100 }, { periodo: '2030-02', nacional: 102 }, { periodo: '2030-03', nacional: 104.04 }, { periodo: '2030-04', nacional: 106.1208 }];
+  const r = H.ipcTrimestral(idx, '2030-05'); assert.ok(Math.abs(r.pct - 0.061208) < 1e-9); assert.strictEqual(r.desde, '2030-02'); assert.strictEqual(r.hasta, '2030-04');   // feb, mar y abr contra enero
+  assert.strictEqual(H.ipcTrimestral(idx, '2030-06'), null); assert.strictEqual(H.ipcTrimestral([], '2030-05'), null);
+});

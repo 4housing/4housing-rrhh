@@ -186,5 +186,15 @@
     }
     return out;
   }
-  return { redondear, proponerMes, leerAacfa, vigenteAdicional, leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
+
+  /**
+   * IPC acumulado de los 3 meses anteriores al mes que se actualiza (índice del mes anterior ÷ índice de 4 meses antes − 1: ya es compuesto).
+   * indices: [{ periodo:'AAAA-MM', nacional }] · mes: 'AAAA-MM' → { pct (fracción), desde, hasta, base, final } o null si falta algún índice. ES UNA PROPUESTA: RRHH puede forzar otro %.
+   */
+  function ipcTrimestral(indices, mes) {
+    const por = new Map(indices.map(i => [i.periodo, Number(i.nacional)])), fin = mesAnterior(mes), ini = mesAnterior(mesAnterior(mesAnterior(fin)));
+    const a = por.get(ini), b = por.get(fin); if (!(a > 0) || !(b > 0)) return null;
+    return { pct: b / a - 1, desde: mesAnterior(mesAnterior(fin)), hasta: fin, base: a, final: b };
+  }
+  return { ipcTrimestral, redondear, proponerMes, leerAacfa, vigenteAdicional, leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
 });

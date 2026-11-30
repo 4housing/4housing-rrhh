@@ -35,3 +35,23 @@ Las «Tablas auxiliares» de Tango tienen COPOPE (coparticipación operarios): u
 - **IPC trimestral de administrativos:** la regla exacta (qué meses, acumulado simple o compuesto) está en revisión con RRHH; el último aumento aplicado no coincide con ninguna de las dos. Por eso el % se carga a mano y se revisa antes de guardar.
 - **Presentismo (UOM):** se liquida solo si la persona no tiene **ninguna falta, sin importar el motivo**. No entra en el costo del bono. Pendiente: si se paga por quincena o por mes, y si se prorratea al ingresar o salir en el mes.
 - **Proyectos:** los instructivos de fabricación (auxiliar 03 de Tango, sincronizados en Compras) se leen con `rrhh_proyectos()`; se ofrecen los que empiezan con IF o PL en el precálculo de bonos y en Asientos (bono montaje; sábados, extras y feriados).
+
+## Reglas confirmadas (2026-11-30, segunda tanda)
+- **Presentismo (UOM):** se liquida **por quincena**, **no se prorratea** al ingresar y se cobra solo si se trabajó **toda** la quincena sin ninguna falta (cualquiera sea el motivo). Pendiente de construir: calcularlo desde Fichadas.
+- **IPC trimestral de administrativos:** la app **propone** el % con el IPC de Compras (acumulado de los 3 meses anteriores al mes que se actualiza: índice del mes anterior ÷ índice de 4 meses antes − 1) y RRHH puede **forzar** otro %. La regla exacta se está revisando con RRHH; la propuesta es un supuesto.
+- **Carga inicial:** se arma un archivo `.sql` aparte (fuera del repo, por contener sueldos) con el catálogo de Tango, las escalas de administrativos y UOM, el adicional, el presentismo vigente y la categoría de cada legajo.
+
+## Coparticipación de operarios (entendida con el Excel de base de cálculo de octubre)
+- Cada persona cobra **coeficiente de su categoría de coparticipación × base del mes (en pesos)**. El redondeo a miles no es de la copar: Tango lo aplica sobre el **total no remunerativo de cada persona** (concepto «Redondeo»). Las categorías de copar son: Supervisor #1 (Supervisores de Proyecto de Tango), Supervisor #2 (Supervisores de Área), Intermedio #1 (Oficiales), Intermedio #2 (Operarios) y Trainee (Maestranza). Coincide con la tabla COPOPE de Tango.
+- **Base del mes** (hoja COPAR): filas por proyecto y concepto (contrato original, acuerdo legal, revisión de contrato, adicionales) con importes en **dólares** repartidos por mes (cuotas), sumados por mes y multiplicados por el tipo de cambio del mes. Los meses marcados «impago» se acumulan para el mes en que se pagan.
+- **Verificado con octubre 2026:** lo liquidado a cada persona de cada categoría coincide exacto con coeficiente × base de octubre, y el total de la copar de operarios también.
+- **Neuquén** no usa este cálculo: son importes fijos por legajo (tabla COPARNQN de Tango).
+- **Pendiente de entender/definir:** de dónde sale cada importe en dólares (qué ventas, con qué criterio de pago/impago), qué tipo de cambio se usa cada mes, y qué es «Coto» (un importe fijo por categoría que aparece hasta mayo).
+
+## Copar de operarios en la app (sql/rrhh_18_copar_operarios.sql, solapa «Copar operarios»)
+- **Base:** es la **proyección de facturación de cada proyecto** (en dólares, por mes); a futuro saldrá de ventas. Se carga desde el Excel de base de cálculo (hoja COPAR) y se puede reemplazar.
+- **Tipo de cambio:** el de cierre, «el día anterior o el del día en que se liquida»; la app **propone** el dólar blue vendedor de Compras del día anterior a la fecha de liquidación y RRHH puede ajustarlo (octubre 2026 se cargó con un valor fijo). Que sea el blue vendedor es un supuesto.
+- **Estados del mes:** «se liquida» o «impago»; un mes impago no liquida y los dólares se pasan a mano al mes en que se paguen (ajuste en USD).
+- **Coeficientes** por categoría de Tango, editables. En Tango (tabla COPOPE) se guardan multiplicados por 10.000.
+- **Control:** compara lo calculado contra «Coparticipación Ope.» liquidado e importado de Tango. Verificado con octubre 2026 en local: la base y el importe de cada persona coinciden con lo liquidado.
+- **«Coto»** era parte de lo que se pagaba como sueldo en efectivo y ya no se paga.
