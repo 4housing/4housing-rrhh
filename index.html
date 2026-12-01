@@ -597,6 +597,14 @@ async function importar(){
     if (error) break;   // cada archivo es una transacción propia; reimportar es seguro
   }
   if (lineas.some(l => l[0] === 'mal')) $r.insertAdjacentHTML('beforeend', '<div class="est av">Los archivos anteriores a este error ya quedaron cargados. Corregí y volvé a importar: reemplaza lo anterior.</div>');
+  else {
+    // Importó todo bien: se limpia lo leído, para que un informe viejo (de otro mes) no bloquee la próxima importación.
+    for (const id of Object.keys(cargados)) delete cargados[id];
+    for (const a of ARCHIVOS) { const $s = document.getElementById('est-' + a.id); if ($s) { $s.className = 'est'; $s.textContent = 'Sin cargar'; } const $f = document.getElementById('f-' + a.id); if ($f) $f.value = ''; }
+    const $c = document.getElementById('est-ctrl'); if ($c) { $c.className = 'est'; $c.textContent = 'Sin cargar'; } const $fc = document.getElementById('f-ctrl'); if ($fc) $fc.value = '';
+    $r.insertAdjacentHTML('beforeend', '<div class="est ok">Listo. Podés elegir los archivos de otro período.</div>');
+    pintarControles();
+  }
   catalogo = null; $b.disabled = false;
 }
 
