@@ -188,7 +188,7 @@
 
   // Personas que en un mes figuraban con un legajo y después pasaron a otro. Se corrige al importar, SOLO en ese mes
   // (el mismo número puede ser otra persona en otros meses). Solo números de legajo: ningún nombre ni dato de sueldos.
-  const RENUMERACION = { '2026-08': { 85: 1000, 86: 1002 } };
+  const RENUMERACION = { '2026-07': { 86: 1002 }, '2026-08': { 85: 1000, 86: 1002 } };
   function renumerar(out, periodo) {
     const mapa = RENUMERACION[periodo]; if (!mapa) return;
     let n = 0;
