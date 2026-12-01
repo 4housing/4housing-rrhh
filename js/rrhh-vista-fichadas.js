@@ -179,19 +179,21 @@
       if (!est.novRrhh || !est.novRrhh.length) { est.gridCo = null; $('fi-tabla').innerHTML = '<div class="empty">No hay novedades de RRHH importadas para este período. Subilas en «Importar de Tango» (informe «Novedades registradas») y volvé.</div>'; $('fi-nota').textContent = ''; return; }
       const r = CO.comparar(est.partes, est.novRrhh), fd = iso => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—';
       const filas = r.filas.map(f => { const p = est.partes.find(x => x.id === f.id), persona = est.nombres.get(f.legajo) || '(sin padrón)', d = new Date(f.fecha + 'T12:00:00'); return { ...f, persona, parte: p || null, diaTxt: DIAS3[d.getDay()] + ' ' + fd(f.fecha), tipoTxt: CO.TIPOS[f.tipo] }; });
-      const hs = m => (m ? (m / 60).toFixed(2).replace('.', ',') : '0');
+      const hs = m => (m ? (m / 60).toFixed(2).replace('.', ',') : '0'), hm = m => Math.floor(Math.abs(m) / 60) + ' h ' + String(Math.round(Math.abs(m) % 60)).padStart(2, '0') + ' min';
+      const CORTO = { normal: 'Horas normales', extra: 'Extras 50 %', ausencia: 'Ausencia en RRHH', sin_parte: 'Sin parte en la app' };
       const cols = [
-        { k: 'acc', titulo: '', cls: 'izq', min: 120, fijo: true, sticky: true, texto: () => '', html: f => (puedeEditar && f.tipo === 'extra' && f.parte && !f.fin && !((f.parte.pagado || {})['EXTRA 100%'] > 0) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-co="' + esc(f.id) + '" data-min="' + f.rrhh + '" title="Aprueba para ese día las extras tal como las declaró RRHH">Extras como RRHH</button>' : f.parte ? '<span class="nota" style="font-size:11px">tocá la fila</span>' : '') },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: f => nombreCorto(f.persona), valor: f => f.persona, html: f => '<span title="' + attr(f.legajo + ' · ' + f.persona) + '">' + esc(nombreCorto(f.persona)) + '</span>' },
-        { k: 'diaTxt', titulo: 'Día', cls: 'izq', min: 70, fijo: true, valor: f => f.fecha },
-        { k: 'tipoTxt', titulo: 'Qué difiere', cls: 'izq', min: 150, fijo: true, html: f => '<span title="' + attr([f.marcas ? 'Marcas del parte: ' + f.marcas : '', f.codigos ? 'Códigos de RRHH ese día: ' + f.codigos : '', f.fin ? 'Sábado, domingo o feriado: la app lo paga en efectivo' : ''].filter(Boolean).join('\n')) + '">' + esc(f.tipoTxt) + '</span>' },
-        { k: 'app', titulo: 'App\n(h)', tipo: 'n', min: 56, fijo: true, texto: f => hs(f.app), valor: f => f.app },
-        { k: 'rrhh', titulo: 'RRHH\n(h)', tipo: 'n', min: 56, fijo: true, texto: f => hs(f.rrhh), valor: f => f.rrhh },
-        { k: 'dif', titulo: 'Dif.\n(h)', tipo: 'n', min: 56, fijo: true, texto: f => (f.dif > 0 ? '+' : '') + hs(f.dif), valor: f => f.dif },
-        { k: 'origen', titulo: 'Origen\nRRHH', cls: 'izq', min: 70, fijo: true, texto: f => f.origen || '—' }];
+        { k: 'acc', titulo: 'Acción', cls: 'izq', min: 118, fijo: true, sticky: true, texto: () => '', html: f => (puedeEditar && f.tipo === 'extra' && f.parte && !f.fin && !((f.parte.pagado || {})['EXTRA 100%'] > 0) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-co="' + esc(f.id) + '" data-min="' + f.rrhh + '" title="Aprueba para ese día las extras tal como las declaró RRHH">Extras como RRHH</button>' : f.parte ? '<span class="nota" style="font-size:11px">tocá la fila</span>' : '') },
+        { k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', min: 68, fijo: true, sticky: true, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 122, fijo: true, sticky: true, texto: f => nombreCorto(f.persona), valor: f => f.persona, html: f => '<span title="' + attr(f.legajo + ' · ' + f.persona) + '">' + esc(nombreCorto(f.persona)) + '</span>' },
+        { k: 'diaTxt', titulo: 'Día', cls: 'izq', min: 78, fijo: true, texto: f => f.diaTxt, valor: f => f.fecha },
+        { k: 'tipoTxt', titulo: 'Qué difiere', cls: 'izq', min: 130, fijo: true, texto: f => CORTO[f.tipo], valor: f => CORTO[f.tipo], html: f => '<span title="' + attr([f.tipoTxt, f.marcas ? 'Marcas del parte: ' + f.marcas : '', f.codigos ? 'Códigos de RRHH ese día: ' + f.codigos : '', f.fin ? 'Sábado, domingo o feriado: la app lo paga en efectivo' : ''].filter(Boolean).join('\n')) + '">' + esc(CORTO[f.tipo]) + '</span>' },
+        { k: 'app', titulo: 'App\n(h)', tipo: 'n', min: 60, fijo: true, texto: f => hs(f.app), valor: f => f.app, html: f => '<span title="' + hm(f.app) + '">' + hs(f.app) + '</span>' },
+        { k: 'rrhh', titulo: 'RRHH\n(h)', tipo: 'n', min: 62, fijo: true, texto: f => hs(f.rrhh), valor: f => f.rrhh, html: f => '<span title="' + hm(f.rrhh) + '">' + hs(f.rrhh) + '</span>' },
+        { k: 'dif', titulo: 'Dif.\n(h)', tipo: 'n', min: 60, fijo: true, texto: f => (f.dif > 0 ? '+' : '') + hs(f.dif), valor: f => f.dif },
+        { k: 'origen', titulo: 'Origen\nRRHH', cls: 'izq', min: 76, fijo: true, texto: f => f.origen || '—' }];
       est.columnas = cols.filter(c => c.titulo);
       est.gridCo = Tabla.crear({ el: $('fi-tabla'), id: 'fichadas-contra-rrhh-v1', compacta: true, columnas: cols, esc, filaAttrs: f => (f.parte ? 'data-pk="' + esc(f.id) + '" style="cursor:pointer"' : ''),
-        pie: rows => ['', 'TOTAL · ' + rows.length + ' diferencias', '', '', '', '', '', ''] });
+        pie: rows => ['', '', 'TOTAL · ' + rows.length + ' diferencias', '', '', '', '', '', ''] });
       est.gridCo.render(filas);
       const sm = r.resumen;
       $('fi-nota').innerHTML = '<b>' + sm.dias + '</b> días comparados · <b>' + sm.coinciden + '</b> coinciden · diferencias: ' + sm.normal + ' en horas normales, ' + sm.extra + ' en extras, ' + sm.ausencia + ' ausencias de RRHH con horas en la app, ' + sm.sin_parte + ' días con horas de RRHH y sin parte en la app. '
