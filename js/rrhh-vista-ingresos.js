@@ -9,7 +9,7 @@
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const corto = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? MESES[+m[2] - 1] + '-' + m[1].slice(2) : (p || ''); };
   const num = n => (n == null || Number.isNaN(n) ? '—' : N0.format(n));
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
+  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
   async function traerTodo(sb, tabla, columnas, periodo) {
     const out = [];
     for (let desde = 0; ; desde += 1000) {                       // la base entrega máx. 1000 filas por pedido
@@ -32,7 +32,7 @@
       periodos = (rp.data || []).map(x => x.periodo).sort();
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
-      try { const [b, p] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe')]); historico = Ingresos.bonosHistoricos(b, p); hayHist = b.length > 0; } catch (e) { /* sin histórico de bonos */ }
+      try { const [b, p] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe')]); let bm = []; try { bm = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: se usa el último mes del período */ } historico = Ingresos.bonosHistoricos(b, p, bm); hayHist = b.length > 0; } catch (e) { /* sin histórico de bonos */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     const est = { informes: {}, legajo: null, grid: null, cargado: false };
     const nombre = new Map(empleados.map(e => [e.legajo, e.nombre]));
@@ -76,7 +76,7 @@
       est.grid.render(r.filas);
       const conLiq = r.filas.filter(f => f.fuente === 'liquidación').length, hist = r.filas.length - conLiq;
       $('in-nota').innerHTML = '<b>Recibo</b> = lo acreditado por el recibo de sueldo. <b>Bonos</b> = bonos de proyecto liquidados ese mes. <b>Efectivo</b> = el resto de lo liquidado por OC (coparticipación, sábados, extras…), neto de descuentos OC como Combo Hogar. '
-        + (hist ? 'Los ' + hist + ' meses marcados «Histórico» no tienen liquidación importada: solo muestran los bonos del histórico, cada uno en el último mes de su período, y no tienen recibo ni efectivo. ' : '')
+        + (hist ? 'Los ' + hist + ' meses marcados «Histórico» no tienen liquidación importada: solo muestran los bonos del histórico, cada uno en el mes en que se contabilizó (el de «Resumen bonos»; si un bono no lo tiene, el último de su período), y no tienen recibo ni efectivo. ' : '')
         + (hayHist ? '' : 'Todavía no hay bonos históricos cargados. ') + 'La variación compara el total con el mes anterior que tenga datos.';
     }
     $('in-persona').addEventListener('change', e => { const m = /^\s*(\d+)/.exec(e.target.value); est.legajo = m ? Number(m[1]) : null; if (!est.legajo) { $('in-tabla').innerHTML = '<div class="empty">Elegí una persona de la lista.</div>'; return; } pintar(); });

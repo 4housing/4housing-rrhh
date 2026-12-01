@@ -12,7 +12,7 @@
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const nombreMes = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? MESES[+m[2] - 1] + ' ' + m[1] : (p || '—'); };
 
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
+  const ORDEN = { rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
   async function traerTodo(sb, tabla, columnas, filtrar) {
     const out = [];
     for (let desde = 0; ; desde += 1000) {                       // la base entrega máx. 1000 filas por pedido
@@ -53,6 +53,7 @@
       try {
         est.bonos = await traerTodo(sb, 'rrhh_bonos', '*');
         est.personas = await traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe');
+        est.bonosMes = []; try { est.bonosMes = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: cada bono va en el último mes de su período */ }
         est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
         if (verLiq) {
           est.catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
@@ -64,7 +65,7 @@
     }
 
     function pintarTabs() {
-      const tabs = [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona']].concat(verLiq ? [['liq', 'Liquidado por mes']] : []);
+      const tabs = [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona'], ['mes', 'Por mes (histórico)']].concat(verLiq ? [['liq', 'Liquidado por mes']] : []);
       $('bn-tabs').innerHTML = tabs.map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + esc(t) + '</button>').join('') + '<span class="sp"></span><button type="button" class="btn" id="bn-export">Exportar a Excel</button>';
     }
 
@@ -119,6 +120,23 @@
         ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0))] });
         grid.render(filas);
         $('bn-nota').textContent = 'Una fila por persona y bono. Los nombres y departamentos salen del padrón: si una persona figura «(sin padrón)», falta cargarla.';
+      } else if (est.vista === 'mes') {
+        const Ing = root.RRHHIngresos, tipoDe = new Map(est.bonos.map(b => [b.num_bono, b.tipo === 'sin_discriminar' ? 'montaje' : b.tipo]));
+        const m = new Map();
+        for (const r of Ing.repartirPorMes(est.bonos, est.personas, est.bonosMes)) {
+          const k = r.mes || '(sin mes)', x = m.get(k) || { periodo: k, montaje: 0, posventa: 0, produccion: 0, personas: new Set() };
+          x[tipoDe.get(r.num_bono) || 'montaje'] += Math.round(r.importe * 100); x.personas.add(r.legajo); m.set(k, x);
+        }
+        const filas = [...m.values()].sort((a, b) => a.periodo.localeCompare(b.periodo)).map(x => ({ periodo: x.periodo, montaje: x.montaje / 100, posventa: x.posventa / 100, produccion: x.produccion / 100, total: (x.montaje + x.posventa + x.produccion) / 100, personas: x.personas.size }));
+        armar('bonos-mes-hist', [
+          colTxt('periodo', 'Mes', { sticky: true, min: 120, texto: f => (f.periodo === '(sin mes)' ? f.periodo : nombreMes(f.periodo)), valor: f => f.periodo }),
+          colNum('montaje', 'Montaje'), colNum('posventa', 'Posventa'), colNum('produccion', 'Producción'), colNum('total', 'Total'), colNum('personas', 'Personas'),
+        ], { pie: rows => ['TOTAL', num(rows.reduce((s, f) => s + f.montaje, 0)), num(rows.reduce((s, f) => s + f.posventa, 0)), num(rows.reduce((s, f) => s + f.produccion, 0)), num(rows.reduce((s, f) => s + f.total, 0)), ''] });
+        grid.render(filas);
+        const conMes = new Set((est.bonosMes || []).map(x => x.num_bono)), sin = est.bonos.filter(b => !conMes.has(b.num_bono)).length;
+        $('bn-nota').textContent = 'Los bonos del histórico por el mes en que se contabilizaron (solapa «Resumen bonos» del libro); un bono contabilizado en dos meses se reparte en proporción. '
+          + (!(est.bonosMes || []).length ? 'Todavía no hay meses cargados (falta rrhh_21_bonos_mes.sql y su carga): cada bono va en el último mes de su período. ' : sin ? sin + ' bonos no tienen mes contable y van en el último mes de su período. ' : '')
+          + 'El tipo es el de la solapa «Por bono» (lo sin clasificar cuenta como Montaje).';
       } else {
         const filas = Bonos.liquidadoPorMes(est.liq || [], est.catalogo, Calc.tipoBono);
         armar('bonos-liq', [

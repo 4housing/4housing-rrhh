@@ -25,3 +25,13 @@ test('la variación no compara un mes de solo bonos del histórico con uno compl
   const r = I.serie({ '2026-09': inf(1, 1000, 0, 0) }, 1, h);
   assert.equal(r.filas[1].dTotal, null);
 });
+test('un bono contabilizado en dos meses se reparte en proporción, y la suma cierra exacta', () => {
+  const r = I.repartirPorMes([{ num_bono: 1, periodo_hasta: '2026-01' }], [{ num_bono: 1, legajo: 1, importe: 1000.01 }], [{ num_bono: 1, mes: '2026-02', monto: 300 }, { num_bono: 1, mes: '2026-01', monto: 700 }]);
+  assert.deepEqual(r.map(x => x.mes), ['2026-01', '2026-02']);
+  assert.equal(Math.round((r[0].importe + r[1].importe) * 100), 100001);
+  assert.ok(Math.abs(r[0].importe - 700.01) <= 0.01);
+});
+test('sin filas en bonos_mes se usa el último mes del período', () => {
+  const r = I.repartirPorMes([{ num_bono: 5, periodo_desde: '2026-03', periodo_hasta: '2026-04' }], [{ num_bono: 5, legajo: 9, importe: 50 }], []);
+  assert.equal(r[0].mes, '2026-04');
+});

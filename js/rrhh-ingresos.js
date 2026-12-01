@@ -5,8 +5,7 @@
      bonos     bono              bonos de proyecto liquidados en ese mes (lo que ya viene en la liquidación OC)
      efectivo  ocTotal − bono    el resto de lo liquidado por OC en efectivo: coparticipación, sábados, extras… neto de descuentos OC (p. ej. Combo Hogar)
      total     recibo + bonos + efectivo (= «cobra» del informe de costo)
-   Meses SIN liquidación importada: solo se muestran los bonos del histórico (rrhh_bonos_persona), cada bono en el mes en que termina su período
-   (periodo_hasta), y recibo/efectivo quedan vacíos (no hay dato). Si el mes tiene liquidación importada, NO se suma el histórico: ya está en la liquidación.
+   Meses SIN liquidación importada: solo se muestran los bonos del histórico (rrhh_bonos_persona), cada bono en el mes en que se contabilizó (rrhh_bonos_mes, de la solapa «Resumen bonos»; si falta, el último mes de su período), y recibo/efectivo quedan vacíos (no hay dato). Si el mes tiene liquidación importada, NO se suma el histórico: ya está en la liquidación.
    Suma en centavos enteros. Las variaciones se calculan entre meses con liquidación importada (los meses de solo bonos del histórico no se comparan).
    ========================================================================== */
 (function (root, factory) {
@@ -15,14 +14,34 @@
   'use strict';
   const cent = x => Math.round((Number(x) || 0) * 100);
 
-  /** → Map(legajo → { 'AAAA-MM': pesos }) con el histórico de bonos, cada bono en periodo_hasta (o periodo_desde si falta). */
-  function bonosHistoricos(bonos, personas) {
-    const mes = new Map((bonos || []).map(b => [Number(b.num_bono), b.periodo_hasta || b.periodo_desde || null]));
-    const out = new Map();
+  /**
+   * Reparte el importe de cada persona de cada bono entre los meses en que se contabilizó (rrhh_bonos_mes: un bono puede estar en dos meses, en proporción a su monto).
+   * Un bono sin filas en bonosMes se cuenta en el último mes de su período (periodo_hasta, o periodo_desde); sin ninguno → mes ''.
+   * → [{ num_bono, legajo, mes, importe }] (en pesos; los centavos sobrantes van al último mes, así que la suma de la persona cierra exacta)
+   */
+  function repartirPorMes(bonos, personas, bonosMes) {
+    const meses = new Map();
+    for (const m of (bonosMes || []).slice().sort((x, y) => String(x.mes).localeCompare(String(y.mes)))) {
+      const k = Number(m.num_bono); if (!meses.has(k)) meses.set(k, []); meses.get(k).push({ mes: m.mes, w: cent(m.monto) });
+    }
+    const fallback = new Map((bonos || []).map(b => [Number(b.num_bono), b.periodo_hasta || b.periodo_desde || '']));
+    const out = [];
     for (const p of personas || []) {
-      const m = mes.get(Number(p.num_bono)); if (!m) continue;
-      const leg = Number(p.legajo); let o = out.get(leg); if (!o) out.set(leg, o = {});
-      o[m] = (o[m] || 0) + cent(p.importe);
+      const k = Number(p.num_bono), total = cent(p.importe), ms = meses.get(k), suma = ms ? ms.reduce((s, x) => s + x.w, 0) : 0;
+      if (!ms || suma <= 0) { out.push({ num_bono: k, legajo: Number(p.legajo), mes: fallback.get(k) || '', importe: total / 100 }); continue; }
+      let resto = total;
+      ms.forEach((x, i) => { const parte = i === ms.length - 1 ? resto : Math.round(total * x.w / suma); resto -= parte; out.push({ num_bono: k, legajo: Number(p.legajo), mes: x.mes, importe: parte / 100 }); });
+    }
+    return out;
+  }
+
+  /** → Map(legajo → { 'AAAA-MM': pesos }) con los bonos del histórico por el mes en que se contabilizaron (ver repartirPorMes). */
+  function bonosHistoricos(bonos, personas, bonosMes) {
+    const out = new Map();
+    for (const r of repartirPorMes(bonos, personas, bonosMes)) {
+      if (!r.mes) continue;
+      let o = out.get(r.legajo); if (!o) out.set(r.legajo, o = {});
+      o[r.mes] = (o[r.mes] || 0) + cent(r.importe);
     }
     for (const o of out.values()) for (const k of Object.keys(o)) o[k] /= 100;
     return out;
@@ -56,5 +75,5 @@
     const pesos = f => ({ ...f, recibo: f.recibo == null ? null : f.recibo / 100, bonos: f.bonos / 100, efectivo: f.efectivo == null ? null : f.efectivo / 100, total: f.total / 100, dTotal: f.dTotal == null ? null : f.dTotal / 100 });
     return { filas: filas.map(pesos), totales: { recibo: sum('recibo'), bonos: sum('bonos'), efectivo: sum('efectivo'), total: sum('total') } };
   }
-  return { bonosHistoricos, serie };
+  return { bonosHistoricos, repartirPorMes, serie };
 });
