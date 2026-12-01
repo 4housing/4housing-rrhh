@@ -155,6 +155,8 @@ test('renumeración de legajos: solo en el mes indicado; otros meses no se tocan
   assert.ok(ago.advertencias.some(a => a.includes('85→1000')));
   const sep = R.parseResumen(mk('2026-09-01'));
   assert.deepEqual(sep.filas.map(f => f.legajo), [85, 5]);
+  const jul = R.parseResumen([enc, [86, 'Mensual', '2026-07-01', 1000, 10, 1, 10], [85, 'Mensual', '2026-07-01', 1000, 20, 1, 20]]);
+  assert.deepEqual(jul.filas.map(f => f.legajo), [1002, 85]);     // en julio solo el 86 pasa al 1002; el 85 no se toca
 });
 
 // Planilla de edición masiva de Tango (la que baja «Novedades registradas»): Número de legajo, Código de novedad, Eliminar. Datos inventados.
