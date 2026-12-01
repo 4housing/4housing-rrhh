@@ -1,0 +1,98 @@
+/* ==========================================================================
+   RRHH · «Costo por concepto»: lo liquidado agrupado por FAMILIAS de concepto (sueldos trabajados, licencias pagadas, SAC…), mes a mes. Sin DOM.
+   Cada línea liquidada (rrhh_liquidacion_filas) cae en UNA familia según el catálogo de conceptos; la asignación se puede cambiar concepto por concepto
+   (overrides: Map 'empresa|nro' → familia, tabla rrhh_concepto_familia). Como la familia se decide al leer, cambiarla reclasifica todos los meses ya cargados.
+   Reglas por defecto (de las banderas del catálogo, no del nombre):
+     línea aguinaldo → «SAC» · línea bajas → «Bajas e indemnizaciones»
+     trata 'excluir' (adelantos) y 'retencion' → no son costo: no aparecen · sin catalogar o sin tratamiento definido → «Sin clasificar»
+     trata 'directo_proyecto' → «Bonos de proyecto» · 'cuenta_rrhh' → «Beneficios (cuenta RRHH)»
+     trata 'costo': 4H OC → «Efectivo (coparticipación y otros)» · grupo Contribuciones → «Contribuciones patronales»
+                    tipo de hora vacaciones, enfermedad, ART o justificada → «Licencias pagadas» · el resto → «Sueldos trabajados»
+   Meses sin liquidación OC en Tango: el efectivo sale de las hojas Admin, Ope y Gcia (sin detalle por concepto) y se muestra como una sola línea.
+   Meses cuya liquidación no trae ningún bono de proyecto: se suman los bonos del histórico (por el mes contable).
+   Sumas en centavos enteros. Control: la suma de las familias de costo = «cuesta total» del informe de costo por empleado (ver test).
+   ========================================================================== */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./rrhh-calculo.js'));
+  else root.RRHHCostoConcepto = factory(root.RRHHCalculo);
+})(typeof self !== 'undefined' ? self : this, function (Calc) {
+  'use strict';
+  const cent = x => Math.round((Number(x) || 0) * 100);
+  const F = { TRAB: 'Sueldos trabajados', LIC: 'Licencias pagadas', SAC: 'SAC', BAJAS: 'Bajas e indemnizaciones', CONTRIB: 'Contribuciones patronales',
+              BONOS: 'Bonos de proyecto', EFVO: 'Efectivo (coparticipación y otros)', BENEF: 'Beneficios (cuenta RRHH)', SIN: 'Sin clasificar' };
+  const FAMILIAS = [F.TRAB, F.LIC, F.SAC, F.BAJAS, F.CONTRIB, F.BONOS, F.EFVO, F.BENEF, F.SIN];
+  const LICENCIAS = ['vacaciones', 'enfermedad', 'art', 'justificada'];
+  const claveDe = (empresa, nro) => empresa + '|' + nro;
+
+  /** Familia de una línea liquidada (o null si no es costo). */
+  function familiaDe(fila, c, overrides) {
+    const k = claveDe(fila.empresa, fila.nro_concepto);
+    if (c && fila.empresa === '4H' && c.grupo_sistema === 'Retenciones') return null;    // lo que se le descuenta a la persona no es costo (ni siquiera en un aguinaldo o una baja)
+    const porTipo = Calc.lineaDeFila(fila, null);                                          // liquidación de tipo Aguinaldo o Bajas: manda sobre el concepto
+    if (porTipo === 'aguinaldo') return F.SAC;
+    if (porTipo === 'bajas') return F.BAJAS;
+    if (overrides && overrides.has(k)) return overrides.get(k);
+    if (!c) return F.SIN;
+    const linea = Calc.lineaDeFila(fila, c);
+    if (linea === 'aguinaldo') return F.SAC;
+    if (linea === 'bajas') return F.BAJAS;
+    const trata = c.trata;
+    if (!trata) return F.SIN;
+    if (trata === 'excluir' || trata === 'retencion') return null;
+    if (trata === 'directo_proyecto') return F.BONOS;
+    if (trata === 'cuenta_rrhh') return F.BENEF;
+    if (trata !== 'costo') return F.SIN;
+    if (fila.empresa === '4H_OC') return F.EFVO;
+    if (c.grupo_sistema === 'Contribuciones') return F.CONTRIB;
+    if (LICENCIAS.includes(c.tipo_hora)) return F.LIC;
+    return F.TRAB;
+  }
+
+  /**
+   * filasPorMes: { 'AAAA-MM': [{ legajo, empresa, tipo_liquidacion, nro_concepto, importe }] } · catalogo: rrhh_conceptos · overrides: Map 'empresa|nro' → familia
+   * extras (opcional): { efectivo: Map(mes → Map(legajo → centavos)), bonos: Map(mes → Map(legajo → centavos)) }  (efectivo histórico y bonos del histórico)
+   * → { meses, familias, datos: [{ mes, legajo, familia, clave, empresa, nro, descripcion, centavos }] (ya agrupado), avisos }
+   */
+  function construir(filasPorMes, catalogo, overrides, extras) {
+    const cat = new Map((catalogo || []).map(c => [claveDe(c.empresa, c.nro_concepto), c]));
+    const acc = new Map(), meses = Object.keys(filasPorMes || {}).sort(), avisos = { sinClasificar: new Map(), bonosHistorico: [], efectivoHistorico: [] };
+    const sumar = (mes, legajo, familia, clave, empresa, nro, descripcion, c) => {
+      if (!c) return;
+      const k = mes + '|' + legajo + '|' + clave + '|' + familia;
+      const x = acc.get(k); if (x) x.centavos += c; else acc.set(k, { mes, legajo: Number(legajo), familia, clave, empresa, nro, descripcion, centavos: c });
+    };
+    for (const mes of meses) {
+      let hayBonoLiquidado = false;
+      for (const f of filasPorMes[mes] || []) {
+        const c = cat.get(claveDe(f.empresa, f.nro_concepto)), fam = familiaDe(f, c, overrides);
+        if (c && c.trata === 'directo_proyecto') hayBonoLiquidado = true;
+        if (!fam) continue;
+        const desc = c ? c.descripcion : (f.descripcion || '(sin catalogar)');
+        if (fam === F.SIN) avisos.sinClasificar.set(claveDe(f.empresa, f.nro_concepto), desc);
+        sumar(mes, f.legajo, fam, claveDe(f.empresa, f.nro_concepto), f.empresa, String(f.nro_concepto), desc, cent(f.importe));
+      }
+      const ef = extras && extras.efectivo && extras.efectivo.get(mes);
+      if (ef) { let t = 0; for (const [l, c] of ef) { sumar(mes, l, F.EFVO, 'hist|efectivo', '4H_OC', '—', 'Efectivo sin detalle (hojas Admin, Ope y Gcia)', c); t += c; } if (t) avisos.efectivoHistorico.push({ mes, monto: t / 100 }); }
+      const bo = extras && extras.bonos && extras.bonos.get(mes);
+      if (bo && !hayBonoLiquidado) { let t = 0; for (const [l, c] of bo) { sumar(mes, l, F.BONOS, 'hist|bonos', '—', '—', 'Bonos del histórico (mes contable)', c); t += c; } if (t) avisos.bonosHistorico.push({ mes, monto: t / 100 }); }
+    }
+    const datos = [...acc.values()];
+    const usadas = new Set(datos.map(d => d.familia)), extra = [...usadas].filter(f => !FAMILIAS.includes(f)).sort();
+    return { meses, familias: FAMILIAS.filter(f => usadas.has(f)).concat(extra), datos, avisos };
+  }
+
+  /** Suma `datos` por una clave (familia, concepto o persona), con un valor por mes. familiasOk: Set de familias a incluir (o null = todas). */
+  function agrupar(res, por, familiasOk) {
+    const m = new Map();
+    for (const d of res.datos) {
+      if (familiasOk && !familiasOk.has(d.familia)) continue;
+      const k = por === 'familia' ? d.familia : por === 'concepto' ? d.clave + '|' + d.familia : String(d.legajo);
+      let x = m.get(k);
+      if (!x) m.set(k, x = { clave: k, claveConcepto: d.clave, familia: d.familia, empresa: d.empresa, nro: d.nro, descripcion: d.descripcion, legajo: d.legajo, c: {}, fams: {}, total: 0 });
+      x.c[d.mes] = (x.c[d.mes] || 0) + d.centavos; x.fams[d.familia] = (x.fams[d.familia] || 0) + d.centavos; x.total += d.centavos;
+    }
+    const aPesos = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v / 100]));
+    return [...m.values()].map(x => ({ ...x, meses: aPesos(x.c), famsPesos: aPesos(x.fams), total: x.total / 100 }));
+  }
+  return { construir, agrupar, familiaDe, FAMILIAS, F };
+});
