@@ -30,6 +30,7 @@
   function rangoDe(mes, q) { const [y, m] = mes.split('-').map(Number); return q === '1' ? [mes + '-01', mes + '-15'] : q === '2' ? [mes + '-16', mes + '-' + pad(finMes(y, m))] : [mes + '-01', mes + '-' + pad(finMes(y, m))]; }
   const fechaIso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
+  const MEM = { calBuscar: '' };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Fichadas', 'Fichadas de Tango Fichadas: parte diario, resumen de la quincena, correcciones de RRHH y archivo depurado para Delta');
@@ -60,6 +61,7 @@
       </div>
       <div class="barra" id="fi-tabs"></div>
       <div id="fi-resumen"></div>
+      <div class="barra" id="fi-calbar" style="display:none"><label>Buscar persona<input type="search" id="fi-calbuscar" placeholder="Legajo o nombre" autocomplete="off" style="min-width:220px"></label><span class="nota" id="fi-calcuenta" style="margin:0 0 6px"></span></div>
       <div class="barra" id="fi-extrabar" style="display:none"></div>
       <div id="fi-anobar" style="display:none"></div>
       <div id="fi-tabla"><div class="empty">Cargando…</div></div>
@@ -162,7 +164,7 @@
         + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados · novedades de Delta del período: <b>' + [...est.novImp.values()].reduce((n, l) => n + l.length, 0) + '</b>' + (est.novImp.size ? '' : ' (no hay importadas: si hubo licencias o enfermedades, importá las novedades en «Importar de Tango» para que justifiquen las ausencias)') + '</div>';
       pintarTabs();
       est.abierto && est.vista === 'resumen' ? (est.abierto = null, $('fi-panel').innerHTML = '') : 0;
-      $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
+      $('fi-calbar').style.display = est.vista === 'calendario' ? '' : 'none'; $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
       est.vista === 'partes' ? pintarPartes() : est.vista === 'extras' ? pintarExtras() : est.vista === 'anomalias' ? pintarAnomalias() : est.vista === 'calendario' ? pintarCalendario() : est.vista === 'contra' ? pintarContra() : pintarResumen();
       if (est.abierto && est.vista !== 'resumen') abrir(est.abierto);
     }
@@ -230,8 +232,15 @@
       return { fechas, filas: legajos.map(l => ({ legajo: l, persona: est.nombres.get(l) || '(sin padrón)', resumen: res.get(l), celdas: fechas.map(f => { const p = porId.get(l + '|' + f); return p ? { p, c: F.celdaCalendario(p) } : null; }),
         ...est.partes.filter(p => p.legajo === l).reduce((a, p) => { const x = F.extrasDia(p), z = F.ausentismoDia(p); a.sem50 += x.sem50; a.sem100 += x.sem100; a.efectivo += x.efectivo; a.ausInj += z.inj; a.ausJust += z.just; return a; }, { sem50: 0, sem100: 0, efectivo: 0, ausInj: 0, ausJust: 0 }) })) };
     }
+    /** El calendario con el filtro por persona aplicado (legajo o nombre, sin tildes). */
+    function calendarioFiltrado() {
+      const todo = matrizCalendario(), sinT = t => String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), buscado = sinT(MEM.calBuscar.trim());
+      return { fechas: todo.fechas, todo, buscado, filas: buscado ? todo.filas.filter(r => String(r.legajo).includes(buscado) || sinT(r.persona).includes(buscado)) : todo.filas };
+    }
     function pintarCalendario() {
-      const { fechas, filas } = matrizCalendario();
+      const { fechas, filas, todo, buscado } = calendarioFiltrado();
+      if ($('fi-calbuscar') && $('fi-calbuscar').value !== MEM.calBuscar) $('fi-calbuscar').value = MEM.calBuscar;
+      $('fi-calcuenta').textContent = buscado ? filas.length + ' de ' + todo.filas.length + ' personas' : '';
       const cab = fechas.map(f => { const d = new Date(f + 'T12:00:00'), g = d.getDay(); return '<th class="' + (g === 0 || g === 6 ? 'fin ' : '') + (est.feriados.has(f) ? 'fer' : '') + '"' + (est.feriados.has(f) ? ' title="Feriado"' : '') + '>' + DIAS3[g] + '<br><span style="font-weight:400">' + d.getDate() + '</span></th>'; }).join('');
       const cuerpo = filas.map(r => '<tr><td class="nom" title="' + attr(r.legajo + ' - ' + r.persona) + '">' + '<span class="n-l">' + esc(r.persona) + '</span><span class="n-c">' + esc(nombreCorto(r.persona)) + '</span></td>' + r.celdas.map((x, i) => {
         const g = new Date(fechas[i] + 'T12:00:00').getDay(), fin = g === 0 || g === 6 ? ' fin' : '';
@@ -395,6 +404,7 @@
         anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + (nuevas.length ? ' · ' + nuevas.length + ' novedad' + (nuevas.length === 1 ? '' : 'es') + ' para Delta (pantalla Novedades)' : '') + (repetidas ? ' · ' + repetidas + ' ya tenían esa novedad' : '') + '.', 'ok');
       } catch (e) { anoMsg('No se pudo guardar: ' + e.message, 'mal'); }
     }
+    $('fi-calbar').addEventListener('input', ev => { if (ev.target.id !== 'fi-calbuscar') return; MEM.calBuscar = ev.target.value; pintarCalendario(); });
     $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; else if (ev.target.id === 'an-codigo') est.anoCodigo = ev.target.value; else if (ev.target.id === 'an-horas') est.anoHoras = ev.target.value; });
     $('fi-anobar').addEventListener('change', ev => {
       if (ev.target.id === 'an-emp') { est.anoEmp = ev.target.value; est.anoCodigo = ''; barraAnom(); return; }
@@ -616,7 +626,7 @@
     });
     $('fi-xlsx').addEventListener('click', () => {
       if (est.vista === 'calendario') {
-        const { fechas, filas } = matrizCalendario();
+        const { fechas, filas } = calendarioFiltrado();
         const aoa = [['Legajo', 'Persona', ...fechas.map(f => { const d = new Date(f + 'T12:00:00'); return DIAS3[d.getDay()] + ' ' + d.getDate(); }), 'Normal (h)', 'Ausentismo (h)', 'Extra 50 % (h, recibo)', 'Extra 100 % (h, recibo)', 'Sáb/Dom/Feriado (h, efectivo)']].concat(filas.map(r => [r.legajo, r.persona,
           ...r.celdas.map(x => (x ? [x.c.texto, x.c.extras, x.c.menos].filter(Boolean).join(' ') : '')), r.resumen ? horasTxt(r.resumen.normalMin) : '', horasTxt(r.ausInj + r.ausJust), horasTxt(r.sem50), horasTxt(r.sem100), horasTxt(r.efectivo)]));
         const wbc = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wbc, XLSX.utils.aoa_to_sheet(aoa), 'Calendario'); XLSX.writeFile(wbc, 'calendario_fichadas.xlsx'); return;

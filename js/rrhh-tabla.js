@@ -66,9 +66,17 @@
    *         agrupar?: { clave(f), orden?(a,b), fila(clave, filas)→[html por columna] } }
    * → { render(filas, {agrupar:bool}), filtradas(), limpiarFiltros(), ajustar() }
    */
+  /** Filtros y orden elegidos en cada tabla (por id), mientras la página siga abierta: al ir y volver entre solapas no se pierden. */
+  const MEMORIA = new Map();
   function crear(opts) {
     const esc = opts.esc || esc0, cols = opts.columnas;
     const est = { filas: [], orden: null, filtros: {}, anchos: {}, agrupar: false, ajustado: false };
+    const previo = MEMORIA.get(opts.id || 'x');
+    if (previo) {                                                  // se vuelve a una tabla que ya se había usado: se recuerdan el orden y los filtros (solo de columnas que siguen existiendo)
+      if (previo.orden && cols.some(c => c.k === previo.orden.k)) est.orden = { ...previo.orden };
+      for (const [k, v] of Object.entries(previo.filtros || {})) if (cols.some(c => c.k === k)) est.filtros[k] = new Set(v);
+    }
+    const recordar = () => MEMORIA.set(opts.id || 'x', { orden: est.orden ? { ...est.orden } : null, filtros: Object.fromEntries(Object.entries(est.filtros).map(([k, v]) => [k, new Set(v)])) });
     const clave = 'rrhh-tabla-' + (opts.id || 'x');
     try { Object.assign(est.anchos, JSON.parse(localStorage.getItem(clave) || '{}')); est.ajustado = Object.keys(est.anchos).length > 0; } catch (e) { /* sin almacenamiento: no se recuerdan */ }
     const guardar = () => { try { localStorage.setItem(clave, JSON.stringify(est.anchos)); } catch (e) { /* idem */ } };
@@ -139,7 +147,7 @@
     }
 
     function pintar() {
-      cerrarPop();
+      cerrarPop(); recordar();
       const fs = filtradas(), total = est.filas.length, hayFiltro = Object.keys(est.filtros).length > 0;
       const barra = '<div class="tbl-barra"><span>' + fs.length + ' de ' + total + ' fila' + (total === 1 ? '' : 's') + '</span>'
         + (hayFiltro ? '<button type="button" class="btn" data-acc="limpiar">Limpiar filtros</button>' : '')
