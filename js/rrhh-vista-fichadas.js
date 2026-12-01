@@ -106,6 +106,8 @@
         try { est.novGuard = await traerTodo(sb, 'rrhh_novedades_carga', '*', q => q.gte('fecha', desde).lte('fecha', hasta)); } catch (e) { /* sin tabla de novedades */ }
         est.novImp = new Map();   // novedades que ya están en Delta (las del informe «Novedades registradas» importado): también justifican la ausencia, sin subir el archivo
         try { (await traerTodo(sb, 'rrhh_novedades', 'fecha,legajo,cod_novedad', q => q.gte('fecha', desde).lte('fecha', hasta))).forEach(n => { const k = n.legajo + '|' + n.fecha; if (!est.novImp.has(k)) est.novImp.set(k, []); est.novImp.get(k).push(String(n.cod_novedad || '').trim().toUpperCase()); }); } catch (e) { /* sin novedades importadas para el período */ }
+        est.novRrhh = [];   // novedades que RRHH ya tiene en Delta (importadas), con horas y origen: para la solapa «Contra RRHH»
+        try { est.novRrhh = await traerTodo(sb, 'rrhh_novedades', 'fecha,legajo,cod_novedad,cantidad,origen', q => q.gte('fecha', desde).lte('fecha', hasta)); } catch (e) { /* sin novedades importadas */ }
         if (!est.perfiles.size) { try { const pf = await traerTodo(sb, 'perfiles', 'id,nombre,email'); est.perfiles = new Map(pf.map(x => [x.id, x.nombre || x.email || ''])); } catch (e) { /* sin acceso a perfiles: se muestra «RRHH» */ } }
       } catch (e) { $('fi-tabla').innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '. Si dice que una tabla no existe, falta correr <code>rrhh_06_fichadas.sql</code>.</div>'; return; }
       recalcular();
@@ -149,7 +151,7 @@
     }
     function pintarTabs() {
       const fer = soloFeriado();
-      $('fi-tabs').innerHTML = [['partes', 'Partes por día'], ['extras', 'Aprobar extras'], ['anomalias', 'Resolver anomalías'], ['calendario', 'Calendario'], ['resumen', 'Resumen del período']].map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + t + '</button>').join('')
+      $('fi-tabs').innerHTML = [['partes', 'Partes por día'], ['extras', 'Aprobar extras'], ['anomalias', 'Resolver anomalías'], ['calendario', 'Calendario'], ['contra', 'Contra RRHH'], ['resumen', 'Resumen del período']].map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + t + '</button>').join('')
         + '<span class="sp"></span>' + (est.vista === 'resumen' ? '<label style="flex-direction:row;align-items:center;gap:6px">Extras llamativas desde (h) <input type="number" min="0" step="1" id="fi-lim" value="' + est.limExtras + '" style="width:70px"></label>' : '')
         + (puedeEditar && fer.length ? '<button type="button" class="btn sec" id="fi-bulk-fer" title="Los marca como vistos; no aprueba horas">Marcar como revisados los feriados trabajados (' + fer.length + ' días)</button>' : '');
       $('fi-lbl-filtro').style.display = est.vista === 'partes' ? '' : 'none';
@@ -161,8 +163,41 @@
       pintarTabs();
       est.abierto && est.vista === 'resumen' ? (est.abierto = null, $('fi-panel').innerHTML = '') : 0;
       $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
-      est.vista === 'partes' ? pintarPartes() : est.vista === 'extras' ? pintarExtras() : est.vista === 'anomalias' ? pintarAnomalias() : est.vista === 'calendario' ? pintarCalendario() : pintarResumen();
+      est.vista === 'partes' ? pintarPartes() : est.vista === 'extras' ? pintarExtras() : est.vista === 'anomalias' ? pintarAnomalias() : est.vista === 'calendario' ? pintarCalendario() : est.vista === 'contra' ? pintarContra() : pintarResumen();
       if (est.abierto && est.vista !== 'resumen') abrir(est.abierto);
+    }
+    /* ---------------- contra lo que declara RRHH ---------------- */
+    const CO = root.RRHHControlFichadas;
+    async function comoRrhh(p, minutos) {   // aprueba, para ese día, las extras de lunes a viernes que RRHH ya declaró (queda como «revisado»)
+      const nota0 = (est.dias.get(p.id) || {}).nota || null, fila = { legajo: p.legajo, fecha: p.fecha, estado: 'revisado', extra50_aprobada_min: minutos, extra100_aprobada_min: 0, nota: nota0 || 'Extras como las declaró RRHH', revisado_por: est.uid, revisado_en: new Date().toISOString() };
+      const { data, error } = await sb.from('rrhh_partes_dia').upsert([fila], { onConflict: 'legajo,fecha' }).select();
+      if (error) { alert('No se pudo guardar: ' + error.message); return; }
+      (data || []).forEach(d => est.dias.set(d.legajo + '|' + d.fecha, d)); recalcular();
+    }
+    function pintarContra() {
+      if (!CO) { $('fi-tabla').innerHTML = '<div class="empty">Falta cargar <code>js/rrhh-control-fichadas.js</code>.</div>'; return; }
+      if (!est.novRrhh || !est.novRrhh.length) { est.gridCo = null; $('fi-tabla').innerHTML = '<div class="empty">No hay novedades de RRHH importadas para este período. Subilas en «Importar de Tango» (informe «Novedades registradas») y volvé.</div>'; $('fi-nota').textContent = ''; return; }
+      const r = CO.comparar(est.partes, est.novRrhh), fd = iso => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—';
+      const filas = r.filas.map(f => { const p = est.partes.find(x => x.id === f.id), persona = est.nombres.get(f.legajo) || '(sin padrón)', d = new Date(f.fecha + 'T12:00:00'); return { ...f, persona, parte: p || null, diaTxt: DIAS3[d.getDay()] + ' ' + fd(f.fecha), tipoTxt: CO.TIPOS[f.tipo] }; });
+      const hs = m => (m ? (m / 60).toFixed(2).replace('.', ',') : '0');
+      const cols = [
+        { k: 'acc', titulo: '', cls: 'izq', min: 120, fijo: true, sticky: true, texto: () => '', html: f => (puedeEditar && f.tipo === 'extra' && f.parte && !f.fin && !((f.parte.pagado || {})['EXTRA 100%'] > 0) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-co="' + esc(f.id) + '" data-min="' + f.rrhh + '" title="Aprueba para ese día las extras tal como las declaró RRHH">Extras como RRHH</button>' : f.parte ? '<span class="nota" style="font-size:11px">tocá la fila</span>' : '') },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: f => nombreCorto(f.persona), valor: f => f.persona, html: f => '<span title="' + attr(f.legajo + ' · ' + f.persona) + '">' + esc(nombreCorto(f.persona)) + '</span>' },
+        { k: 'diaTxt', titulo: 'Día', cls: 'izq', min: 70, fijo: true, valor: f => f.fecha },
+        { k: 'tipoTxt', titulo: 'Qué difiere', cls: 'izq', min: 150, fijo: true, html: f => '<span title="' + attr([f.marcas ? 'Marcas del parte: ' + f.marcas : '', f.codigos ? 'Códigos de RRHH ese día: ' + f.codigos : '', f.fin ? 'Sábado, domingo o feriado: la app lo paga en efectivo' : ''].filter(Boolean).join('\n')) + '">' + esc(f.tipoTxt) + '</span>' },
+        { k: 'app', titulo: 'App\n(h)', tipo: 'n', min: 56, fijo: true, texto: f => hs(f.app), valor: f => f.app },
+        { k: 'rrhh', titulo: 'RRHH\n(h)', tipo: 'n', min: 56, fijo: true, texto: f => hs(f.rrhh), valor: f => f.rrhh },
+        { k: 'dif', titulo: 'Dif.\n(h)', tipo: 'n', min: 56, fijo: true, texto: f => (f.dif > 0 ? '+' : '') + hs(f.dif), valor: f => f.dif },
+        { k: 'origen', titulo: 'Origen\nRRHH', cls: 'izq', min: 70, fijo: true, texto: f => f.origen || '—' }];
+      est.columnas = cols.filter(c => c.titulo);
+      est.gridCo = Tabla.crear({ el: $('fi-tabla'), id: 'fichadas-contra-rrhh-v1', compacta: true, columnas: cols, esc, filaAttrs: f => (f.parte ? 'data-pk="' + esc(f.id) + '" style="cursor:pointer"' : ''),
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' diferencias', '', '', '', '', '', ''] });
+      est.gridCo.render(filas);
+      const sm = r.resumen;
+      $('fi-nota').innerHTML = '<b>' + sm.dias + '</b> días comparados · <b>' + sm.coinciden + '</b> coinciden · diferencias: ' + sm.normal + ' en horas normales, ' + sm.extra + ' en extras, ' + sm.ausencia + ' ausencias de RRHH con horas en la app, ' + sm.sin_parte + ' días con horas de RRHH y sin parte en la app. '
+        + 'RRHH tiene horas trabajadas hasta el <b>' + fd(r.hasta.rrhh) + '</b>; la app, hasta el <b>' + fd(r.hasta.app) + '</b>. '
+        + '<b>Origen:</b> «Parte» = Delta lo calculó con las fichadas; «Manual» o «Excel» = alguien de RRHH lo cargó o lo cambió. <b>Nada se corrige solo:</b> tocá la fila para abrir el parte y decidir ahí (completar fichada, justificar, aprobar extras); «Extras como RRHH» aprueba ese día las extras como las declaró RRHH. '
+        + 'Sábado, domingo y feriado la app paga las extras en efectivo, por eso se comparan contra cero.';
     }
     function pintarPartes() {
       const num = k => ({ k, tipo: 'n', texto: f => horasTxt((f.pagado || {})[k]), valor: f => (f.pagado || {})[k] || 0 });
@@ -450,6 +485,7 @@
     });
     $('fi-tabla').addEventListener('click', ev => {
       const an = ev.target.closest('button[data-an]'); if (an) { const p = est.partes.find(x => x.id === an.dataset.id); if (p) resolverAnom([p], an.dataset.an); return; }
+      const co = ev.target.closest('button[data-co]'); if (co) { const p = est.partes.find(x => x.id === co.dataset.co); if (p) comoRrhh(p, Number(co.dataset.min)); return; }
       const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) decidirExtras([p], ex.dataset.ex); return; }
       const tr = ev.target.closest('tr[data-pk], td[data-pk]'); if (tr && !ev.target.closest('.th-t,.th-f,.btn-mini,input,button')) abrir(tr.dataset.pk);
     });
@@ -566,9 +602,9 @@
           ...r.celdas.map(x => (x ? [x.c.texto, x.c.extras, x.c.menos].filter(Boolean).join(' ') : '')), r.resumen ? horasTxt(r.resumen.normalMin) : '', horasTxt(r.ausInj + r.ausJust), horasTxt(r.sem50), horasTxt(r.sem100), horasTxt(r.efectivo)]));
         const wbc = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wbc, XLSX.utils.aoa_to_sheet(aoa), 'Calendario'); XLSX.writeFile(wbc, 'calendario_fichadas.xlsx'); return;
       }
-      const g = est.vista === 'partes' ? est.grid : est.vista === 'extras' ? est.gridEx : est.vista === 'anomalias' ? est.gridAn : est.gridRes; if (!g) return; const fl = g.filtradas(), cols = est.columnas;
+      const g = est.vista === 'partes' ? est.grid : est.vista === 'extras' ? est.gridEx : est.vista === 'anomalias' ? est.gridAn : est.vista === 'contra' ? est.gridCo : est.gridRes; if (!g) return; const fl = g.filtradas(), cols = est.columnas;
       const aoa = [cols.map(c => String(c.titulo).replace(/\n/g, ' ')), ...fl.map(f => cols.map(c => { const v = c.texto ? c.texto(f) : f[c.k]; return v == null ? '' : v; }))];
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.vista === 'partes' ? 'Partes' : est.vista === 'extras' ? 'Extras' : est.vista === 'anomalias' ? 'Anomalias' : 'Resumen'); XLSX.writeFile(wb, est.vista === 'partes' ? 'partes_diarios.xlsx' : est.vista === 'extras' ? 'extras.xlsx' : est.vista === 'anomalias' ? 'anomalias.xlsx' : 'resumen_del_periodo.xlsx');
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.vista === 'partes' ? 'Partes' : est.vista === 'extras' ? 'Extras' : est.vista === 'anomalias' ? 'Anomalias' : est.vista === 'contra' ? 'Contra RRHH' : 'Resumen'); XLSX.writeFile(wb, est.vista === 'contra' ? 'fichadas_contra_RRHH.xlsx' : est.vista === 'partes' ? 'partes_diarios.xlsx' : est.vista === 'extras' ? 'extras.xlsx' : est.vista === 'anomalias' ? 'anomalias.xlsx' : 'resumen_del_periodo.xlsx');
     });
     $('fi-log').addEventListener('click', () => {
       const m = est.partes.filter(p => p.cambios.modificado);
