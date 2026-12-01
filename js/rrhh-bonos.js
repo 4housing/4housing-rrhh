@@ -3,8 +3,8 @@
    Hojas que se leen: PROYECTOS (un renglón por bono: n°, nombre, proyecto base «VENTA», monto, caja, planilla cerrada) y
    PERSONAL (legajo × bono: el importe de cada persona en cada bono; la fila 2 trae el período del bono, p. ej. 202504/202505).
    Las demás hojas (Contabilidad, Caja, Bonos…) no se leen. El nombre de la persona NO se toma del libro: sale del padrón.
-   Tipo: lo discriminable por el nombre (Post Venta / PV → posventa); el resto queda «sin_discriminar» (hasta ahora todo se
-   llamaba Producción; a futuro se discriminan).
+   Tipo: lo discriminable por el nombre (Post Venta / PV → posventa); el resto queda como «montaje» por defecto (decisión de administración) y se
+   puede cambiar por bono desde la pantalla.
    Control: la suma de las personas de cada bono tiene que coincidir con el monto de PROYECTOS (si no, queda advertido).
    ========================================================================== */
 (function (root, factory) {
@@ -20,7 +20,7 @@
   const TIPOS = { montaje: 'Montaje', posventa: 'Posventa', produccion: 'Producción', sin_discriminar: 'Sin discriminar' };
 
   function tipoDe(nombre) {
-    return /post\s*venta|posventa|\bpv\b/i.test(String(nombre || '')) ? 'posventa' : 'sin_discriminar';
+    return /post\s*venta|posventa|\bpv\b/i.test(String(nombre || '')) ? 'posventa' : 'montaje';   // lo que no se puede discriminar queda como Montaje y se cambia a mano en la pantalla
   }
 
   /** '202504' → '2026-04'-style; '202504/202505' → {desde,hasta}. Algo que no es un período válido → null (se avisa). */

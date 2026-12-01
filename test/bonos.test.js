@@ -25,9 +25,9 @@ test('lee bonos y personas; los renglones de totales y los importes en cero no e
 
 test('tipo: Post Venta / PV se reconoce; el resto queda sin discriminar', () => {
   const r = B.parseLibro({ PROYECTOS, PERSONAL });
-  assert.deepEqual(r.bonos.map(b => b.tipo), ['sin_discriminar', 'posventa', 'sin_discriminar']);
+  assert.deepEqual(r.bonos.map(b => b.tipo), ['montaje', 'posventa', 'montaje']);
   assert.equal(B.tipoDe('PL0079 ANTONY PV'), 'posventa');
-  assert.equal(B.tipoDe('PL0075 ROCAS NEGRAS - 5'), 'sin_discriminar');
+  assert.equal(B.tipoDe('PL0075 ROCAS NEGRAS - 5'), 'montaje');
 });
 
 test('períodos: AAAAMM y AAAAMM/AAAAMM; uno inválido queda sin período y avisa', () => {

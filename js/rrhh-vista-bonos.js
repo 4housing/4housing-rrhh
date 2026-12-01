@@ -77,6 +77,11 @@
     const colNum = (k, titulo, o) => Object.assign({ k, titulo, tipo: 'n', texto: f => num(f[k]) }, o || {});
     const tipoTxt = t => (Bonos.TIPOS[t] || (t === 'mixto' ? 'Varios' : t));
 
+    /** Aviso de bonos «sin discriminar» (con el botón para pasarlos a Montaje) más un mensaje opcional. */
+    function avisosTipo(extra) {
+      const pend = est.bonos.filter(b => b.tipo === 'sin_discriminar').length;
+      $('bn-alertas').innerHTML = (pend && puedeEditar ? '<div class="est av">Hay ' + pend + ' bonos «sin discriminar» en la base. <button type="button" class="btn-mini" id="bn-a-montaje">Pasarlos a Montaje</button></div>' : '') + (extra || '');
+    }
     function pintar() {
       $('bn-alertas').innerHTML = '';
       if (est.vista !== 'liq' && !est.bonos.length) {
@@ -88,11 +93,12 @@
         const filas = est.bonos.map(b => ({ ...b, personas: cant.get(b.num_bono) || 0, total: (tot.get(b.num_bono) || 0) / 100 }));
         armar('bonos-bono', [
           colNum('num_bono', 'N°', { cls: 'izq', texto: f => String(f.num_bono) }), colTxt('nombre', 'Bono', { sticky: true }), colTxt('proyecto', 'Proyecto'),
-          colTxt('tipo', 'Tipo', { texto: f => tipoTxt(f.tipo) }), colTxt('etiqueta_periodo', 'Período', { texto: f => f.etiqueta_periodo || '—' }),
+          colTxt('tipo', 'Tipo', { min: 120, texto: f => tipoTxt(f.tipo), html: f => (puedeEditar ? '<select data-tipo="' + f.num_bono + '" style="width:100%;box-sizing:border-box">' + ['montaje', 'posventa', 'produccion'].map(k => '<option value="' + k + '"' + ((f.tipo === k || (k === 'montaje' && f.tipo === 'sin_discriminar')) ? ' selected' : '') + '>' + esc(Bonos.TIPOS[k]) + '</option>').join('') + '</select>' : esc(tipoTxt(f.tipo))) }), colTxt('etiqueta_periodo', 'Período', { texto: f => f.etiqueta_periodo || '—' }),
           colNum('personas', 'Personas'), colNum('total', 'Total personas'), colNum('monto', 'Monto planilla'), colNum('caja', 'Caja pagada'),
         ], { pie: rows => ['', 'TOTAL · ' + rows.length + ' bonos', '', '', '', '', num(rows.reduce((s, f) => s + f.total, 0)), num(rows.reduce((s, f) => s + (f.monto || 0), 0)), num(rows.reduce((s, f) => s + (f.caja || 0), 0))] });
         grid.render(filas);
-        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». «Sin discriminar»: hasta ahora todo se llamaba Producción; a futuro se discrimina Montaje, Posventa y Producción.';
+        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». Lo que no se pudo clasificar figura como Montaje: el tipo de cada bono se cambia desde el desplegable de la columna «Tipo».';
+        avisosTipo();
       } else if (est.vista === 'proyecto') {
         const filas = Bonos.resumenProyectos(est.bonos, est.personas);
         armar('bonos-proyecto', [
@@ -159,6 +165,18 @@
       await cargar();
     }
 
+    $('bn-tabla').addEventListener('change', async ev => {   // cambio del tipo de un bono desde el desplegable
+      const t = ev.target; if (!t.dataset || !t.dataset.tipo || !puedeEditar) return; const n = Number(t.dataset.tipo), b = est.bonos.find(x => x.num_bono === n); if (!b) return;
+      const { error } = await sb.from('rrhh_bonos').update({ tipo: t.value }).eq('num_bono', n);
+      if (error) { t.value = b.tipo === 'sin_discriminar' ? 'montaje' : b.tipo; avisosTipo('<div class="est mal">No pude guardar el tipo: ' + esc(error.message) + '</div>'); return; }
+      b.tipo = t.value; avisosTipo('<div class="est ok">Tipo del bono ' + n + ' guardado: ' + esc(Bonos.TIPOS[t.value]) + '.</div>');
+    });
+    $('bn-alertas').addEventListener('click', async ev => {
+      if (!ev.target || ev.target.id !== 'bn-a-montaje' || !puedeEditar) return;
+      const { error } = await sb.from('rrhh_bonos').update({ tipo: 'montaje' }).eq('tipo', 'sin_discriminar');
+      if (error) { avisosTipo('<div class="est mal">No pude actualizar: ' + esc(error.message) + '</div>'); return; }
+      est.bonos.forEach(b => { if (b.tipo === 'sin_discriminar') b.tipo = 'montaje'; }); pintar(); avisosTipo('<div class="est ok">Los bonos sin discriminar pasaron a Montaje.</div>');
+    });
     $('bn-tabs').addEventListener('click', ev => {
       const t = ev.target.closest('[data-v]'); if (t) { est.vista = t.dataset.v; pintarTabs(); pintar(); return; }
       if (ev.target.closest('#bn-export')) exportar();
