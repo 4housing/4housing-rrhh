@@ -47,3 +47,8 @@ test('las retenciones dentro de un aguinaldo o una baja tampoco son costo', () =
   const r = C.construir({ '2026-06': [fila(1, '4H', '10000', 100, { tipo_liquidacion: 'Aguinaldo' }), fila(1, '4H', '20000', -17, { tipo_liquidacion: 'Aguinaldo' })] }, cat);
   assert.deepEqual(C.agrupar(r, 'familia').map(x => [x.clave, x.total]), [['SAC', 100]]);
 });
+test('las vacaciones tienen su propia familia por defecto y siguen las licencias en Licencias pagadas', () => {
+  const c2 = cat.concat([{ nro_concepto: '1490', empresa: '4H', descripcion: 'Vacaciones jornalizado', grupo_sistema: 'Haberes', trata: 'costo', es_hora: true, tipo_hora: 'vacaciones' }]);
+  const r = C.construir({ '2026-10': [fila(1, '4H', '1490', 80), fila(1, '4H', '1029', 20)] }, c2);
+  assert.deepEqual(Object.fromEntries(C.agrupar(r, 'familia').map(x => [x.clave, x.total])), { 'Vacaciones': 80, 'Licencias pagadas': 20 });
+});
