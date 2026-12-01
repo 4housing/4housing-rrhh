@@ -30,7 +30,7 @@
   function rangoDe(mes, q) { const [y, m] = mes.split('-').map(Number); return q === '1' ? [mes + '-01', mes + '-15'] : q === '2' ? [mes + '-16', mes + '-' + pad(finMes(y, m))] : [mes + '-01', mes + '-' + pad(finMes(y, m))]; }
   const fechaIso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
-  const MEM = { calBuscar: '' };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
+  const MEM = { calBuscar: '', verNoFichan: false };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Fichadas', 'Fichadas de Tango Fichadas: parte diario, resumen de la quincena, correcciones de RRHH y archivo depurado para Delta');
@@ -179,7 +179,10 @@
     function pintarContra() {
       if (!CO) { $('fi-tabla').innerHTML = '<div class="empty">Falta cargar <code>js/rrhh-control-fichadas.js</code>.</div>'; return; }
       if (!est.novRrhh || !est.novRrhh.length) { est.gridCo = null; $('fi-tabla').innerHTML = '<div class="empty">No hay novedades de RRHH importadas para este período. Subilas en «Importar de Tango» (informe «Novedades registradas») y volvé.</div>'; $('fi-nota').textContent = ''; return; }
-      const r = CO.comparar(est.partes, est.novRrhh), fd = iso => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—';
+      // Personas que no fichan (sin fila de fichadas o no habilitadas, y sin fichadas en el período): sus extras las informa el supervisor y llegan como novedades.
+      const conFich = new Set(est.fichadas.filter(f => !f.anulada).map(f => f.legajo));
+      const noFichan = new Set(est.novRrhh.map(n => n.legajo).filter(l => (!est.legajos.has(l) || est.legajos.get(l).habilitado === false) && !conFich.has(l)));
+      const r = CO.comparar(est.partes, est.novRrhh, { noFichan, verNoFichan: MEM.verNoFichan }), fd = iso => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—';
       const filas = r.filas.map(f => { const p = est.partes.find(x => x.id === f.id), persona = est.nombres.get(f.legajo) || '(sin padrón)', d = new Date(f.fecha + 'T12:00:00'); return { ...f, persona, parte: p || null, diaTxt: DIAS3[d.getDay()] + ' ' + fd(f.fecha), tipoTxt: CO.TIPOS[f.tipo] }; });
       const hs = m => (m ? (m / 60).toFixed(2).replace('.', ',') : '0'), hm = m => Math.floor(Math.abs(m) / 60) + ' h ' + String(Math.round(Math.abs(m) % 60)).padStart(2, '0') + ' min';
       const CORTO = { normal: 'Horas normales', extra: 'Extras 50 %', ausencia: 'Ausencia en RRHH', sin_parte: 'Sin parte en la app' };
@@ -201,7 +204,8 @@
       $('fi-nota').innerHTML = '<b>' + sm.dias + '</b> días comparados · <b>' + sm.coinciden + '</b> coinciden · diferencias: ' + sm.normal + ' en horas normales, ' + sm.extra + ' en extras, ' + sm.ausencia + ' ausencias de RRHH con horas en la app, ' + sm.sin_parte + ' días con horas de RRHH y sin parte en la app. '
         + 'RRHH tiene horas trabajadas hasta el <b>' + fd(r.hasta.rrhh) + '</b>; la app, hasta el <b>' + fd(r.hasta.app) + '</b>. '
         + '<b>Origen:</b> «Parte» = Delta lo calculó con las fichadas; «Manual» o «Excel» = alguien de RRHH lo cargó o lo cambió. <b>Nada se corrige solo:</b> tocá la fila para abrir el parte y decidir ahí (completar fichada, justificar, aprobar extras); «Extras como RRHH» aprueba ese día las extras como las declaró RRHH. '
-        + 'Sábado, domingo y feriado la app paga las extras en efectivo, por eso se comparan contra cero.';
+        + 'Sábado, domingo y feriado la app paga las extras en efectivo, por eso se comparan contra cero.'
+        + (sm.sinParteNoFichan ? ' <b>' + sm.sinParteNoFichan + ' días de ' + sm.personasNoFichan + ' personas que no fichan</b> (sus extras las informa el supervisor y llegan como novedades) ' + (MEM.verNoFichan ? 'se muestran' : 'no se listan') + ' acá. <button type="button" class="btn-mini" data-nf="1">' + (MEM.verNoFichan ? 'Ocultarlas' : 'Mostrarlas') + '</button>' : '');
     }
     function pintarPartes() {
       const num = k => ({ k, tipo: 'n', texto: f => horasTxt((f.pagado || {})[k]), valor: f => (f.pagado || {})[k] || 0 });
@@ -404,6 +408,7 @@
         anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + (nuevas.length ? ' · ' + nuevas.length + ' novedad' + (nuevas.length === 1 ? '' : 'es') + ' para Delta (pantalla Novedades)' : '') + (repetidas ? ' · ' + repetidas + ' ya tenían esa novedad' : '') + '.', 'ok');
       } catch (e) { anoMsg('No se pudo guardar: ' + e.message, 'mal'); }
     }
+    $('fi-nota').addEventListener('click', ev => { if (ev.target.closest('button[data-nf]') && est.vista === 'contra') { MEM.verNoFichan = !MEM.verNoFichan; pintarContra(); } });
     $('fi-calbar').addEventListener('input', ev => { if (ev.target.id !== 'fi-calbuscar') return; MEM.calBuscar = ev.target.value; pintarCalendario(); });
     $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; else if (ev.target.id === 'an-codigo') est.anoCodigo = ev.target.value; else if (ev.target.id === 'an-horas') est.anoHoras = ev.target.value; });
     $('fi-anobar').addEventListener('change', ev => {

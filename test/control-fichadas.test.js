@@ -41,3 +41,11 @@ test('RRHH reconoce horas trabajadas y justifica el resto del día: no es una au
   const r = C.comparar([parte(1, '2026-11-06', 210)], [nv(1, '2026-11-06', 'HSTRA', 3.5), nv(1, '2026-11-06', 'HSJUS', 4.5)]);   // 3,5 h trabajadas + 4,5 h justificadas
   assert.equal(r.filas.length, 0); assert.equal(r.resumen.coinciden, 1);
 });
+test('personas que no fichan: sus horas de RRHH sin parte no son una diferencia, pero se cuentan', () => {
+  const novs = [nv(46, '2026-11-02', 'HRSEX1', 2), nv(46, '2026-11-03', 'HRSEX1', 1), nv(58, '2026-11-02', 'HRSEX1', 1.5), nv(7, '2026-11-02', 'HSTRA', 8)];
+  const r = C.comparar([], novs, { noFichan: new Set([46, 58]) });
+  assert.deepEqual(r.filas.map(f => f.legajo), [7]);                       // el 7 sí ficha: queda como diferencia
+  assert.equal(r.resumen.sinParteNoFichan, 3); assert.equal(r.resumen.personasNoFichan, 2);
+  const todas = C.comparar([], novs, { noFichan: new Set([46, 58]), verNoFichan: true });
+  assert.equal(todas.filas.length, 4);
+});
