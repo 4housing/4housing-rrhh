@@ -36,7 +36,7 @@
   ];
 
   // Orden estable para paginar: no todas las tablas tienen columna «id» (rrhh_conceptos usa nro_concepto+empresa, rrhh_empleados usa legajo)
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'] };
+  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'], rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_efectivo_hist: ['periodo', 'legajo', 'grupo'] };
   const ordenar = (q, tabla) => (ORDEN[tabla] || ['id']).reduce((x, c) => x.order(c), q);
 
   async function traerTodo(sb, tabla, columnas, periodo) {
@@ -60,13 +60,15 @@
       return;
     }
     $main.innerHTML = '<div class="empty">Cargando…</div>';
-    let periodos, catalogo, empleados;
+    let periodos, catalogo, empleados, histMes = new Map(), efMes = new Map();   // bonos del histórico y efectivo histórico por mes (se suman cuando la liquidación de ese mes no los trae)
     try {
       const rp = await sb.from('rrhh_periodos').select('periodo,estado,oc_completo,novedades_completas').order('periodo', { ascending: false });
       if (rp.error) throw new Error('períodos: ' + rp.error.message);
       periodos = rp.data || [];
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
+      try { const [b, pb, bm] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,tipo,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'), traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto').catch(() => [])]); if (root.RRHHIngresos) histMes = root.RRHHIngresos.bonosPorMesYTipo(b, pb, bm); } catch (e) { /* sin histórico de bonos */ }
+      try { if (root.RRHHIngresos) efMes = root.RRHHIngresos.efectivoPorMes(await traerTodo(sb, 'rrhh_efectivo_hist', 'periodo,legajo,grupo,importe')); } catch (e) { /* sin rrhh_22 */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar de Tango».</div>'; return; }
 
@@ -93,10 +95,13 @@
       if (!cache[est.periodo]) {
         try {
           const filas = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', est.periodo));
-          cache[est.periodo] = { filas, informe: Informe.construir({ filas, catalogo, empleados }) };
+          const Ing = root.RRHHIngresos, inf0 = Informe.construir({ filas, catalogo, empleados });
+          const e0 = Ing ? Ing.conEfectivoHistorico(inf0, efMes.get(est.periodo)) : { informe: inf0, agregado: 0 };
+          const b0 = Ing ? Ing.conBonosHistoricos(e0.informe, histMes.get(est.periodo)) : { informe: e0.informe, agregado: 0 };
+          cache[est.periodo] = { filas, informe: b0.informe, ef: e0.agregado ? e0 : null, bo: b0.agregado ? b0 : null };
         } catch (e) { $('cs-tabla').innerHTML = '<div class="empty">No pude cargar el mes: ' + esc(e.message) + '</div>'; return; }
       }
-      est.informe = cache[est.periodo].informe; est.filas = cache[est.periodo].filas;
+      est.informe = cache[est.periodo].informe; est.filas = cache[est.periodo].filas; est.ef = cache[est.periodo].ef; est.bo = cache[est.periodo].bo;
       const dep = $('cs-depto');
       dep.innerHTML = '<option value="">Todos</option>' + est.informe.departamentos.map(d => '<option value="' + esc(d) + '">' + esc(d) + '</option>').join('');
       est.depto = ''; pintarAlertas(); pintarTabla();
@@ -107,7 +112,9 @@
       if (a.sinCatalogar.length) msgs.push(['mal', 'Conceptos sin catalogar (frenan el cierre): ' + a.sinCatalogar.map(x => x.empresa + ':' + x.nro_concepto).join(', ') + '. Sus importes no están en el costo.']);
       if (a.sinTrata.length) msgs.push(['mal', 'Conceptos sin tratamiento definido (frenan el cierre): ' + a.sinTrata.map(x => x.empresa + ':' + x.nro_concepto).join(', ') + '. Sus importes no están en el costo.']);
       if (a.legajosSinPadron.length) msgs.push(['av', 'Legajos liquidados que no están en el padrón: ' + a.legajosSinPadron.join(', ') + '.']);
-      if (p && p.oc_completo === false) msgs.push(['av', 'Este mes está marcado con la liquidación OC INCOMPLETA: el costo puede estar subestimado y no es comparable con meses completos.']);
+      if (est.ef) msgs.push(['av', 'Este mes no tiene liquidación OC en Tango: se sumó el efectivo de las hojas Admin, Ope y Gcia (' + num(est.ef.agregado) + ' a ' + est.ef.personas + ' personas' + ').' + (est.ef.sinFila ? ' ' + est.ef.sinFila + ' sin fila este mes quedan afuera.' : '') + ' En el detalle de cada persona no se ve ese efectivo.']);
+      if (est.bo) msgs.push(['av', 'La liquidación de este mes no trae bonos de proyecto: se sumaron los del histórico, por el mes contable (' + num(est.bo.agregado) + ' a ' + est.bo.personas + ' personas' + (est.bo.sinFila ? '; ' + est.bo.sinFila + ' sin fila este mes quedan afuera' : '') + '). En el detalle de cada persona no se ven.']);
+      if (p && p.oc_completo === false && !est.ef) msgs.push(['av', 'Este mes está marcado con la liquidación OC INCOMPLETA: el costo puede estar subestimado y no es comparable con meses completos.']);
       $('cs-alertas').innerHTML = msgs.length ? '<div class="alertas">' + msgs.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('') + '</div>' : '';
     }
 
