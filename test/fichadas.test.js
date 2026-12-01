@@ -271,3 +271,16 @@ test('resumenPersonas: «a autorizar» suma las extras calculadas de los días s
   assert.equal(r.aprob50Min, 30);                 // lo decidido
   assert.equal(r.extraAutorizarMin, 120);         // lo que todavía falta decidir (90 + 30)
 });
+
+test('salidaParaExtras: aprobación parcial → la salida que deja justo esas extras (datos sintéticos)', () => {
+  const op = { fecha: LUN, horas: ['08:00', '19:05'], horario: HOR, unidad: 30 };
+  assert.equal(F.calcularDia(op).pagado['EXTRA 50%'], 120);               // propone 2 h
+  const r = F.salidaParaExtras(op, 90);                                    // autoriza 1,5 h
+  assert.ok(r); assert.equal(r.real, '19:05');
+  assert.equal(F.calcularDia({ ...op, horas: ['08:00', r.hora] }).pagado['EXTRA 50%'], 90);
+  assert.equal(F.calcularDia({ ...op, horas: ['08:00', r.hora] }).pagado['NORMAL 1'], F.calcularDia(op).pagado['NORMAL 1']);
+  assert.equal(F.salidaParaExtras(op, 120), null);                         // no es parcial
+  assert.equal(F.salidaParaExtras(op, 0), null);
+  assert.equal(F.salidaParaExtras({ ...op, fecha: SAB }, 30), null);       // fin de semana: no
+  assert.equal(F.salidaParaExtras({ ...op, horas: ['08:00'] }, 30), null);
+});

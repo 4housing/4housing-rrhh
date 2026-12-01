@@ -71,6 +71,7 @@
     const desc = h.descanso ? [hm(h.descanso.desde), hm(h.descanso.desde) + (h.descanso.minutos || 60)] : null;
     const descEn = (a, b) => (desc ? solape(a, b, desc[0], desc[1]) : 0);
     if (base && !op.feriado) res.esperadoMin = (hm(base.hasta) - hm(base.desde)) - descEn(hm(base.desde), hm(base.hasta));
+    if (base && !op.feriado) res.previsto = base.desde + '–' + base.hasta;   // también en las ausencias: de ahí sale la hora sugerida
 
     if (!horas.length) { if (res.esperadoMin > 0 && !op.feriado) res.marcas.push('ausente'); return res; }
     if (horas.length === 1) {
@@ -98,7 +99,7 @@
       sumar(base.tipo, completo ? res.esperadoMin || real : redondearAbajo(real, unidad));
       res.previsto = base.desde + '–' + base.hasta;
       if (e > bd + tolD) { res.marcas.push('tarde'); res.tardeMin = e - bd; res.sugerencias.push({ accion: 'reemplazar', de: res.entrada, hora: base.desde, motivo: 'Llegada tarde perdonada' }); }
-      if (s < bh - tH) { res.marcas.push('salida_temprana'); res.tempranoMin = bh - s; }
+      if (s < bh - tH) { res.marcas.push('salida_temprana'); res.tempranoMin = bh - s; res.sugerencias.push({ accion: 'reemplazar', de: res.salida, hora: h.salidaSugerida && hm(h.salidaSugerida) > s ? h.salidaSugerida : base.hasta, motivo: 'Salida temprana perdonada' }); }
     }
     // tramos extra y tramos «normal» adicionales: minutos dentro del tramo (con la tolerancia de inicio) redondeados a la unidad
     for (const t of tramos.filter(x => x !== base)) {
@@ -113,6 +114,25 @@
     if (!op.feriado && !base && Object.keys(pag).length) res.marcas.push('fin_de_semana');
     res.marcas = [...new Set(res.marcas)];
     return res;
+  }
+  /**
+   * Salida que deja exactamente `aprobMin` minutos de extra al 50 % (aprobación parcial): se busca la hora más temprana entre el fin del tramo normal y la salida real
+   * con la que el cálculo da esa cantidad (respeta la unidad y las tolerancias del horario). Solo días de semana con al menos dos fichadas.
+   * op: lo mismo que calcularDia. → { hora, real, extras } o null si no se puede (sin extras, aprobMin >= lo calculado, o no hay una salida que dé justo eso).
+   */
+  function salidaParaExtras(op, aprobMin) {
+    const horas = (op.horas || []).slice().sort();
+    if (horas.length < 2 || op.feriado || [0, 6].includes(diaSemana(op.fecha)) || !op.horario || !(aprobMin > 0)) return null;
+    const r = calcularDia(op), prop = r.pagado['EXTRA 50%'] || 0;
+    if (!prop || r.pagado['EXTRA 100%'] || aprobMin >= prop) return null;
+    const tramos = (op.horario.dias && op.horario.dias[diaSemana(op.fecha)]) || [], base = tramos.find(t => /^NORMAL/i.test(t.tipo));
+    if (!base) return null;
+    const real = horas[horas.length - 1];
+    for (let m = hm(base.hasta); m < hm(real); m++) {
+      const c = fmt(m), q = calcularDia({ ...op, horas: [horas[0], c] });
+      if ((q.pagado['EXTRA 50%'] || 0) === aprobMin && (q.pagado[base.tipo] || 0) === (r.pagado[base.tipo] || 0)) return { hora: c, real, extras: aprobMin };
+    }
+    return null;
   }
   /**
    * Salida para el .txt cuando las extras de un día NO se aprobaron (0 min aprobados): Tango calcula las horas extra desde la salida real, así que la salida
@@ -307,5 +327,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });
