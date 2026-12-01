@@ -47,6 +47,43 @@
     return out;
   }
 
+  /** ¿La liquidación importada de ese mes no trae NINGÚN bono de proyecto? Entonces los bonos del histórico de ese mes se suman aparte
+   *  (si trae alguno, se confía en la liquidación y no se suma el histórico: evita contar dos veces lo mismo). */
+  function sinBonosEnLiquidacion(inf) {
+    return !((inf && inf.filas) || []).some(f => ['bono', 'bonoMontaje', 'bonoPosventa', 'bonoOtro'].some(k => cent(f[k]) !== 0));
+  }
+  const TIPO_INFORME = { montaje: 'bonoMontaje', posventa: 'bonoPosventa', produccion: 'bonoOtro', sin_discriminar: 'bonoMontaje' };
+  /** → Map(mes → Map(legajo → { bonoMontaje, bonoPosventa, bonoOtro } en centavos)): el histórico por mes contable y tipo (producción cuenta en «Otros»). */
+  function bonosPorMesYTipo(bonos, personas, bonosMes) {
+    const tipo = new Map((bonos || []).map(b => [Number(b.num_bono), TIPO_INFORME[b.tipo] || 'bonoMontaje']));
+    const out = new Map();
+    for (const r of repartirPorMes(bonos, personas, bonosMes)) {
+      if (!r.mes) continue;
+      let m = out.get(r.mes); if (!m) out.set(r.mes, m = new Map());
+      let x = m.get(r.legajo); if (!x) m.set(r.legajo, x = { bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0 });
+      x[tipo.get(r.num_bono) || 'bonoMontaje'] += cent(r.importe);
+    }
+    return out;
+  }
+  /** Suma a un informe de mes los bonos del histórico de ese mes (solo si la liquidación no trae bonos). Devuelve una copia y cuánto sumó.
+   *  Los bonos entran como costo, como lo cobrado por OC y por tipo. Una persona sin fila en el informe de ese mes no se agrega (queda en sinFila). */
+  function conBonosHistoricos(informe, delMes) {
+    if (!informe || !delMes || !delMes.size || !sinBonosEnLiquidacion(informe)) return { informe, agregado: 0, sinFila: 0, personas: 0 };
+    let agregado = 0, personas = 0; const vistos = new Set();
+    const filas = informe.filas.map(f => {
+      const x = delMes.get(Number(f.legajo)); if (!x) return f;
+      vistos.add(Number(f.legajo));
+      const t = x.bonoMontaje + x.bonoPosventa + x.bonoOtro; if (!t) return f;
+      agregado += t; personas++;
+      const g = Object.assign({}, f), suma = (k, v) => { g[k] = (cent(g[k]) + v) / 100; };
+      suma('bono', t); suma('bonoMontaje', x.bonoMontaje); suma('bonoPosventa', x.bonoPosventa); suma('bonoOtro', x.bonoOtro);
+      suma('ocTotal', t); suma('cuestaTotal', t); suma('cobra', t); suma('costoExcel', t); suma('totalCobradoExcel', t);
+      g.bonoHistorico = t / 100; return g;
+    });
+    const sinFila = [...delMes.keys()].filter(l => !vistos.has(l)).length;
+    return { informe: Object.assign({}, informe, { filas }), agregado: agregado / 100, sinFila, personas };
+  }
+
   /**
    * informes: { 'AAAA-MM': informe } con liquidación importada · historico: salida de bonosHistoricos
    * → { filas:[{ periodo, recibo, bonos, efectivo, total, fuente:'liquidación'|'histórico', dTotal, pTotal }], totales:{recibo,bonos,efectivo,total} }
@@ -56,11 +93,12 @@
     for (const [p, inf] of Object.entries(informes || {})) {
       const f = ((inf && inf.filas) || []).find(x => Number(x.legajo) === Number(legajo)); if (!f) continue;
       const recibo = cent(f.neto4H), bonos = cent(f.bono), efectivo = cent(f.ocTotal) - bonos;
-      meses.set(p, { periodo: p, recibo, bonos, efectivo, fuente: 'liquidación' });
+      const extra = sinBonosEnLiquidacion(inf) ? (((historico && historico.get && historico.get(Number(legajo))) || {})[p] || 0) : 0;   // la liquidación de ese mes no trae bonos: se suman los del histórico
+      meses.set(p, { periodo: p, recibo, bonos: bonos + cent(extra), efectivo, fuente: extra ? 'liquidación + histórico' : 'liquidación' });
     }
     const h = (historico && historico.get && historico.get(Number(legajo))) || {};
     for (const [p, v] of Object.entries(h)) {
-      if (meses.has(p) || (informes && informes[p])) continue;         // ya viene en la liquidación importada de ese mes
+      if (meses.has(p) || (informes && informes[p] && !sinBonosEnLiquidacion(informes[p]))) continue;         // ya viene en la liquidación importada de ese mes
       meses.set(p, { periodo: p, recibo: null, bonos: cent(v), efectivo: null, fuente: 'histórico' });
     }
     const filas = [...meses.values()].sort((a, b) => a.periodo.localeCompare(b.periodo));
@@ -75,5 +113,5 @@
     const pesos = f => ({ ...f, recibo: f.recibo == null ? null : f.recibo / 100, bonos: f.bonos / 100, efectivo: f.efectivo == null ? null : f.efectivo / 100, total: f.total / 100, dTotal: f.dTotal == null ? null : f.dTotal / 100 });
     return { filas: filas.map(pesos), totales: { recibo: sum('recibo'), bonos: sum('bonos'), efectivo: sum('efectivo'), total: sum('total') } };
   }
-  return { bonosHistoricos, repartirPorMes, serie };
+  return { bonosHistoricos, repartirPorMes, bonosPorMesYTipo, conBonosHistoricos, sinBonosEnLiquidacion, serie };
 });

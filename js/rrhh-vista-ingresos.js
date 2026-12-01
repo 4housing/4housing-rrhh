@@ -20,6 +20,8 @@
     }
     return out;
   }
+  const FUENTE = { 'liquidación': 'Liquidación', 'histórico': 'Histórico', 'liquidación + histórico': 'Liq. + histórico' };
+  const TIP = { 'liquidación': 'Sale de la liquidación importada de ese mes', 'histórico': 'Mes sin liquidación importada: solo se ven los bonos del histórico', 'liquidación + histórico': 'La liquidación de ese mes no trae bonos: se sumaron los del histórico' };
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Informe, Ingresos, Tabla, titulo } = ctx;
     titulo('Ingresos por persona', 'Cuánto cobra una persona mes a mes: recibo, bonos y efectivo');
@@ -69,7 +71,7 @@
         { k: 'total', titulo: 'Total\ncobrado', tipo: 'n', min: 92, fijo: true, texto: f => num(f.total), valor: f => f.total },
         { k: 'dTotal', titulo: 'Variación\n($)', tipo: 'n', min: 84, fijo: true, texto: f => (f.dTotal == null ? '—' : (f.dTotal > 0 ? '+' : '') + num(f.dTotal)), valor: f => f.dTotal },
         { k: 'pTotal', titulo: 'Variación\n(%)', tipo: 'n', min: 70, fijo: true, texto: pct, valor: f => f.pTotal },
-        { k: 'fuente', titulo: 'Fuente', cls: 'izq', min: 76, fijo: true, texto: f => (f.fuente === 'histórico' ? 'Histórico' : 'Liquidación'), html: f => '<span title="' + esc(f.fuente === 'histórico' ? 'Mes sin liquidación importada: solo se ven los bonos del histórico' : 'Sale de la liquidación importada de ese mes') + '">' + (f.fuente === 'histórico' ? 'Histórico' : 'Liquidación') + '</span>' }];
+        { k: 'fuente', titulo: 'Fuente', cls: 'izq', min: 76, fijo: true, texto: f => FUENTE[f.fuente], html: f => '<span title="' + esc(TIP[f.fuente]) + '">' + esc(FUENTE[f.fuente]) + '</span>' }];
       est.cols = cols;
       est.grid = Tabla.crear({ el: $('in-tabla'), id: 'ingresos-persona-v1', compacta: true, columnas: cols, esc,
         pie: rows => ['TOTAL · ' + rows.length + ' meses', num(rows.reduce((s, f) => s + (f.recibo || 0), 0)), num(rows.reduce((s, f) => s + f.bonos, 0)), num(rows.reduce((s, f) => s + (f.efectivo || 0), 0)), num(rows.reduce((s, f) => s + f.total, 0)), '', '', ''] });
