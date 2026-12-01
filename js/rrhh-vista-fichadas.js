@@ -30,7 +30,7 @@
   function rangoDe(mes, q) { const [y, m] = mes.split('-').map(Number); return q === '1' ? [mes + '-01', mes + '-15'] : q === '2' ? [mes + '-16', mes + '-' + pad(finMes(y, m))] : [mes + '-01', mes + '-' + pad(finMes(y, m))]; }
   const fechaIso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
-  const MEM = { calBuscar: '', verNoFichan: false, verConciliadas: false, extDias: 'lab' };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
+  const MEM = { calSel: null, calOrden: null, verNoFichan: false, verConciliadas: false, extDias: 'lab' };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Fichadas', 'Fichadas de Tango Fichadas: parte diario, resumen de la quincena, correcciones de RRHH y archivo depurado para Delta');
@@ -61,7 +61,6 @@
       </div>
       <div class="barra" id="fi-tabs"></div>
       <div id="fi-resumen"></div>
-      <div class="barra" id="fi-calbar" style="display:none"><label>Buscar persona<input type="search" id="fi-calbuscar" placeholder="Legajo o nombre" autocomplete="off" style="min-width:220px"></label><span class="nota" id="fi-calcuenta" style="margin:0 0 6px"></span></div>
       <div class="barra" id="fi-extrabar" style="display:none"></div>
       <div id="fi-anobar" style="display:none"></div>
       <div id="fi-tabla"><div class="empty">Cargando…</div></div>
@@ -164,7 +163,7 @@
         + pen.filter(p => p.clase === 'revisar').length + '</b> por revisar · <b>' + pen.filter(p => p.clase === 'extra').length + '</b> con extras por aprobar · <b>' + rev.length + '</b> ya revisados · novedades de Delta del período: <b>' + [...est.novImp.values()].reduce((n, l) => n + l.length, 0) + '</b>' + (est.novImp.size ? '' : ' (no hay importadas: si hubo licencias o enfermedades, importá las novedades en «Importar de Tango» para que justifiquen las ausencias)') + '</div>';
       pintarTabs();
       est.abierto && est.vista === 'resumen' ? (est.abierto = null, $('fi-panel').innerHTML = '') : 0;
-      $('fi-calbar').style.display = est.vista === 'calendario' ? '' : 'none'; $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
+      $('fi-extrabar').style.display = est.vista === 'extras' ? '' : 'none'; $('fi-anobar').style.display = est.vista === 'anomalias' ? '' : 'none';
       est.vista === 'partes' ? pintarPartes() : est.vista === 'extras' ? pintarExtras() : est.vista === 'anomalias' ? pintarAnomalias() : est.vista === 'calendario' ? pintarCalendario() : est.vista === 'contra' ? pintarContra() : pintarResumen();
       if (est.abierto && est.vista !== 'resumen') abrir(est.abierto);
     }
@@ -259,17 +258,19 @@
       return { fechas, filas: legajos.map(l => ({ legajo: l, persona: est.nombres.get(l) || '(sin padrón)', resumen: res.get(l), celdas: fechas.map(f => { const p = porId.get(l + '|' + f); return p ? { p, c: F.celdaCalendario(p) } : null; }),
         ...est.partes.filter(p => p.legajo === l).reduce((a, p) => { const x = F.extrasDia(p), z = F.ausentismoDia(p); a.sem50 += x.sem50; a.sem100 += x.sem100; a.efectivo += x.efectivo; a.ausInj += z.inj; a.ausJust += z.just; return a; }, { sem50: 0, sem100: 0, efectivo: 0, ausInj: 0, ausJust: 0 }) })) };
     }
-    /** El calendario con el filtro por persona aplicado (legajo o nombre, sin tildes). */
+    /** Texto de cada persona en el filtro y en el calendario: «legajo · apellido y nombre». */
+    const personaCal = r => r.legajo + ' · ' + r.persona;
+    /** El calendario con el filtro de personas (estilo Excel) y el orden elegidos. */
     function calendarioFiltrado() {
-      const todo = matrizCalendario(), sinT = t => String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''), buscado = sinT(MEM.calBuscar.trim());
-      return { fechas: todo.fechas, todo, buscado, filas: buscado ? todo.filas.filter(r => String(r.legajo).includes(buscado) || sinT(r.persona).includes(buscado)) : todo.filas };
+      const todo = matrizCalendario();
+      let filas = MEM.calSel ? todo.filas.filter(r => MEM.calSel.has(personaCal(r))) : todo.filas.slice();
+      if (MEM.calOrden) filas.sort((a, b) => (MEM.calOrden === 'asc' ? 1 : -1) * String(a.persona).localeCompare(String(b.persona), 'es', { sensitivity: 'base' }));
+      return { fechas: todo.fechas, todo, filas };
     }
     function pintarCalendario() {
-      const { fechas, filas, todo, buscado } = calendarioFiltrado();
-      if ($('fi-calbuscar') && $('fi-calbuscar').value !== MEM.calBuscar) $('fi-calbuscar').value = MEM.calBuscar;
-      $('fi-calcuenta').textContent = buscado ? filas.length + ' de ' + todo.filas.length + ' personas' : '';
+      const { fechas, filas, todo } = calendarioFiltrado();
       const cab = fechas.map(f => { const d = new Date(f + 'T12:00:00'), g = d.getDay(); return '<th class="' + (g === 0 || g === 6 ? 'fin ' : '') + (est.feriados.has(f) ? 'fer' : '') + '"' + (est.feriados.has(f) ? ' title="Feriado"' : '') + '>' + DIAS3[g] + '<br><span style="font-weight:400">' + d.getDate() + '</span></th>'; }).join('');
-      const cuerpo = filas.map(r => '<tr><td class="nom" title="' + attr(r.legajo + ' - ' + r.persona) + '">' + '<span class="n-l">' + esc(r.persona) + '</span><span class="n-c">' + esc(nombreCorto(r.persona)) + '</span></td>' + r.celdas.map((x, i) => {
+      const cuerpo = filas.map(r => '<tr><td class="nom" title="' + attr(r.legajo + ' - ' + r.persona) + '"><b class="leg">' + r.legajo + '</b> <span class="n-l">' + esc(r.persona) + '</span><span class="n-c">' + esc(nombreCorto(r.persona)) + '</span></td>' + r.celdas.map((x, i) => {
         const g = new Date(fechas[i] + 'T12:00:00').getDay(), fin = g === 0 || g === 6 ? ' fin' : '';
         if (!x) return '<td class="c-vacio' + fin + '"></td>';
         const p = x.p, c = x.c, tip = [r.persona + ' · ' + p.fecha.split('-').reverse().join('/') + ' (' + p.dia + ')', 'Fichadas: ' + (p.horas.length ? p.horas.join(' · ') : 'ninguna'),
@@ -279,7 +280,7 @@
       }).join('') + '<td class="tot">' + (r.resumen ? horasTxt(r.resumen.normalMin) : '') + '</td><td class="tot aus" title="' + attr('Sin aviso o injustificado: ' + (horasTxt(r.ausInj) || '0') + ' h · Justificado: ' + (horasTxt(r.ausJust) || '0') + ' h (las vacaciones no cuentan)') + '">' + horasTxt(r.ausInj + r.ausJust) + '</td><td class="tot d50">' + horasTxt(r.sem50) + '</td><td class="tot d100">' + horasTxt(r.sem100) + '</td><td class="tot def">' + horasTxt(r.efectivo) + '</td></tr>').join('');
       const sumaC = k => horasTxt(filas.reduce((n, r) => n + r[k], 0)), sumaN = horasTxt(filas.reduce((n, r) => n + (r.resumen ? r.resumen.normalMin : 0), 0));
       const pieC = '<tr class="total"><td class="nom">TOTAL</td>' + fechas.map(() => '<td></td>').join('') + '<td class="tot">' + sumaN + '</td><td class="tot aus">' + horasTxt(filas.reduce((n, r) => n + r.ausInj + r.ausJust, 0)) + '</td><td class="tot d50">' + sumaC('sem50') + '</td><td class="tot d100">' + sumaC('sem100') + '</td><td class="tot def">' + sumaC('efectivo') + '</td></tr>';
-      $('fi-tabla').innerHTML = filas.length ? '<div style="overflow:auto;max-width:100%;max-height:calc(100vh - 240px)"><table class="cal"><thead><tr><th></th>' + cab + '<th>Normal<br>(h)</th><th class="aus" title="Horas esperadas y no trabajadas en el período: ausencias (sin aviso y justificadas) y horas de menos. No cuenta vacaciones ni feriados. Pasá el cursor por la cifra de cada persona para ver el detalle">Ausen-<br>tismo</th><th class="d50" title="Extras al 50 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>50 %</th><th class="d100" title="Extras al 100 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>100 %</th><th class="def" title="Extras de sábado, domingo o feriado: se pagan en efectivo, no pasan por el recibo">Sáb/Dom<br>Fer.</th></tr></thead><tbody>' + cuerpo + pieC + '</tbody></table></div>' : '<div class="empty">No hay partes en este período.</div>';
+      $('fi-tabla').innerHTML = (MEM.calSel || MEM.calOrden ? '<div class="tbl-barra" style="margin-bottom:6px"><span>' + filas.length + ' de ' + todo.filas.length + ' personas</span> <button type="button" class="btn" data-calquitar="1">Limpiar filtros</button></div>' : '') + (filas.length ? '<div style="overflow:auto;max-width:100%;max-height:calc(100vh - 240px)"><table class="cal"><thead><tr><th class="ccorner"><span data-calord="1" style="cursor:pointer" title="Ordenar por nombre">Legajo · Persona <span class="th-ord">' + (MEM.calOrden === 'asc' ? '▲' : MEM.calOrden === 'desc' ? '▼' : '') + '</span></span> <button type="button" class="th-fil' + (MEM.calSel ? ' on' : '') + '" data-calfil="1" aria-label="Filtrar personas" style="border:0;background:' + (MEM.calSel ? '#5f7a4e' : 'transparent') + ';color:' + (MEM.calSel ? '#fff' : '#94917f') + ';cursor:pointer;font-size:11px;padding:2px 4px;border-radius:5px;line-height:1">▾</button></th>' + cab + '<th>Normal<br>(h)</th><th class="aus" title="Horas esperadas y no trabajadas en el período: ausencias (sin aviso y justificadas) y horas de menos. No cuenta vacaciones ni feriados. Pasá el cursor por la cifra de cada persona para ver el detalle">Ausen-<br>tismo</th><th class="d50" title="Extras al 50 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>50 %</th><th class="d100" title="Extras al 100 % de lunes a viernes: se liquidan por recibo de sueldo">Extra<br>100 %</th><th class="def" title="Extras de sábado, domingo o feriado: se pagan en efectivo, no pasan por el recibo">Sáb/Dom<br>Fer.</th></tr></thead><tbody>' + cuerpo + pieC + '</tbody></table></div>' : '<div class="empty">No hay partes en este período.</div>');
       $('fi-nota').innerHTML = '<b>Calendario:</b> una fila por persona y una columna por día. <span style="background:#e1f0d9;padding:0 6px;border-radius:4px">verde</span> horas trabajadas · <span class="d50" style="font-weight:700">●</span> extra al 50 % y <span class="d100" style="font-weight:700">●</span> extra al 100 % (lunes a viernes: van por recibo) · <span class="def" style="font-weight:700">●</span> extra de sábado, domingo o feriado (efectivo, no va por recibo): pasá el cursor para ver cuántas horas. Al final, una columna por cada tipo · <span style="color:#c0392b;font-weight:600">−1 h</span> horas de menos · '
         + '<span style="background:#d6e9f8;padding:0 6px;border-radius:4px">Vac.</span> vacaciones · <span style="background:#fde9c8;padding:0 6px;border-radius:4px">Aus J.</span> ausencia justificada (Enf., ART…) · <span style="background:#f7d3cd;padding:0 6px;border-radius:4px">Aus. Inj.</span> ausencia injustificada o sin aviso (para justificarla, tocá el día y cargá una novedad) · '
         + '<b>?</b> una sola fichada · <b>Fer.</b> feriado · contorno amarillo = falta decidir · esquina amarilla = modificado. Pasá el cursor por un día para ver el detalle y tocá para corregirlo.';
@@ -455,8 +456,14 @@
         anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + (nuevas.length ? ' · ' + nuevas.length + ' novedad' + (nuevas.length === 1 ? '' : 'es') + ' para Delta (pantalla Novedades)' : '') + (repetidas ? ' · ' + repetidas + ' ya tenían esa novedad' : '') + '.', 'ok');
       } catch (e) { anoMsg('No se pudo guardar: ' + e.message, 'mal'); }
     }
+    $('fi-tabla').addEventListener('click', ev => {
+      if (est.vista !== 'calendario') return;
+      const fil = ev.target.closest('button[data-calfil]');
+      if (fil) { const todo = matrizCalendario(); Tabla.filtroPopup({ boton: fil, titulo: 'Persona', opciones: todo.filas.map(personaCal), seleccion: MEM.calSel ? [...MEM.calSel] : null, esc, alAplicar: sel => { MEM.calSel = sel; pintarCalendario(); } }); return; }
+      if (ev.target.closest('[data-calord]')) { MEM.calOrden = MEM.calOrden === null ? 'asc' : MEM.calOrden === 'asc' ? 'desc' : null; pintarCalendario(); return; }
+      if (ev.target.closest('button[data-calquitar]')) { MEM.calSel = null; MEM.calOrden = null; pintarCalendario(); }
+    });
     $('fi-nota').addEventListener('click', ev => { if (est.vista !== 'contra') return; if (ev.target.closest('button[data-nf]')) { MEM.verNoFichan = !MEM.verNoFichan; pintarContra(); } else if (ev.target.closest('button[data-nc]')) { MEM.verConciliadas = !MEM.verConciliadas; pintarContra(); } });
-    $('fi-calbar').addEventListener('input', ev => { if (ev.target.id !== 'fi-calbuscar') return; MEM.calBuscar = ev.target.value; pintarCalendario(); });
     $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; else if (ev.target.id === 'an-codigo') est.anoCodigo = ev.target.value; else if (ev.target.id === 'an-horas') est.anoHoras = ev.target.value; });
     $('fi-anobar').addEventListener('change', ev => {
       if (ev.target.id === 'an-emp') { est.anoEmp = ev.target.value; est.anoCodigo = ''; barraAnom(); return; }

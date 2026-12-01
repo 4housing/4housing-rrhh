@@ -62,6 +62,42 @@
   const MAX_OPCIONES = 300, ANCHO_MIN = 56;
 
   /**
+   * Ventana de filtro estilo Excel (buscador, «Seleccionar todo», lista con casillas, Aplicar y Quitar filtro). La usan las tablas estándar y otras pantallas (p. ej. el calendario).
+   * o: { boton (elemento al que se ancla), titulo, opciones: [textos], seleccion: [textos tildados] | null (= todo), esc?, alAplicar(Set|null) } → { cerrar() }
+   * alAplicar recibe null cuando están todas tildadas o se aprieta «Quitar filtro» (= sin filtro).
+   */
+  function filtroPopup(o) {
+    const esc = o.esc || esc0, todas = o.opciones, sel = new Set(o.seleccion && o.seleccion.length ? o.seleccion : todas);
+    let buscado = '';
+    const pop = document.createElement('div'); pop.className = 'fil-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Filtro: ' + o.titulo);
+    pop.innerHTML = '<input type="search" class="fil-q" placeholder="Buscar…" autocomplete="off"><label class="fil-todo"><input type="checkbox" data-todo> <span>(Seleccionar todo)</span></label>'
+      + '<div class="fil-lista"></div><div class="fil-pie"><button type="button" class="btn" data-ok>Aplicar</button><button type="button" class="btn" data-borrar>Quitar filtro</button></div>';
+    document.body.appendChild(pop);
+    const r = o.boton.getBoundingClientRect();
+    pop.style.top = Math.min(r.bottom + 4, window.innerHeight - 340) + 'px';
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 260)) + 'px';
+    const fuera = ev => { if (!pop.contains(ev.target) && !ev.target.closest('.th-fil')) cerrar(); };
+    const tecla = ev => { if (ev.key === 'Escape') cerrar(); };
+    function cerrar() { if (!pop.isConnected) return; pop.remove(); document.removeEventListener('mousedown', fuera, true); document.removeEventListener('keydown', tecla, true); }
+    const visibles = () => todas.filter(t => coincide(t, buscado));
+    function lista() {
+      const v = visibles(), mostrar = v.slice(0, MAX_OPCIONES);
+      pop.querySelector('.fil-lista').innerHTML = mostrar.map(t => '<label><input type="checkbox" data-v="' + esc(t) + '"' + (sel.has(t) ? ' checked' : '') + '> <span>' + (t === '' ? '(vacío)' : esc(t)) + '</span></label>').join('')
+        + (v.length > MAX_OPCIONES ? '<div class="nota" style="margin:6px 4px">Hay ' + v.length + ' valores: escribí en el buscador para acotar.</div>' : '') + (v.length ? '' : '<div class="nota" style="margin:6px 4px">Sin coincidencias.</div>');
+      const t = pop.querySelector('[data-todo]'); t.checked = v.length > 0 && v.every(x => sel.has(x)); t.indeterminate = !t.checked && v.some(x => sel.has(x));
+    }
+    lista();
+    pop.querySelector('.fil-q').addEventListener('input', ev => { buscado = ev.target.value; lista(); });
+    pop.querySelector('[data-todo]').addEventListener('change', ev => { visibles().forEach(t => (ev.target.checked ? sel.add(t) : sel.delete(t))); lista(); });
+    pop.querySelector('.fil-lista').addEventListener('change', ev => { const t = ev.target.dataset.v; if (t === undefined) return; ev.target.checked ? sel.add(t) : sel.delete(t); lista(); });
+    pop.querySelector('[data-ok]').addEventListener('click', () => { const res = sel.size === todas.length ? null : new Set(sel); cerrar(); o.alAplicar(res); });
+    pop.querySelector('[data-borrar]').addEventListener('click', () => { cerrar(); o.alAplicar(null); });
+    document.addEventListener('mousedown', fuera, true); document.addEventListener('keydown', tecla, true);
+    pop.querySelector('.fil-q').focus();
+    return { cerrar };
+  }
+
+  /**
    * opts: { el, id, columnas, esc?, pie?(filas)→[html por columna] o varias filas [[html por columna], …], pieEtiqueta?, filaAttrs?(f)→string, vacio?,
    *         agrupar?: { clave(f), orden?(a,b), fila(clave, filas)→[html por columna] } }
    * → { render(filas, {agrupar:bool}), filtradas(), limpiarFiltros(), ajustar() }
@@ -81,7 +117,6 @@
     try { Object.assign(est.anchos, JSON.parse(localStorage.getItem(clave) || '{}')); est.ajustado = Object.keys(est.anchos).length > 0; } catch (e) { /* sin almacenamiento: no se recuerdan */ }
     const guardar = () => { try { localStorage.setItem(clave, JSON.stringify(est.anchos)); } catch (e) { /* idem */ } };
     const $el = opts.el;
-    let pop = null;
 
     const filtradas = () => ordenar(filtrar(est.filas, cols, est.filtros), cols, est.orden);
 
@@ -173,41 +208,22 @@
     }
 
     /* ---- filtro por columna ---- */
-    function cerrarPop() { if (pop) { pop.remove(); pop = null; document.removeEventListener('mousedown', fuera, true); document.removeEventListener('keydown', tecla, true); } }
-    const fuera = ev => { if (pop && !pop.contains(ev.target) && !ev.target.closest('.th-fil')) cerrarPop(); };
-    const tecla = ev => { if (ev.key === 'Escape') cerrarPop(); };
+    let ctl = null;
+    function cerrarPop() { if (ctl) { ctl.cerrar(); ctl = null; } }
     function abrirFiltro(k, boton) {
       cerrarPop();
       const c = cols.find(x => x.k === k); if (!c) return;
       const todas = opciones(filtrar(est.filas, cols, est.filtros, k), c);
-      const sel = new Set(est.filtros[k] ? [...est.filtros[k]].filter(t => todas.includes(t)) : todas);
-      let buscado = '';
-      pop = document.createElement('div'); pop.className = 'fil-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Filtro: ' + c.titulo);
-      pop.innerHTML = '<input type="search" class="fil-q" placeholder="Buscar…" autocomplete="off"><label class="fil-todo"><input type="checkbox" data-todo> <span>(Seleccionar todo)</span></label>'
-        + '<div class="fil-lista"></div><div class="fil-pie"><button type="button" class="btn" data-ok>Aplicar</button><button type="button" class="btn" data-borrar>Quitar filtro</button></div>';
-      document.body.appendChild(pop);
-      const r = boton.getBoundingClientRect();
-      pop.style.top = Math.min(r.bottom + 4, window.innerHeight - 340) + 'px';
-      pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 260)) + 'px';
-      const visibles = () => todas.filter(t => coincide(t, buscado));
-      function lista() {
-        const v = visibles(), mostrar = v.slice(0, MAX_OPCIONES);
-        pop.querySelector('.fil-lista').innerHTML = mostrar.map(t => '<label><input type="checkbox" data-v="' + esc(t) + '"' + (sel.has(t) ? ' checked' : '') + '> <span>' + (t === '' ? '(vacío)' : esc(t)) + '</span></label>').join('')
-          + (v.length > MAX_OPCIONES ? '<div class="nota" style="margin:6px 4px">Hay ' + v.length + ' valores: escribí en el buscador para acotar.</div>' : '') + (v.length ? '' : '<div class="nota" style="margin:6px 4px">Sin coincidencias.</div>');
-        const t = pop.querySelector('[data-todo]'); t.checked = v.length > 0 && v.every(x => sel.has(x)); t.indeterminate = !t.checked && v.some(x => sel.has(x));
-      }
-      lista();
-      pop.querySelector('.fil-q').addEventListener('input', ev => { buscado = ev.target.value; lista(); });
-      pop.querySelector('[data-todo]').addEventListener('change', ev => { visibles().forEach(t => (ev.target.checked ? sel.add(t) : sel.delete(t))); lista(); });
-      pop.querySelector('.fil-lista').addEventListener('change', ev => { const t = ev.target.dataset.v; if (t === undefined) return; ev.target.checked ? sel.add(t) : sel.delete(t); lista(); });
-      pop.querySelector('[data-ok]').addEventListener('click', () => { if (sel.size === todas.length) delete est.filtros[k]; else est.filtros[k] = new Set(sel); pintar(); });
-      pop.querySelector('[data-borrar]').addEventListener('click', () => { delete est.filtros[k]; pintar(); });
-      document.addEventListener('mousedown', fuera, true); document.addEventListener('keydown', tecla, true);
-      pop.querySelector('.fil-q').focus();
+      ctl = filtroPopup({ boton, titulo: c.titulo, opciones: todas, seleccion: est.filtros[k] ? [...est.filtros[k]].filter(t => todas.includes(t)) : null, esc,
+        alAplicar: sel => { if (sel) est.filtros[k] = new Set(sel); else delete est.filtros[k]; pintar(); } });
     }
 
+    /* Si ya había una tabla en este mismo elemento (pasa al ir y volver entre solapas), se sueltan sus eventos y su ventana de filtro: si no, se acumulan y cada clic lo atienden todas. */
+    const ligados = [], on = (tipo, f) => { $el.addEventListener(tipo, f); ligados.push([tipo, f]); };
+    if ($el._rrhhTablaOff) $el._rrhhTablaOff();
+    $el._rrhhTablaOff = () => { cerrarPop(); ligados.forEach(([t, f]) => $el.removeEventListener(t, f)); };
     /* ---- eventos (delegados: el contenido se vuelve a pintar) ---- */
-    $el.addEventListener('click', ev => {
+    on('click', ev => {
       const acc = ev.target.closest('[data-acc]'); if (acc) { acc.dataset.acc === 'limpiar' ? limpiarFiltros() : ajustarTodas(); return; }
       const fil = ev.target.closest('[data-fil]'); if (fil) { abrirFiltro(fil.dataset.fil, fil); return; }
       const ord = ev.target.closest('[data-ord]');
@@ -217,11 +233,11 @@
         pintar();
       }
     });
-    $el.addEventListener('dblclick', ev => {
+    on('dblclick', ev => {
       const r = ev.target.closest('[data-res]'); if (!r) return;
       const c = cols.find(x => x.k === r.dataset.res); est.anchos[c.k] = autoAncho(c, filtradas()); guardar(); pintar();
     });
-    $el.addEventListener('mousedown', ev => {
+    on('mousedown', ev => {
       const r = ev.target.closest('[data-res]'); if (!r || ev.detail > 1) return;
       ev.preventDefault();
       const c = cols.find(x => x.k === r.dataset.res), x0 = ev.clientX, w0 = ancho(c);
@@ -248,5 +264,5 @@
     };
   }
 
-  return { crear, _logica: logica };
+  return { crear, filtroPopup, _logica: logica };
 });
