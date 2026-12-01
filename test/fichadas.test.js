@@ -248,3 +248,18 @@ test('anomaliasDe: la ausencia sin justificar aparece; con novedad, no', () => {
   assert.deepStrictEqual(F.anomaliasDe({ ...diaAn([]), justificacion: 'Enfermedad' }).items, []);
 });
 
+
+test('salidaSinExtras: con extras no aprobadas la salida del .txt es el fin del tramo normal; la real no se toca', () => {
+  const op = { fecha: LUN, horas: ['08:00', '17:40'], horario: HOR, unidad: 30 };      // 17:00 es el fin del normal; trabajó 40 min más
+  const r = F.salidaSinExtras(op);
+  assert.deepEqual(r, { hora: '17:00', real: '17:40' });
+  const con = F.calcularDia({ ...op, horas: ['08:00', r.hora] });                      // con la salida ajustada ya no hay extras y lo normal queda igual
+  assert.equal(con.pagado['EXTRA 50%'] || 0, 0); assert.equal(con.pagado['NORMAL 1'], F.calcularDia(op).pagado['NORMAL 1']);
+});
+test('salidaSinExtras: no hace nada sin extras, en fin de semana, feriado, fichada única ni sin horario', () => {
+  assert.equal(F.salidaSinExtras({ fecha: LUN, horas: ['08:00', '17:05'], horario: HOR, unidad: 30 }), null);          // 5 min no son extra
+  assert.equal(F.salidaSinExtras({ fecha: SAB, horas: ['08:00', '12:00'], horario: HOR, unidad: 30 }), null);
+  assert.equal(F.salidaSinExtras({ fecha: LUN, horas: ['08:00', '18:00'], horario: HOR, unidad: 30, feriado: true }), null);
+  assert.equal(F.salidaSinExtras({ fecha: LUN, horas: ['17:40'], horario: HOR, unidad: 30 }), null);
+  assert.equal(F.salidaSinExtras({ fecha: LUN, horas: ['08:00', '18:00'], horario: null, unidad: 30 }), null);
+});
