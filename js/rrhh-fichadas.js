@@ -116,6 +116,25 @@
     return res;
   }
   /**
+   * Salida que deja exactamente `aprobMin` minutos de extra al 50 % (aprobación parcial): se busca la hora más temprana entre el fin del tramo normal y la salida real
+   * con la que el cálculo da esa cantidad (respeta la unidad y las tolerancias del horario). Solo días de semana con al menos dos fichadas.
+   * op: lo mismo que calcularDia. → { hora, real, extras } o null si no se puede (sin extras, aprobMin >= lo calculado, o no hay una salida que dé justo eso).
+   */
+  function salidaParaExtras(op, aprobMin) {
+    const horas = (op.horas || []).slice().sort();
+    if (horas.length < 2 || op.feriado || [0, 6].includes(diaSemana(op.fecha)) || !op.horario || !(aprobMin > 0)) return null;
+    const r = calcularDia(op), prop = r.pagado['EXTRA 50%'] || 0;
+    if (!prop || r.pagado['EXTRA 100%'] || aprobMin >= prop) return null;
+    const tramos = (op.horario.dias && op.horario.dias[diaSemana(op.fecha)]) || [], base = tramos.find(t => /^NORMAL/i.test(t.tipo));
+    if (!base) return null;
+    const real = horas[horas.length - 1];
+    for (let m = hm(base.hasta); m < hm(real); m++) {
+      const c = fmt(m), q = calcularDia({ ...op, horas: [horas[0], c] });
+      if ((q.pagado['EXTRA 50%'] || 0) === aprobMin && (q.pagado[base.tipo] || 0) === (r.pagado[base.tipo] || 0)) return { hora: c, real, extras: aprobMin };
+    }
+    return null;
+  }
+  /**
    * Salida para el .txt cuando las extras de un día NO se aprobaron (0 min aprobados): Tango calcula las horas extra desde la salida real, así que la salida
    * que se manda es el FIN del tramo normal. La fichada real queda guardada tal cual; solo cambia lo que se baja en el archivo depurado.
    * Solo días de semana (sábado, domingo y feriado van por otro camino) con al menos dos fichadas. → { hora, real } o null si no hay nada que ajustar.
@@ -308,5 +327,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });

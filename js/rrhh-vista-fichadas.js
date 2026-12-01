@@ -55,6 +55,7 @@
         <label>Período<select id="fi-q"><option value="1">1ª quincena (1 al 15)</option><option value="2">2ª quincena (16 al fin)</option><option value="m">Mes completo</option></select></label>
         <label id="fi-lbl-filtro">Mostrar<select id="fi-filtro"><option value="decision">Solo lo que necesita mi decisión</option><option value="revisar">Por revisar</option><option value="extra">Extras por aprobar</option><option value="todos">Todos los días</option><option value="revisados">Ya revisados</option></select></label>
         <span class="sp"></span>
+        <button type="button" class="btn sec" id="fi-motivos-btn" title="La lista de motivos que se ofrece al resolver anomalías y corregir fichadas">Motivos</button>
         <button type="button" class="btn sec" id="fi-log" title="Todos los cambios del período: qué había antes, qué quedó, motivo, quién y cuándo">Registro de cambios (Excel)</button>
         <button type="button" class="btn sec" id="fi-xlsx">Exportar a Excel</button>
         <button type="button" class="btn" id="fi-txt">Descargar .txt depurado</button>
@@ -90,6 +91,9 @@
 
     /* ---------------- datos ---------------- */
     const rango = () => rangoDe($('fi-mes').value || mesHoy, $('fi-q').value);
+    const MOTIVOS_BASE = ['Estudios médicos 4H (pedidos por la empresa)', 'En montaje', 'Olvidó fichar', 'Falla del reloj', 'Turno médico personal', 'Trámite personal autorizado'];
+    est.motivos = MOTIVOS_BASE.map((n, i) => ({ id: 'b' + i, nombre: n, activo: true })); est.motivosDb = false;
+    const optMotivos = () => '<option value="">— Elegí el motivo —</option>' + est.motivos.filter(m => m.activo).map(m => '<option>' + esc(m.nombre) + '</option>').join('') + '<option value="__otro">Otro (escribilo en el detalle)</option>';
     async function cargar() {
       $('fi-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       const [desde, hasta] = rango();
@@ -103,6 +107,7 @@
         est.feriados = new Set(fer.map(f => f.fecha));
         est.nombres = new Map(emp.map(e => [e.legajo, e.nombre]));
         est.fichadas = fich; est.dias = new Map(dias.map(d => [d.legajo + '|' + d.fecha, d]));
+        try { const m = await traerTodo(sb, 'rrhh_motivos', '*'); if (m.length) { est.motivos = m.sort((a, b) => a.nombre.localeCompare(b.nombre)); est.motivosDb = true; } } catch (e) { /* sin tabla: lista de arranque */ }
         est.novGuard = [];     // novedades cargadas en la app (sql/rrhh_07_novedades.sql): también justifican la ausencia; si la tabla todavía no existe, se sigue sin ellas
         try { est.novGuard = await traerTodo(sb, 'rrhh_novedades_carga', '*', q => q.gte('fecha', desde).lte('fecha', hasta)); } catch (e) { /* sin tabla de novedades */ }
         est.novImp = new Map();   // novedades que ya están en Delta (las del informe «Novedades registradas» importado): también justifican la ausencia, sin subir el archivo
@@ -316,6 +321,30 @@
     const esFin = p => [0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()) || p.marcas.includes('feriado');
     const filasExtras = () => est.partes.filter(tieneExtras).filter(p => MEM.extDias === 'todos' || (MEM.extDias === 'fin' ? esFin(p) : !esFin(p))).filter(p => est.extFiltro === 'todas' || (est.extFiltro === 'pend' ? !p.revisado : p.revisado)).filter(p => est.extSemana === 'todas' || lunesDe(p.fecha) === est.extSemana)
       .map(p => ({ ...p, semana: semanaTxt(p.fecha), semanaK: lunesDe(p.fecha), estadoExtra: estadoExtra(p), alerta: alertaTxt(p) }));
+    /** Aprobación parcial: se autoriza menos de lo que propone la app → se corrige la salida (la real queda tachada con quién y cuándo) para que el día dé justo esas extras. */
+    async function parcialExtras(p, aprobMin0) {
+      try {
+        const prop = p.pagado['EXTRA 50%'] || 0;
+        if (!prop) throw new Error('Este día no tiene extras al 50 % para aprobar de a una parte.');
+        let A = aprobMin0;
+        if (A == null) {
+          const r = window.prompt('La app propone ' + horasTxt(prop) + ' h de extra (fichó ' + (p.horas || []).join(' · ') + ').\n¿Cuántas horas autorizás? (por ejemplo 1,5)', '');
+          if (r == null) return; const h = parseFloat(String(r).replace(',', '.')); if (!(h >= 0)) throw new Error('Escribí las horas autorizadas, por ejemplo 1,5.'); A = Math.round(h * 60);
+        }
+        if (A >= prop) { await decidirExtras([p], 'ap'); return; }
+        if (A === 0) { await decidirExtras([p], 'no'); return; }
+        const cfg = est.legajos.get(p.legajo) || {};
+        const sal = F.salidaParaExtras({ fecha: p.fecha, horas: p.horas, horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) }, A);
+        if (!sal) throw new Error('No encuentro una hora de salida que deje justo ' + horasTxt(A) + ' h (¿por la unidad de ' + (cfg.unidad || 30) + ' min?). Probá con un múltiplo, o ajustá la salida a mano en el día.');
+        const vig = est.fichadas.filter(f => f.legajo === p.legajo && f.fecha === p.fecha && !f.anulada).sort((a, b) => a.hora.localeCompare(b.hora)), ult = vig[vig.length - 1];
+        if (!ult || vig.length < 2) throw new Error('Hace falta entrada y salida para ajustar.');
+        const mot = 'Extras autorizadas parcialmente: ' + horasTxt(A) + ' h de ' + horasTxt(prop) + ' h';
+        await cambiarAnulada(ult.id, true, 'Reemplazada por ' + sal.hora + ' — ' + mot);
+        await agregar(p, sal.hora, 'Reemplaza a ' + ult.hora + ' — ' + mot);
+        const { data, error } = await sb.from('rrhh_partes_dia').upsert({ legajo: p.legajo, fecha: p.fecha, estado: 'revisado', extra50_aprobada_min: A, extra100_aprobada_min: 0, nota: mot, revisado_por: est.uid, revisado_en: new Date().toISOString() }, { onConflict: 'legajo,fecha' }).select();
+        if (error) throw new Error(error.message); est.dias.set(p.id, data[0]); est.sel.delete(p.id); est.abierto = null; $('fi-panel').innerHTML = ''; recalcular();
+      } catch (e) { alert('No se pudo guardar: ' + e.message); }
+    }
     async function decidirExtras(dias, modo) {
       if (!dias.length) return;
       const ahora = new Date().toISOString();
@@ -490,7 +519,7 @@
           html: p => '<input type="checkbox" data-sel="' + esc(p.id) + '"' + (est.sel.has(p.id) ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + ' aria-label="Tildar este día">' },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona,
           html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
-        { k: 'acc', titulo: '', cls: 'izq', min: 158, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : p.revisado ? btn('des', 'Deshacer', p.id) : btn('ap', 'Aprobar', p.id) + ' ' + btn('no', 'No aprobar', p.id)) },
+        { k: 'acc', titulo: '', cls: 'izq', min: 158, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : p.revisado ? btn('des', 'Deshacer', p.id) : btn('ap', 'Aprobar', p.id) + ' ' + btn('par', 'Parcial', p.id) + ' ' + btn('no', 'No aprobar', p.id)) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
         num('c50', p => p.pagado['EXTRA 50%'] || 0, 'Calc.\n50%'), num('c100', p => p.pagado['EXTRA 100%'] || 0, 'Calc.\n100%'),
@@ -554,7 +583,7 @@
       const an = ev.target.closest('button[data-an]'); if (an) { const p = est.partes.find(x => x.id === an.dataset.id); if (p) { if (an.dataset.an === 'res') abrir(p.id); else resolverAnom([p], an.dataset.an); } return; }
       const cc = ev.target.closest('button[data-cok], button[data-cdes]'); if (cc) { const clave = cc.dataset.cok || cc.dataset.cdes, i = clave.lastIndexOf('|'), f = (est.contraFilas || []).find(x => x.id === clave.slice(0, i) && x.tipo === clave.slice(i + 1)); if (f) guardarConciliacion(f, !!cc.dataset.cok); return; }
       const co = ev.target.closest('button[data-co]'); if (co) { const p = est.partes.find(x => x.id === co.dataset.co); if (p) comoRrhh(p, Number(co.dataset.min)); return; }
-      const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) decidirExtras([p], ex.dataset.ex); return; }
+      const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) { if (ex.dataset.ex === 'par') parcialExtras(p); else decidirExtras([p], ex.dataset.ex); } return; }
       const tr = ev.target.closest('tr[data-pk], td[data-pk]'); if (tr && !ev.target.closest('.th-t,.th-f,.btn-mini,input,button')) abrir(tr.dataset.pk);
     });
 
@@ -567,15 +596,15 @@
       $('fi-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>${esc(p.persona)} · legajo ${p.legajo} · ${esc(p.fecha.split('-').reverse().join('/'))} (${esc(p.dia)})</h3><button type="button" class="btn sec" id="fp-cerrar">Cerrar</button></div><div class="card-b">
         <p class="nota" style="margin-top:0">Horario <b>${esc(p.horario || 'sin horario')}</b> · ${p.marcas.length ? esc(p.marcas.map(m => (m === 'ausente' && p.justificacion ? 'Ausente — ' + p.justificacion : MARCAS[m] || m)).join(' · ')) : 'sin anormalidades'}</p>
         <table class="tbl" style="width:auto"><thead><tr><th>Hora</th><th>Origen</th><th>Estado</th><th>Quién y cuándo</th><th>Motivo</th><th></th></tr></thead><tbody>${dia.map(f => `<tr${f.anulada ? ' style="color:#8a8576"' : ''}><td>${f.anulada ? '<s>' + esc(f.hora) + '</s>' : '<b>' + esc(f.hora) + '</b>'}</td><td>${f.origen === 'tango' ? 'Tango (reloj)' : 'Agregada por RRHH'}</td><td>${f.anulada ? 'Anulada' : 'Vigente'}</td><td style="font-size:12px">${[f.origen !== 'tango' && f.creado_por ? 'Agregada por ' + esc(est.perfiles.get(f.creado_por) || 'RRHH') + (f.creado_en ? ' · ' + esc(cuando(f.creado_en)) : '') : '', f.anulada ? 'Anulada por ' + esc(est.perfiles.get(f.anulada_por) || 'RRHH') + (f.anulada_en ? ' · ' + esc(cuando(f.anulada_en)) : '') : ''].filter(Boolean).join('<br>') || '—'}</td><td>${esc(f.motivo || '')}</td><td>${puedeEditar ? (f.anulada ? '<button class="btn sec" type="button" data-acc="reactivar" data-id="' + esc(f.id) + '">Reactivar</button>' : '<button class="btn sec" type="button" data-acc="anular" data-id="' + esc(f.id) + '">Anular</button>') : ''}</td></tr>`).join('') || '<tr><td colspan="6">Sin fichadas</td></tr>'}</tbody></table>
-        ${puedeEditar ? `<div class="barra" style="margin-top:12px"><label>Agregar fichada (HH:MM)<input type="time" id="fp-hora"></label><label>Reemplaza a<select id="fp-reemplaza"><option value="">— ninguna: es una fichada nueva —</option>${dia.filter(f => !f.anulada).map(f => '<option value="' + esc(f.id) + '">' + esc(f.hora) + (f.origen === 'tango' ? ' (reloj)' : ' (agregada)') + '</option>').join('')}</select></label><label>Motivo (obligatorio)<input type="text" id="fp-motivo" size="34" placeholder="p. ej. Olvidó fichar la salida"></label><button type="button" class="btn" id="fp-agregar">Agregar</button></div>
-        ${p.sugerencias.length ? '<div class="est av">Sugerencias: ' + p.sugerencias.map((s, i) => `<button type="button" class="btn sec" data-sug="${i}">${esc(s.accion === 'agregar' ? 'Agregar ' + s.hora : 'Cambiar ' + s.de + ' por ' + s.hora)} · ${esc(s.motivo)}</button>`).join(' ') + '</div>' : ''}` : ''}
+        ${puedeEditar ? `<div class="barra" style="margin-top:12px"><label>Agregar fichada (HH:MM)<input type="time" id="fp-hora"></label><label>Reemplaza a<select id="fp-reemplaza"><option value="">— ninguna: es una fichada nueva —</option>${dia.filter(f => !f.anulada).map(f => '<option value="' + esc(f.id) + '">' + esc(f.hora) + (f.origen === 'tango' ? ' (reloj)' : ' (agregada)') + '</option>').join('')}</select></label><label>Motivo (obligatorio)<input type="text" id="fp-motivo" list="fi-motivos" size="34" placeholder="p. ej. Olvidó fichar la salida"><datalist id="fi-motivos">${est.motivos.filter(m => m.activo).map(m => '<option value="' + esc(m.nombre) + '">').join('')}</datalist></label><button type="button" class="btn" id="fp-agregar">Agregar</button></div>
+        ${p.sugerencias.length ? '<div class="est av">Sugerencias (completan Entrada/Salida de «Resolver este día»; el motivo lo elegís vos): ' + p.sugerencias.map((s, i) => `<button type="button" class="btn sec" data-sug="${i}" title="No guarda nada: solo completa la hora">${esc((/sal/i.test(s.motivo) ? 'Salida ' : 'Entrada ') + (s.de ? s.de + ' → ' : '') + s.hora)}</button>`).join(' ') + '</div>' : ''}` : ''}
         ${puedeEditar ? (() => {
           const pv = (p.previsto || '').split('–'), vig = dia.filter(f => !f.anulada), faltaMin = Math.max(0, (p.esperadoMin || 0) - ((p.pagado || {}).NORMAL || 0));
           const eIni = vig.length && (vig.length > 1 || vig[0].hora < '12:00') ? vig[0].hora : '', eFin = vig.length > 1 ? vig[vig.length - 1].hora : (vig.length === 1 && vig[0].hora >= '12:00' ? vig[0].hora : '');
           const horasFalta = faltaMin ? horasTxt(faltaMin).replace(/,00$/, '') : '';
           return '<div class="barra" style="margin-top:14px;background:#f3f6ee;padding:10px;border-radius:8px"><b style="align-self:center">Resolver este día</b>'
-            + '<label>Entrada<input type="time" id="rs-ent" value="' + attr(pv[0] || eIni) + '"></label><label>Salida<input type="time" id="rs-sal" value="' + attr(pv[1] || eFin) + '"></label>'
-            + '<label>Motivo / nota (obligatorio)<input type="text" id="rs-motivo" maxlength="200" size="26" placeholder="p. ej. En montaje"></label>'
+            + '<label>Entrada<input type="time" id="rs-ent" value="' + attr(!eIni || p.marcas.includes('tarde') ? (pv[0] || eIni) : eIni) + '"></label><label>Salida<input type="time" id="rs-sal" value="' + attr(!eFin || p.marcas.includes('salida_temprana') ? (pv[1] || eFin) : eFin) + '"></label>'
+            + '<label>Motivo (obligatorio)<select id="rs-motivo" style="min-width:210px">' + optMotivos() + '</select></label><label>Detalle (opcional)<input type="text" id="rs-detalle" maxlength="120" size="22" placeholder="p. ej. obra Montevideo"></label>'
             + '<button type="button" class="btn" id="rs-horario" title="Fuerza la entrada y la salida a estas horas (las que había quedan tachadas con quién y cuándo) y deja el día resuelto. Las horas cuentan como trabajadas y salen en el .txt">Cargar este horario</button>'
             + '<div style="flex-basis:100%;height:0"></div><span style="align-self:center;font-size:12.5px">Si no corresponde cargar horas, cargá las que faltan como novedad:</span>'
             + '<label>Horas<input type="text" id="rs-horas" inputmode="decimal" style="width:70px" value="' + attr(horasFalta) + '"></label>'
@@ -584,7 +613,7 @@
             + '<button type="button" class="btn sec" id="rs-inj" title="Carga HSINJ por esas horas (ausente injustificado)">Injustificadas</button></div>';
         })() : ''}
         <div class="barra" style="margin-top:14px"><label>Extra 50 % aprobada (min)<input type="number" min="0" step="1" id="fp-a50" value="${a50}"${ed}></label><label>Extra 100 % aprobada (min)<input type="number" min="0" step="1" id="fp-a100" value="${a100}"${ed}></label>
-          <label>Nota<input type="text" id="fp-nota" size="34" value="${esc((est.dias.get(p.id) || {}).nota || '')}"${ed}></label>${puedeEditar ? '<button type="button" class="btn" id="fp-revisar">Guardar y marcar revisado</button>' : ''}</div>
+          <label>Nota<input type="text" id="fp-nota" size="34" value="${esc((est.dias.get(p.id) || {}).nota || '')}"${ed}></label>${puedeEditar ? '<button type="button" class="btn" id="fp-revisar">Guardar y marcar revisado</button><button type="button" class="btn sec" id="fp-ajustar" title="Si autorizás menos que lo propuesto: corrige la hora de salida para que dé justo esos minutos (la real queda tachada)">Ajustar la salida a lo aprobado</button>' : ''}</div>
         ${p.cambios.modificado ? '<div class="est av" style="margin-top:12px"><b>Modificado.</b> Qué había antes y qué cambió:<br>' + p.cambios.lineas.map(esc).join('<br>') + '</div>' : ''}
         ${puedeEditar && N ? `<div class="barra" style="margin-top:14px"><b>Cargar novedad de este día</b>
           <label>Empresa<select id="fp-nemp">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
@@ -605,6 +634,10 @@
       const reloj = (est.fichadas.find(f => f.reloj) || {}).reloj || 'NEXOF';
       await guardarFichada({ legajo: p.legajo, fecha: p.fecha, hora, codigo: F.codigoFichador(p.legajo), reloj, origen: 'manual', motivo: motivo.trim(), anulada: false });
     }
+    function motivoPanel() {
+      const m = ($('rs-motivo').value || ''), d = ($('rs-detalle').value || '').trim();
+      if (!m || (m === '__otro' && !d)) return ''; return (m === '__otro' ? d : m + (d ? ' — ' + d : '')).slice(0, 200);
+    }
     async function marcarResuelto(p, resolucion, motivo) {
       const { data, error } = await sb.from('rrhh_partes_dia').upsert({ legajo: p.legajo, fecha: p.fecha, resolucion, motivo, resuelto_por: est.uid, resuelto_en: new Date().toISOString() }, { onConflict: 'legajo,fecha' }).select();
       if (error) throw new Error(error.message); if (data && data[0]) est.dias.set(p.id, data[0]);
@@ -615,14 +648,42 @@
       if (error) throw new Error(error.message);
       const i = est.fichadas.findIndex(x => x.id === id); if (i >= 0 && data[0]) est.fichadas[i] = data[0];
     }
+    function abrirMotivos() {
+      est.abierto = null;
+      $('fi-panel').innerHTML = '<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Motivos</h3><button type="button" class="btn sec" data-mt="cerrar">Cerrar</button></div>'
+        + '<p class="nota" style="margin-top:0">Esta es la lista que se ofrece al resolver anomalías y al corregir fichadas. Un motivo desactivado deja de ofrecerse, pero los ya cargados se conservan.'
+        + (est.motivosDb ? '' : ' <b>Todavía no se corrió <code>sql/rrhh_25_motivos.sql</code>: se usa la lista de arranque y no se pueden agregar ni desactivar.</b>') + '</p>'
+        + '<table class="tbl" style="width:auto"><tbody>' + est.motivos.map(m => '<tr' + (m.activo ? '' : ' style="color:#8a8576"') + '><td>' + esc(m.nombre) + '</td><td>' + (m.activo ? 'Activo' : 'Desactivado') + '</td><td>'
+          + (puedeEditar && est.motivosDb ? '<button type="button" class="btn-mini" data-mt="' + (m.activo ? 'off' : 'on') + '" data-id="' + esc(String(m.id)) + '">' + (m.activo ? 'Desactivar' : 'Activar') + '</button>' : '') + '</td></tr>').join('') + '</tbody></table>'
+        + (puedeEditar && est.motivosDb ? '<div class="barra" style="margin-top:12px"><label>Motivo nuevo<input type="text" id="mt-nuevo" maxlength="80" size="40" placeholder="p. ej. Capacitación pedida por 4H"></label><button type="button" class="btn" data-mt="agregar">Agregar motivo</button></div>' : '') + '</div>';
+      $('fi-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    $('fi-motivos-btn').addEventListener('click', abrirMotivos);
+    $('fi-panel').addEventListener('click', async ev => {
+      const b = ev.target.closest('button[data-mt]'); if (!b) return;
+      try {
+        if (b.dataset.mt === 'cerrar') { $('fi-panel').innerHTML = ''; return; }
+        if (b.dataset.mt === 'agregar') {
+          const n = ($('mt-nuevo').value || '').trim().replace(/\s+/g, ' '); if (n.length < 2) throw new Error('Escribí el motivo.');
+          if (est.motivos.some(m => m.nombre.toLowerCase() === n.toLowerCase())) throw new Error('Ese motivo ya está en la lista.');
+          const { data, error } = await sb.from('rrhh_motivos').insert({ nombre: n }).select(); if (error) throw new Error(error.message);
+          est.motivos.push(data[0]); est.motivos.sort((a, c) => a.nombre.localeCompare(c.nombre));
+        } else {
+          const { data, error } = await sb.from('rrhh_motivos').update({ activo: b.dataset.mt === 'on' }).eq('id', b.dataset.id).select(); if (error) throw new Error(error.message);
+          const i = est.motivos.findIndex(m => String(m.id) === b.dataset.id); if (i >= 0 && data[0]) est.motivos[i] = data[0];
+        }
+        abrirMotivos();
+      } catch (e) { alert('No se pudo guardar: ' + e.message); }
+    });
     $('fi-panel').addEventListener('change', ev => { if (ev.target.id === 'fp-nemp') { const c = $('fp-ncod'); if (c) c.innerHTML = C.opciones(C.lista(ev.target.value), '', esc); } });
     $('fi-panel').addEventListener('click', async ev => {
       const b = ev.target.closest('button'); if (!b || !est.abierto) return;
       const p = est.partes.find(x => x.id === est.abierto);
       try {
         if (b.id === 'fp-cerrar') { est.abierto = null; $('fi-panel').innerHTML = ''; return; }
+        if (b.id === 'fp-ajustar') { await parcialExtras(p, Math.max(0, parseInt($('fp-a50').value, 10) || 0)); return; }
         if (b.id === 'rs-horario') {
-          const ent = $('rs-ent').value, sal = $('rs-sal').value, mot = ($('rs-motivo').value || '').trim();
+          const ent = $('rs-ent').value, sal = $('rs-sal').value, mot = motivoPanel();
           if (!ent && !sal) throw new Error('Indicá la entrada y/o la salida.'); if (!mot) throw new Error('El motivo es obligatorio.');
           const vig = est.fichadas.filter(f => f.legajo === p.legajo && f.fecha === p.fecha && !f.anulada).sort((x, y) => x.hora.localeCompare(y.hora));
           const cEnt = vig.length && (vig.length > 1 || vig[0].hora < '12:00') ? vig[0] : null, cSal = vig.length > 1 ? vig[vig.length - 1] : (vig.length === 1 && vig[0].hora >= '12:00' ? vig[0] : null);
@@ -633,7 +694,7 @@
           }
           await marcarResuelto(p, 'completada', mot);
         } else if (b.id === 'rs-just' || b.id === 'rs-inj') {
-          const inj = b.id === 'rs-inj', mot = ($('rs-motivo').value || '').trim(); if (!mot) throw new Error('El motivo es obligatorio.');
+          const inj = b.id === 'rs-inj', mot = motivoPanel(); if (!mot) throw new Error('El motivo es obligatorio.');
           const cod = inj ? 'HSINJ' : ($('rs-cod') && $('rs-cod').value); if (!cod) throw new Error('Elegí el código.');
           const n = N.normalizar({ empresa: '4H', fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: $('rs-horas').value, valor: '', observaciones: mot.slice(0, 200), origen: 'fichadas' });
           const errs = N.validar(n); if (errs.length) { alert(errs.join(' ')); return; }
@@ -649,9 +710,7 @@
             await agregar(p, hora, 'Reemplaza a ' + orig.hora + ' — ' + motivo);
           } else await agregar(p, hora, motivo);
         }
-        else if (b.dataset.sug != null) { const s = p.sugerencias[+b.dataset.sug];
-          if (s.accion === 'reemplazar') { const o = est.fichadas.find(f => f.legajo === p.legajo && f.fecha === p.fecha && f.hora === s.de && !f.anulada); if (o) await cambiarAnulada(o.id, true, s.motivo); }
-          await agregar(p, s.hora, s.motivo); }
+        else if (b.dataset.sug != null) { const sg = p.sugerencias[+b.dataset.sug], campo = $(/sal/i.test(sg.motivo) ? 'rs-sal' : 'rs-ent'); if (campo) campo.value = sg.hora; const m = $('rs-motivo'); if (m) m.focus(); return; }
         else if (b.dataset.acc === 'anular') { const m = window.prompt('Motivo para anular esta fichada (obligatorio):'); if (!m || !m.trim()) return; await cambiarAnulada(b.dataset.id, true, m.trim()); }
         else if (b.dataset.acc === 'reactivar') await cambiarAnulada(b.dataset.id, false);
         else if (b.id === 'fp-nov') {
