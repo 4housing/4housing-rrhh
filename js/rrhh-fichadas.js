@@ -71,6 +71,7 @@
     const desc = h.descanso ? [hm(h.descanso.desde), hm(h.descanso.desde) + (h.descanso.minutos || 60)] : null;
     const descEn = (a, b) => (desc ? solape(a, b, desc[0], desc[1]) : 0);
     if (base && !op.feriado) res.esperadoMin = (hm(base.hasta) - hm(base.desde)) - descEn(hm(base.desde), hm(base.hasta));
+    if (base && !op.feriado) res.previsto = base.desde + '–' + base.hasta;   // también en las ausencias: de ahí sale la hora sugerida
 
     if (!horas.length) { if (res.esperadoMin > 0 && !op.feriado) res.marcas.push('ausente'); return res; }
     if (horas.length === 1) {
@@ -98,7 +99,7 @@
       sumar(base.tipo, completo ? res.esperadoMin || real : redondearAbajo(real, unidad));
       res.previsto = base.desde + '–' + base.hasta;
       if (e > bd + tolD) { res.marcas.push('tarde'); res.tardeMin = e - bd; res.sugerencias.push({ accion: 'reemplazar', de: res.entrada, hora: base.desde, motivo: 'Llegada tarde perdonada' }); }
-      if (s < bh - tH) { res.marcas.push('salida_temprana'); res.tempranoMin = bh - s; }
+      if (s < bh - tH) { res.marcas.push('salida_temprana'); res.tempranoMin = bh - s; res.sugerencias.push({ accion: 'reemplazar', de: res.salida, hora: h.salidaSugerida && hm(h.salidaSugerida) > s ? h.salidaSugerida : base.hasta, motivo: 'Salida temprana perdonada' }); }
     }
     // tramos extra y tramos «normal» adicionales: minutos dentro del tramo (con la tolerancia de inicio) redondeados a la unidad
     for (const t of tramos.filter(x => x !== base)) {

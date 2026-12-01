@@ -390,12 +390,7 @@
         + (puedeEditar ? '<div class="barra"><label>Motivo (obligatorio)<input type="text" id="an-motivo" maxlength="200" size="26" value="' + attr(est.anoMotivo) + '" placeholder="p. ej. Turno médico"></label>'
           + '<label>Autorizó (supervisor)<input type="text" id="an-autorizo" maxlength="100" size="16" value="' + attr(est.anoAutorizo) + '"></label>'
           + '<label>Fecha de la autorización<input type="date" id="an-fecha" value="' + (est.anoFecha || hoyIso) + '"></label></div>'
-          + '<div class="barra" title="Solo para justificar ausencias: se carga una novedad para Delta con el motivo"><b style="align-self:center">Ausencias:</b>'
-          + '<label>Código de la novedad<select id="an-codigo" style="min-width:190px">' + (C ? C.opciones(C.paraJustificar(est.anoEmp, F.JUSTIFICACION), est.anoCodigo, esc) : '') + '</select></label>'
-          + '<label>Cantidad por día (horas, o 1 si el código es en días)<input type="text" id="an-horas" inputmode="decimal" style="width:80px" value="' + attr(est.anoHoras) + '" placeholder="las del horario"></label>'
-          + '<label>Empresa<select id="an-emp">' + (N ? Object.entries(N.EMPRESAS).map(([k, v]) => op(k, v, est.anoEmp)).join('') : '') + '</select></label><span class="sp"></span>'
-          + '<button type="button" class="btn" data-fa="just"' + (sel ? '' : ' disabled') + ' title="La anomalía queda justificada: no vuelve a pedir decisión. Hace falta motivo y quién autorizó. En las ausencias, además carga la novedad (código y horas) para Delta">Justificar los tildados (' + sel + ')</button>'
-          + '<button type="button" class="btn sec" data-fa="no"' + (sel ? '' : ' disabled') + ' title="Queda registrado que se vio y no se justifica. En las ausencias significa que quedan injustificadas: no se computan las horas y no se carga nada en Delta">Rechazar / dejar injustificada</button>'
+          + '<div class="barra">'
           + '<button type="button" class="btn sec" data-fa="comp"' + (sel ? '' : ' disabled') + ' title="Agrega la fichada que falta con la hora sugerida (solo para fichada única). Hace falta motivo">Completar los tildados</button></div>' : '')
         + '<div class="est" id="an-msg" style="margin-bottom:8px"></div>';
     }
@@ -405,7 +400,7 @@
         { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.selA.has(p.id) ? 'tildado' : ''), valor: p => (est.selA.has(p.id) ? 0 : 1),
           html: p => '<input type="checkbox" data-sela="' + esc(p.id) + '"' + (est.selA.has(p.id) ? ' checked' : '') + (puedeEditar && p.pendAn ? '' : ' disabled') + ' aria-label="Tildar este día">' },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona, html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
-        { k: 'acc', titulo: '', cls: 'izq', min: 236, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('just', 'Justificar', p.id, p.esAus ? 'Carga una novedad para Delta con el código y las horas de arriba' : '') + btn('no', p.esAus ? 'Injustificada' : 'Rechazar', p.id, p.esAus ? 'No se computan las horas y no se carga nada en Delta' : '')) },
+        { k: 'acc', titulo: '', cls: 'izq', min: 150, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('res', 'Resolver', p.id, 'Abre el día: forzar entrada/salida, o cargar las horas como justificadas o injustificadas')) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
         { k: 'anom', titulo: 'Anomalía', cls: 'izq', min: 150, fijo: true, texto: p => p.anom, html: p => '<span title="' + attr((p.anomLargo ? p.anomLargo + '\n' : '') + (p.previstoTxt ? 'Horario previsto: ' + p.previstoTxt : '')) + '">' + esc(p.anom) + '</span>' },
@@ -414,9 +409,8 @@
       est.gridAn = Tabla.crear({ el: $('fi-tabla'), id: 'fichadas-anomalias-v1', compacta: true, columnas: cols, esc, filaAttrs: p => 'data-pk="' + esc(p.id) + '" style="cursor:pointer' + (p.pendAn ? ';background:#fbf6e6' : '') + '"',
         pie: rows => ['', 'TOTAL · ' + rows.length + ' días', '', '', '', '', ''] });
       est.gridAn.render(filasAnom()); barraAnom();
-      $('fi-nota').innerHTML = '<b>Cómo se resuelve:</b> cada fila es un día con una sola fichada, llegada tarde o salida temprana. Completá <b>Motivo</b> y <b>Autorizó</b> arriba (una vez) y usá los botones de la fila: <b>Completar</b> agrega la fichada que falta (con la hora sugerida del horario; queda como «Modificado»), '
-        + '<b>Justificar</b> registra que el supervisor lo autorizó y <b>Rechazar</b> que se vio y no se justifica; ambos sacan la anomalía de pendientes. <b>Ausencias:</b> «Justificar» carga una novedad para Delta (con el código y las horas de la segunda fila de campos) y la ausencia pasa a justificada; «Injustificada» no carga nada: esas horas simplemente no se computan. Para varios a la vez, tildalos. «Planilla para el supervisor» baja un Excel para que lo autorice y firme. '
-        + 'Esto registra la decisión en la app; cómo se refleja en Delta (por ejemplo con una novedad de horas justificadas) está pendiente de confirmar con RRHH. Pasá el cursor por la anomalía para ver el horario previsto.';
+      $('fi-nota').innerHTML = '<b>Cómo se resuelve:</b> cada fila es un día con una anomalía. <b>Resolver</b> abre el día (lo mismo se hace desde el Calendario): ahí <b>forzás la entrada y/o la salida</b> a la hora que quieras (viene sugerida la del horario; lo que había queda tachado con quién y cuándo) y escribís el motivo, por ejemplo «En montaje»: las horas cuentan como trabajadas y salen en el .txt. '
+        + 'Si no corresponde cargar horas, cargás las que faltan como novedad <b>Justificadas</b> (código HSJUS u otro) o <b>Injustificadas</b> (HSINJ), para Delta. <b>Completar</b> agrega de golpe la fichada que falta con la hora sugerida (podés tildar varios). «Planilla para el supervisor» baja un Excel con las pendientes. Cómo toma Delta las novedades de horas justificadas está pendiente de confirmar con RRHH.';
     }
     async function resolverAnom(dias, modo) {
       const motivo = (est.anoMotivo || '').trim(), aut = (est.anoAutorizo || '').trim(), fec = est.anoFecha || hoyIso;
@@ -557,7 +551,7 @@
       else if (b.id === 'fi-bulk-fer') marcarFeriados();
     });
     $('fi-tabla').addEventListener('click', ev => {
-      const an = ev.target.closest('button[data-an]'); if (an) { const p = est.partes.find(x => x.id === an.dataset.id); if (p) resolverAnom([p], an.dataset.an); return; }
+      const an = ev.target.closest('button[data-an]'); if (an) { const p = est.partes.find(x => x.id === an.dataset.id); if (p) { if (an.dataset.an === 'res') abrir(p.id); else resolverAnom([p], an.dataset.an); } return; }
       const cc = ev.target.closest('button[data-cok], button[data-cdes]'); if (cc) { const clave = cc.dataset.cok || cc.dataset.cdes, i = clave.lastIndexOf('|'), f = (est.contraFilas || []).find(x => x.id === clave.slice(0, i) && x.tipo === clave.slice(i + 1)); if (f) guardarConciliacion(f, !!cc.dataset.cok); return; }
       const co = ev.target.closest('button[data-co]'); if (co) { const p = est.partes.find(x => x.id === co.dataset.co); if (p) comoRrhh(p, Number(co.dataset.min)); return; }
       const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) decidirExtras([p], ex.dataset.ex); return; }
@@ -575,6 +569,20 @@
         <table class="tbl" style="width:auto"><thead><tr><th>Hora</th><th>Origen</th><th>Estado</th><th>Quién y cuándo</th><th>Motivo</th><th></th></tr></thead><tbody>${dia.map(f => `<tr${f.anulada ? ' style="color:#8a8576"' : ''}><td>${f.anulada ? '<s>' + esc(f.hora) + '</s>' : '<b>' + esc(f.hora) + '</b>'}</td><td>${f.origen === 'tango' ? 'Tango (reloj)' : 'Agregada por RRHH'}</td><td>${f.anulada ? 'Anulada' : 'Vigente'}</td><td style="font-size:12px">${[f.origen !== 'tango' && f.creado_por ? 'Agregada por ' + esc(est.perfiles.get(f.creado_por) || 'RRHH') + (f.creado_en ? ' · ' + esc(cuando(f.creado_en)) : '') : '', f.anulada ? 'Anulada por ' + esc(est.perfiles.get(f.anulada_por) || 'RRHH') + (f.anulada_en ? ' · ' + esc(cuando(f.anulada_en)) : '') : ''].filter(Boolean).join('<br>') || '—'}</td><td>${esc(f.motivo || '')}</td><td>${puedeEditar ? (f.anulada ? '<button class="btn sec" type="button" data-acc="reactivar" data-id="' + esc(f.id) + '">Reactivar</button>' : '<button class="btn sec" type="button" data-acc="anular" data-id="' + esc(f.id) + '">Anular</button>') : ''}</td></tr>`).join('') || '<tr><td colspan="6">Sin fichadas</td></tr>'}</tbody></table>
         ${puedeEditar ? `<div class="barra" style="margin-top:12px"><label>Agregar fichada (HH:MM)<input type="time" id="fp-hora"></label><label>Reemplaza a<select id="fp-reemplaza"><option value="">— ninguna: es una fichada nueva —</option>${dia.filter(f => !f.anulada).map(f => '<option value="' + esc(f.id) + '">' + esc(f.hora) + (f.origen === 'tango' ? ' (reloj)' : ' (agregada)') + '</option>').join('')}</select></label><label>Motivo (obligatorio)<input type="text" id="fp-motivo" size="34" placeholder="p. ej. Olvidó fichar la salida"></label><button type="button" class="btn" id="fp-agregar">Agregar</button></div>
         ${p.sugerencias.length ? '<div class="est av">Sugerencias: ' + p.sugerencias.map((s, i) => `<button type="button" class="btn sec" data-sug="${i}">${esc(s.accion === 'agregar' ? 'Agregar ' + s.hora : 'Cambiar ' + s.de + ' por ' + s.hora)} · ${esc(s.motivo)}</button>`).join(' ') + '</div>' : ''}` : ''}
+        ${puedeEditar ? (() => {
+          const pv = (p.previsto || '').split('–'), vig = dia.filter(f => !f.anulada), faltaMin = Math.max(0, (p.esperadoMin || 0) - ((p.pagado || {}).NORMAL || 0));
+          const eIni = vig.length && (vig.length > 1 || vig[0].hora < '12:00') ? vig[0].hora : '', eFin = vig.length > 1 ? vig[vig.length - 1].hora : (vig.length === 1 && vig[0].hora >= '12:00' ? vig[0].hora : '');
+          const horasFalta = faltaMin ? horasTxt(faltaMin).replace(/,00$/, '') : '';
+          return '<div class="barra" style="margin-top:14px;background:#f3f6ee;padding:10px;border-radius:8px"><b style="align-self:center">Resolver este día</b>'
+            + '<label>Entrada<input type="time" id="rs-ent" value="' + attr(pv[0] || eIni) + '"></label><label>Salida<input type="time" id="rs-sal" value="' + attr(pv[1] || eFin) + '"></label>'
+            + '<label>Motivo / nota (obligatorio)<input type="text" id="rs-motivo" maxlength="200" size="26" placeholder="p. ej. En montaje"></label>'
+            + '<button type="button" class="btn" id="rs-horario" title="Fuerza la entrada y la salida a estas horas (las que había quedan tachadas con quién y cuándo) y deja el día resuelto. Las horas cuentan como trabajadas y salen en el .txt">Cargar este horario</button>'
+            + '<div style="flex-basis:100%;height:0"></div><span style="align-self:center;font-size:12.5px">Si no corresponde cargar horas, cargá las que faltan como novedad:</span>'
+            + '<label>Horas<input type="text" id="rs-horas" inputmode="decimal" style="width:70px" value="' + attr(horasFalta) + '"></label>'
+            + (C ? '<label>Código si es justificada<select id="rs-cod">' + C.opciones(C.paraJustificar('4H', F.JUSTIFICACION), 'HSJUS', esc) + '</select></label>' : '')
+            + '<button type="button" class="btn sec" id="rs-just" title="Carga la novedad con ese código (se suma como horas justificadas, ausente justificado)">Justificadas</button>'
+            + '<button type="button" class="btn sec" id="rs-inj" title="Carga HSINJ por esas horas (ausente injustificado)">Injustificadas</button></div>';
+        })() : ''}
         <div class="barra" style="margin-top:14px"><label>Extra 50 % aprobada (min)<input type="number" min="0" step="1" id="fp-a50" value="${a50}"${ed}></label><label>Extra 100 % aprobada (min)<input type="number" min="0" step="1" id="fp-a100" value="${a100}"${ed}></label>
           <label>Nota<input type="text" id="fp-nota" size="34" value="${esc((est.dias.get(p.id) || {}).nota || '')}"${ed}></label>${puedeEditar ? '<button type="button" class="btn" id="fp-revisar">Guardar y marcar revisado</button>' : ''}</div>
         ${p.cambios.modificado ? '<div class="est av" style="margin-top:12px"><b>Modificado.</b> Qué había antes y qué cambió:<br>' + p.cambios.lineas.map(esc).join('<br>') + '</div>' : ''}
@@ -597,6 +605,10 @@
       const reloj = (est.fichadas.find(f => f.reloj) || {}).reloj || 'NEXOF';
       await guardarFichada({ legajo: p.legajo, fecha: p.fecha, hora, codigo: F.codigoFichador(p.legajo), reloj, origen: 'manual', motivo: motivo.trim(), anulada: false });
     }
+    async function marcarResuelto(p, resolucion, motivo) {
+      const { data, error } = await sb.from('rrhh_partes_dia').upsert({ legajo: p.legajo, fecha: p.fecha, resolucion, motivo, resuelto_por: est.uid, resuelto_en: new Date().toISOString() }, { onConflict: 'legajo,fecha' }).select();
+      if (error) throw new Error(error.message); if (data && data[0]) est.dias.set(p.id, data[0]);
+    }
     async function cambiarAnulada(id, anulada, motivo) {
       const upd = anulada ? { anulada: true, motivo, anulada_por: est.uid, anulada_en: new Date().toISOString() } : { anulada: false, anulada_por: null, anulada_en: null };
       const { data, error } = await sb.from('rrhh_fichadas').update(upd).eq('id', id).select();
@@ -609,7 +621,27 @@
       const p = est.partes.find(x => x.id === est.abierto);
       try {
         if (b.id === 'fp-cerrar') { est.abierto = null; $('fi-panel').innerHTML = ''; return; }
-        if (b.id === 'fp-agregar') {
+        if (b.id === 'rs-horario') {
+          const ent = $('rs-ent').value, sal = $('rs-sal').value, mot = ($('rs-motivo').value || '').trim();
+          if (!ent && !sal) throw new Error('Indicá la entrada y/o la salida.'); if (!mot) throw new Error('El motivo es obligatorio.');
+          const vig = est.fichadas.filter(f => f.legajo === p.legajo && f.fecha === p.fecha && !f.anulada).sort((x, y) => x.hora.localeCompare(y.hora));
+          const cEnt = vig.length && (vig.length > 1 || vig[0].hora < '12:00') ? vig[0] : null, cSal = vig.length > 1 ? vig[vig.length - 1] : (vig.length === 1 && vig[0].hora >= '12:00' ? vig[0] : null);
+          for (const [nueva, cur] of [[ent, cEnt], [sal, cSal]]) {
+            if (!nueva || (cur && cur.hora === nueva)) continue;
+            if (cur) { await cambiarAnulada(cur.id, true, 'Reemplazada por ' + nueva + ' — ' + mot); await agregar(p, nueva, 'Reemplaza a ' + cur.hora + ' — ' + mot); }
+            else await agregar(p, nueva, mot);
+          }
+          await marcarResuelto(p, 'completada', mot);
+        } else if (b.id === 'rs-just' || b.id === 'rs-inj') {
+          const inj = b.id === 'rs-inj', mot = ($('rs-motivo').value || '').trim(); if (!mot) throw new Error('El motivo es obligatorio.');
+          const cod = inj ? 'HSINJ' : ($('rs-cod') && $('rs-cod').value); if (!cod) throw new Error('Elegí el código.');
+          const n = N.normalizar({ empresa: '4H', fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: $('rs-horas').value, valor: '', observaciones: mot.slice(0, 200), origen: 'fichadas' });
+          const errs = N.validar(n); if (errs.length) { alert(errs.join(' ')); return; }
+          if (N.duplicada(n, est.novGuard) && !window.confirm('Ya hay una novedad ' + n.codigo + ' ese día para ese legajo. ¿Cargar otra igual?')) return;
+          const { data, error } = await sb.from('rrhh_novedades_carga').insert(n).select(); if (error) throw new Error(error.message);
+          est.novGuard.push(data[0]);
+          await marcarResuelto(p, inj ? 'no_justificada' : 'justificada', mot);
+        } else if (b.id === 'fp-agregar') {
           const rid = $('fp-reemplaza') && $('fp-reemplaza').value, hora = $('fp-hora').value, motivo = ($('fp-motivo').value || '').trim(), orig = rid ? est.fichadas.find(f => String(f.id) === String(rid)) : null;
           if (orig) {      // reemplazo: la original queda tachada (anulada, con quién y cuándo) y la nueva queda cargada con su motivo y su autor
             if (!hora) throw new Error('Indicá la hora nueva.'); if (!motivo) throw new Error('El motivo es obligatorio.');
