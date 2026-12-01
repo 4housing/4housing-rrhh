@@ -7,7 +7,8 @@
      · normal    → HSTRA (horas trabajadas) de RRHH ≠ horas normales del parte
      · extra     → HRSEX1 (extra 50 %) de RRHH ≠ extras de lunes a viernes del parte (aprobadas si ya se decidió; si no, las calculadas). Sábado, domingo y
                    feriado la app las paga en efectivo y no las compara: si RRHH cargó HRSEX1 ese día igual se muestra, contra 0.
-     · ausencia  → RRHH declara una ausencia o licencia (enfermedad, ART, vacaciones, injustificada…) y la app tiene horas trabajadas ese día
+     · ausencia  → RRHH declara una ausencia o licencia (enfermedad, ART, vacaciones, injustificada…) y NO le reconoce horas trabajadas ese día (sin HSTRA), pero la app
+                   sí tiene horas. Si RRHH reconoce horas trabajadas y justifica el resto del día (p. ej. 3,5 h trabajadas + 4,5 h justificadas), no es una diferencia.
      · sin_parte → RRHH tiene horas ese día y la app no tiene parte (no hay fichadas cargadas, o el día no era laborable para la app)
    Los códigos de RRHH que no son de horas ni de plata (ADELANTO, DESCADEL) se ignoran. Las horas de RRHH se pasan a minutos redondeando.
    ========================================================================== */
@@ -47,7 +48,7 @@
       const normal = (p.pagado || {})['NORMAL 1'] || 0, ex = extraSemana(p), antes = filas.length, base = { legajo: p.legajo, fecha: p.fecha, origenes: g.origenes };
       if (g.hs || normal) if (Math.abs(g.hs - normal) >= tol) empuja('normal', base, normal, g.hs, { codigos: (p.codigos || []).join(','), marcas: (p.marcas || []).join(' · ') });
       if (g.ex || ex.sem) if (Math.abs(g.ex - ex.sem) >= tol) empuja('extra', base, ex.sem, g.ex, { fin: ex.fin, marcas: (p.marcas || []).join(' · ') });
-      if (g.aus.length && normal > 0) empuja('ausencia', base, normal, 0, { codigos: [...new Set(g.aus)].join(','), marcas: (p.marcas || []).join(' · ') });
+      if (g.aus.length && normal > 0 && !g.hs) empuja('ausencia', base, normal, 0, { codigos: [...new Set(g.aus)].join(','), marcas: (p.marcas || []).join(' · ') });
       if (filas.length === antes) resumen.coinciden++;
     }
     for (const [k, g] of nov) {
