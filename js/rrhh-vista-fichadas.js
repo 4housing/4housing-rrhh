@@ -30,7 +30,7 @@
   function rangoDe(mes, q) { const [y, m] = mes.split('-').map(Number); return q === '1' ? [mes + '-01', mes + '-15'] : q === '2' ? [mes + '-16', mes + '-' + pad(finMes(y, m))] : [mes + '-01', mes + '-' + pad(finMes(y, m))]; }
   const fechaIso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
-  const MEM = { calBuscar: '', verNoFichan: false, verConciliadas: false };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
+  const MEM = { calBuscar: '', verNoFichan: false, verConciliadas: false, extDias: 'lab' };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Fichadas', 'Fichadas de Tango Fichadas: parte diario, resumen de la quincena, correcciones de RRHH y archivo depurado para Delta');
@@ -287,9 +287,9 @@
     function pintarResumen() {
       const hx = k => ({ k, tipo: 'n', texto: f => horasTxt(f[k]), valor: f => f[k] || 0 }), cnt = k => ({ k, tipo: 'n', texto: f => (f[k] ? String(f[k]) : ''), valor: f => f[k] || 0 });
       const cols = [{ k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', sticky: true, min: 60, texto: f => String(f.legajo) }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 190 }, { k: 'horario', titulo: 'Horario', cls: 'izq', texto: f => f.horario || '— sin horario —' },
-        cnt('dias'), Object.assign(hx('normalMin'), { titulo: 'Normal\n(h)' }), Object.assign(hx('extra50Min'), { titulo: 'Extra 50 %\ncalculada (h)' }), Object.assign(hx('extra100Min'), { titulo: 'Extra 100 %\ncalculada (h)' }),
-        { k: 'aprob', titulo: 'Extra\naprobada (h)', tipo: 'n', texto: f => horasTxt(f.aprob50Min + f.aprob100Min), valor: f => f.aprob50Min + f.aprob100Min },
-        Object.assign(hx('extraAutorizarMin'), { titulo: 'Extra a\nautorizar (h)' }),
+        cnt('dias'), Object.assign(hx('normalMin'), { titulo: 'Normal\n(h)' }), Object.assign(hx('sem50Min'), { titulo: 'Extra 50 %\nlun-vie (h)' }), Object.assign(hx('sem100Min'), { titulo: 'Extra 100 %\nlun-vie (h)' }), Object.assign(hx('efectivoMin'), { titulo: 'Sáb/Dom/Fer\n(h, efectivo)' }),
+        { k: 'aprob', titulo: 'Extra lun-vie\naprobada (h)', tipo: 'n', texto: f => horasTxt(f.aprob50Min + f.aprob100Min), valor: f => f.aprob50Min + f.aprob100Min },
+        Object.assign(hx('extraAutorizarMin'), { titulo: 'Extra lun-vie a\nautorizar (h)' }),
         Object.assign(cnt('extraPorAprobar'), { titulo: 'Días extra\npor aprobar' }), Object.assign(cnt('porRevisar'), { titulo: 'Días por\nrevisar' }), Object.assign(cnt('ausentesSinAviso'), { titulo: 'Ausentes\nsin aviso' }),
         Object.assign(cnt('justificados'), { titulo: 'Ausentes\njustificados' }), Object.assign(cnt('tardes'), { titulo: 'Llegadas\ntarde' }), Object.assign(cnt('fichadasUnicas'), { titulo: 'Fichadas\núnicas' }),
         { k: 'llamativo', titulo: 'Llamativo', cls: 'izq', min: 220, texto: f => f.llamativo.join(' · '), valor: f => f.llamativo.join(' ') }];
@@ -312,7 +312,8 @@
     const estadoExtra = p => (!p.revisado ? 'Pendiente' : apMin(p) === 0 ? 'No aprobada' : apMin(p) < calcMin(p) ? 'Aprobada parcial' : 'Aprobada');
     const ALERTAS = OTRAS.concat('revisar_feriado');
     const alertaTxt = p => p.marcas.filter(m => ALERTAS.includes(m)).map(m => (m === 'ausente' && p.justificacion ? 'Ausente — ' + p.justificacion : MARCAS[m] || m)).join(' · ');
-    const filasExtras = () => est.partes.filter(tieneExtras).filter(p => est.extFiltro === 'todas' || (est.extFiltro === 'pend' ? !p.revisado : p.revisado)).filter(p => est.extSemana === 'todas' || lunesDe(p.fecha) === est.extSemana)
+    const esFin = p => [0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()) || p.marcas.includes('feriado');
+    const filasExtras = () => est.partes.filter(tieneExtras).filter(p => MEM.extDias === 'todos' || (MEM.extDias === 'fin' ? esFin(p) : !esFin(p))).filter(p => est.extFiltro === 'todas' || (est.extFiltro === 'pend' ? !p.revisado : p.revisado)).filter(p => est.extSemana === 'todas' || lunesDe(p.fecha) === est.extSemana)
       .map(p => ({ ...p, semana: semanaTxt(p.fecha), semanaK: lunesDe(p.fecha), estadoExtra: estadoExtra(p), alerta: alertaTxt(p) }));
     async function decidirExtras(dias, modo) {
       if (!dias.length) return;
@@ -357,7 +358,7 @@
     function barraExtras() {
       const vis = est.gridEx ? est.gridEx.filtradas() : [], sel = selDias(), selMin = sel.reduce((n, p) => n + calcMin(p), 0), pend = vis.filter(p => !p.revisado);
       const sems = [...new Set(est.partes.filter(tieneExtras).map(p => lunesDe(p.fecha)))].sort();
-      $('fi-extrabar').innerHTML = '<label>Mostrar<select id="fx-filtro"><option value="pend">Pendientes</option><option value="hechas">Ya decididas</option><option value="todas">Todas</option></select></label>'
+      $('fi-extrabar').innerHTML = '<label>Días<select id="fx-dias"><option value="lab">Laborables (lun a vie)</option><option value="fin">Sáb, dom y feriado (efectivo)</option><option value="todos">Todos</option></select></label><label>Mostrar<select id="fx-filtro"><option value="pend">Pendientes</option><option value="hechas">Ya decididas</option><option value="todas">Todas</option></select></label>'
         + '<label>Semana<select id="fx-semana"><option value="todas">Todas</option>' + sems.map(l => '<option value="' + l + '">' + semanaTxt(l) + '</option>').join('') + '</select></label>'
         + '<button type="button" class="btn sec" data-fx="vis" title="Tilda los días que están a la vista (respeta los filtros de la tabla: persona, semana, fecha…)">Tildar los ' + vis.length + ' visibles</button>'
         + '<button type="button" class="btn sec" data-fx="visok" title="Tilda los visibles que solo tienen extras, sin ausencia, fichada única, llegada tarde, salida temprana ni feriado">Tildar los visibles sin otras alertas</button>'
@@ -365,7 +366,7 @@
         + (puedeEditar ? '<button type="button" class="btn" data-fx="ap"' + (sel.length ? '' : ' disabled') + '>Aprobar los tildados (' + sel.length + (sel.length ? ' · ' + horasTxt(selMin) + ' h' : '') + ')</button>'
           + '<button type="button" class="btn sec" data-fx="no"' + (sel.length ? '' : ' disabled') + '>No aprobar los tildados</button>'
           + (extrasComoRrhhLista().length ? '<button type="button" class="btn" data-fx="rrhh" title="Aprueba, en todos los días pendientes que RRHH ya procesó, las extras tal como las declaró RRHH (si no declaró, 0)">Aprobar como RRHH (' + extrasComoRrhhLista().length + ' días)</button>' : '') : '');
-      $('fx-filtro').value = est.extFiltro; $('fx-semana').value = est.extSemana; void pend;
+      $('fx-filtro').value = est.extFiltro; $('fx-semana').value = est.extSemana; $('fx-dias').value = MEM.extDias; void pend;
     }
     /* ---------------- resolver anomalías: fichada única, llegada tarde y salida temprana (etapa 1: las registra RRHH; el supervisor autoriza por fuera) ---------------- */
     const hoyIso = fechaIso(new Date());
@@ -503,7 +504,7 @@
       $('fi-nota').innerHTML = '<b>Cómo se aprueba:</b> cada fila es un día de una persona con horas extra (en horas; «Calc.» = calculado por la app, «Aprob.» = aprobado, 50 % / 100 %). Pasá el cursor por el nombre para ver el nombre completo y el legajo; ⚠ = tiene otra alerta (ver con el cursor). <b>Aprobar</b> / <b>No aprobar</b> decide ese día. Para varios a la vez: filtrá por persona o por semana (▾ en el título), tildá los días y usá «Aprobar los tildados». '
         + 'Para aprobar <b>solo una parte</b> de un día (por ejemplo 1 h de 2), tocá la fila: se abre el día y ahí escribís los minutos. Fondo celeste = solo extras; amarillo = además tiene otra alerta (mirala antes de aprobar). «No aprobar» deja registrado que se vio y no se paga; «Deshacer» lo vuelve a pendiente.';
     }
-    $('fi-extrabar').addEventListener('change', ev => { if (ev.target.id === 'fx-filtro' || ev.target.id === 'fx-semana') { if (ev.target.id === 'fx-filtro') est.extFiltro = ev.target.value; else est.extSemana = ev.target.value; if (est.vista === 'extras' && est.gridEx) { est.gridEx.render(filasExtras()); barraExtras(); } } });
+    $('fi-extrabar').addEventListener('change', ev => { if (ev.target.id === 'fx-filtro' || ev.target.id === 'fx-semana' || ev.target.id === 'fx-dias') { if (ev.target.id === 'fx-filtro') est.extFiltro = ev.target.value; else if (ev.target.id === 'fx-dias') MEM.extDias = ev.target.value; else est.extSemana = ev.target.value; if (est.vista === 'extras' && est.gridEx) { est.gridEx.render(filasExtras()); barraExtras(); } } });
     $('fi-extrabar').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-fx]'); if (!b || !est.gridEx) return;
       const vis = est.gridEx.filtradas(), k = b.dataset.fx;
