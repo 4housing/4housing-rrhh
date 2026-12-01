@@ -187,11 +187,11 @@
     const lim = opciones && opciones.extrasAltasMin != null ? opciones.extrasAltasMin : EXTRAS_ALTAS_MIN, m = new Map();
     for (const p of partes) {
       let r = m.get(p.legajo);
-      if (!r) m.set(p.legajo, r = { legajo: p.legajo, horario: p.horario, dias: 0, normalMin: 0, extra50Min: 0, extra100Min: 0, aprob50Min: 0, aprob100Min: 0, extraPorAprobar: 0, porRevisar: 0, ausentesSinAviso: 0, justificados: 0, tardes: 0, fichadasUnicas: 0 });
+      if (!r) m.set(p.legajo, r = { legajo: p.legajo, horario: p.horario, dias: 0, normalMin: 0, extra50Min: 0, extra100Min: 0, aprob50Min: 0, aprob100Min: 0, extraAutorizarMin: 0, extraPorAprobar: 0, porRevisar: 0, ausentesSinAviso: 0, justificados: 0, tardes: 0, fichadasUnicas: 0 });
       if (p.n >= 2) r.dias++;
       r.normalMin += p.pagado['NORMAL 1'] || 0; r.extra50Min += p.pagado['EXTRA 50%'] || 0; r.extra100Min += p.pagado['EXTRA 100%'] || 0;
       if (p.revisado) { r.aprob50Min += p.aprob50 || 0; r.aprob100Min += p.aprob100 || 0; }
-      else if (p.clase === 'extra') r.extraPorAprobar++; else if (p.clase === 'revisar') r.porRevisar++;
+      else { r.extraAutorizarMin += (p.pagado['EXTRA 50%'] || 0) + (p.pagado['EXTRA 100%'] || 0); if (p.clase === 'extra') r.extraPorAprobar++; else if (p.clase === 'revisar') r.porRevisar++; }
       if (p.marcas.includes('ausente')) { if (p.justificacion) r.justificados++; else r.ausentesSinAviso++; }
       if (p.marcas.includes('tarde')) r.tardes++;
       if (p.marcas.includes('fichada_unica')) r.fichadasUnicas++;

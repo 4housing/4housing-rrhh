@@ -287,8 +287,9 @@
     function pintarResumen() {
       const hx = k => ({ k, tipo: 'n', texto: f => horasTxt(f[k]), valor: f => f[k] || 0 }), cnt = k => ({ k, tipo: 'n', texto: f => (f[k] ? String(f[k]) : ''), valor: f => f[k] || 0 });
       const cols = [{ k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', sticky: true, min: 60, texto: f => String(f.legajo) }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 190 }, { k: 'horario', titulo: 'Horario', cls: 'izq', texto: f => f.horario || '— sin horario —' },
-        cnt('dias'), Object.assign(hx('normalMin'), { titulo: 'Normal\n(h)' }), Object.assign(hx('extra50Min'), { titulo: 'Extra\n50 % (h)' }), Object.assign(hx('extra100Min'), { titulo: 'Extra\n100 % (h)' }),
-        { k: 'aprob', titulo: 'Extra\naprobada', tipo: 'n', texto: f => horasTxt(f.aprob50Min + f.aprob100Min), valor: f => f.aprob50Min + f.aprob100Min },
+        cnt('dias'), Object.assign(hx('normalMin'), { titulo: 'Normal\n(h)' }), Object.assign(hx('extra50Min'), { titulo: 'Extra 50 %\ncalculada (h)' }), Object.assign(hx('extra100Min'), { titulo: 'Extra 100 %\ncalculada (h)' }),
+        { k: 'aprob', titulo: 'Extra\naprobada (h)', tipo: 'n', texto: f => horasTxt(f.aprob50Min + f.aprob100Min), valor: f => f.aprob50Min + f.aprob100Min },
+        Object.assign(hx('extraAutorizarMin'), { titulo: 'Extra a\nautorizar (h)' }),
         Object.assign(cnt('extraPorAprobar'), { titulo: 'Días extra\npor aprobar' }), Object.assign(cnt('porRevisar'), { titulo: 'Días por\nrevisar' }), Object.assign(cnt('ausentesSinAviso'), { titulo: 'Ausentes\nsin aviso' }),
         Object.assign(cnt('justificados'), { titulo: 'Ausentes\njustificados' }), Object.assign(cnt('tardes'), { titulo: 'Llegadas\ntarde' }), Object.assign(cnt('fichadasUnicas'), { titulo: 'Fichadas\núnicas' }),
         { k: 'llamativo', titulo: 'Llamativo', cls: 'izq', min: 220, texto: f => f.llamativo.join(' · '), valor: f => f.llamativo.join(' ') }];
@@ -331,6 +332,27 @@
         dias.forEach(p => est.sel.delete(p.id)); recalcular();
       } catch (e) { alert('No se pudo guardar: ' + e.message); }
     }
+    /** Días PENDIENTES de lunes a viernes cuyas extras se pueden aprobar «como RRHH»: RRHH ya procesó el día (tiene horas trabajadas) y la app tiene un parte con extras al 50 %.
+     *  → [{ p, min }] con min = lo que RRHH declaró de extra (0 si no declaró). Se excluyen los días con extras al 100 %, sábado, domingo y feriado. */
+    function extrasComoRrhhLista() {
+      if (!est.novRrhh || !est.novRrhh.length) return [];
+      const rr = new Map();
+      for (const n of est.novRrhh) { const c = String(n.cod_novedad || '').trim().toUpperCase(); if (c !== 'HSTRA' && c !== 'HRSEX1') continue; const k = n.legajo + '|' + String(n.fecha).slice(0, 10), x = rr.get(k) || { hs: 0, ex: 0 }; if (c === 'HSTRA') x.hs += Math.round((Number(n.cantidad) || 0) * 60); else x.ex += Math.round((Number(n.cantidad) || 0) * 60); rr.set(k, x); }
+      return est.partes.filter(p => !p.revisado && tieneExtras(p) && !((p.pagado || {})['EXTRA 100%'] > 0) && !p.marcas.includes('feriado') && ![0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()) && (rr.get(p.id) || {}).hs > 0)
+        .map(p => ({ p, min: rr.get(p.id).ex }));
+    }
+    async function aprobarComoRrhhEnBloque(items) {
+      const ahora = new Date().toISOString();
+      const filasDb = items.map(({ p, min }) => ({ legajo: p.legajo, fecha: p.fecha, estado: 'revisado', extra50_aprobada_min: min, extra100_aprobada_min: 0, nota: (est.dias.get(p.id) || {}).nota || 'Extras como las declaró RRHH', revisado_por: est.uid, revisado_en: ahora }));
+      try {
+        for (let i = 0; i < filasDb.length; i += 200) {
+          const { data, error } = await sb.from('rrhh_partes_dia').upsert(filasDb.slice(i, i + 200), { onConflict: 'legajo,fecha' }).select();
+          if (error) throw new Error(error.message);
+          (data || []).forEach(d => est.dias.set(d.legajo + '|' + d.fecha, d));
+        }
+        recalcular();
+      } catch (e) { alert('No se pudo guardar: ' + e.message); }
+    }
     const selDias = () => est.partes.filter(p => est.sel.has(p.id));
     function barraExtras() {
       const vis = est.gridEx ? est.gridEx.filtradas() : [], sel = selDias(), selMin = sel.reduce((n, p) => n + calcMin(p), 0), pend = vis.filter(p => !p.revisado);
@@ -341,7 +363,8 @@
         + '<button type="button" class="btn sec" data-fx="visok" title="Tilda los visibles que solo tienen extras, sin ausencia, fichada única, llegada tarde, salida temprana ni feriado">Tildar los visibles sin otras alertas</button>'
         + '<button type="button" class="btn sec" data-fx="nada"' + (sel.length ? '' : ' disabled') + '>Destildar todo</button><span class="sp"></span>'
         + (puedeEditar ? '<button type="button" class="btn" data-fx="ap"' + (sel.length ? '' : ' disabled') + '>Aprobar los tildados (' + sel.length + (sel.length ? ' · ' + horasTxt(selMin) + ' h' : '') + ')</button>'
-          + '<button type="button" class="btn sec" data-fx="no"' + (sel.length ? '' : ' disabled') + '>No aprobar los tildados</button>' : '');
+          + '<button type="button" class="btn sec" data-fx="no"' + (sel.length ? '' : ' disabled') + '>No aprobar los tildados</button>'
+          + (extrasComoRrhhLista().length ? '<button type="button" class="btn" data-fx="rrhh" title="Aprueba, en todos los días pendientes que RRHH ya procesó, las extras tal como las declaró RRHH (si no declaró, 0)">Aprobar como RRHH (' + extrasComoRrhhLista().length + ' días)</button>' : '') : '');
       $('fx-filtro').value = est.extFiltro; $('fx-semana').value = est.extSemana; void pend;
     }
     /* ---------------- resolver anomalías: fichada única, llegada tarde y salida temprana (etapa 1: las registra RRHH; el supervisor autoriza por fuera) ---------------- */
@@ -484,6 +507,8 @@
     $('fi-extrabar').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-fx]'); if (!b || !est.gridEx) return;
       const vis = est.gridEx.filtradas(), k = b.dataset.fx;
+      if (k === 'rrhh') { const it = extrasComoRrhhLista(); if (!it.length) return; const igual = it.filter(x => x.min === calcMin(x.p)).length, menos = it.filter(x => x.min < calcMin(x.p)).length, mas = it.filter(x => x.min > calcMin(x.p)).length, cero = it.filter(x => x.min === 0 && calcMin(x.p) > 0).length;
+        if (!window.confirm('Aprobar las extras de ' + it.length + ' días tal como las declaró RRHH:\n· ' + igual + ' coinciden con lo calculado por la app\n· ' + menos + ' donde RRHH declaró menos (' + cero + ' sin extras)\n· ' + mas + ' donde RRHH declaró más\nSe marcan como revisados. Se puede deshacer día por día. ¿Seguir?')) return; aprobarComoRrhhEnBloque(it); return; }
       if (k === 'vis') vis.forEach(p => est.sel.add(p.id));
       else if (k === 'visok') vis.filter(p => !p.alerta).forEach(p => est.sel.add(p.id));
       else if (k === 'nada') est.sel.clear();

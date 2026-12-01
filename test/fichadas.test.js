@@ -263,3 +263,11 @@ test('salidaSinExtras: no hace nada sin extras, en fin de semana, feriado, ficha
   assert.equal(F.salidaSinExtras({ fecha: LUN, horas: ['17:40'], horario: HOR, unidad: 30 }), null);
   assert.equal(F.salidaSinExtras({ fecha: LUN, horas: ['08:00', '18:00'], horario: null, unidad: 30 }), null);
 });
+
+test('resumenPersonas: «a autorizar» suma las extras calculadas de los días sin decidir; las aprobadas van aparte', () => {
+  const dia = (fecha, ex, revisado, a50) => ({ legajo: 1, horario: 'H', fecha, n: 2, pagado: { 'NORMAL 1': 480, 'EXTRA 50%': ex }, marcas: [], clase: 'extra', revisado, aprob50: a50 });
+  const [r] = F.resumenPersonas([dia('2026-11-02', 90, false), dia('2026-11-03', 60, true, 30), dia('2026-11-04', 30, false)]);
+  assert.equal(r.extra50Min, 180);                // calculadas en total
+  assert.equal(r.aprob50Min, 30);                 // lo decidido
+  assert.equal(r.extraAutorizarMin, 120);         // lo que todavía falta decidir (90 + 30)
+});
