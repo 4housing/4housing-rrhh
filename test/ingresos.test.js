@@ -66,3 +66,16 @@ test('Costo por mes: se puede sacar solo la producción', () => {
   assert.equal(M.matriz(informes, ['2026-08'], { medida: 'costo' }).totales.total, 1000);
   assert.equal(M.matriz(informes, ['2026-08'], { medida: 'costo', sinBonos: ['produccion'] }).totales.total, 700);
 });
+
+test('efectivo histórico: se suma como coparticipación de OC (costo y cobrado); sin fila no se agrega', () => {
+  const ef = I.efectivoPorMes([{ periodo: '2026-06', legajo: 7, grupo: 'adm', importe: 1000 }, { periodo: '2026-06', legajo: 7, grupo: 'dir', importe: 500 }, { periodo: '2026-06', legajo: 99, grupo: 'adm', importe: 10 }]).get('2026-06');
+  const r = I.conEfectivoHistorico(infTipos([{ legajo: 7 }, { legajo: 8 }]), ef);
+  assert.equal(r.agregado, 1500); assert.equal(r.informe.filas[0].ocTotal, 1500); assert.equal(r.informe.filas[0].cobra, 1500); assert.equal(r.informe.filas[0].cuestaTotal, 1600);
+  assert.equal(r.informe.filas[1].ocTotal, 0); assert.equal(r.sinFila, 1);
+});
+test('serie: el efectivo histórico aparece como efectivo del mes', () => {
+  const ef = I.efectivoPorMes([{ periodo: '2026-06', legajo: 1, grupo: 'adm', importe: 700 }]).get('2026-06');
+  const inf1 = I.conEfectivoHistorico({ filas: [{ legajo: 1, neto4H: 1000, bono: 0, bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0, ocTotal: 0, cuestaTotal: 0, cobra: 1000, costoExcel: 0, totalCobradoExcel: 1000, oc: 0, cuestaSinBono: 0 }] }, ef).informe;
+  const r = I.serie({ '2026-06': inf1 }, 1, new Map());
+  assert.equal(r.filas[0].efectivo, 700); assert.equal(r.filas[0].total, 1700);
+});

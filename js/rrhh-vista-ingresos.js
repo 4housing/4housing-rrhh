@@ -9,7 +9,7 @@
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const corto = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? MESES[+m[2] - 1] + '-' + m[1].slice(2) : (p || ''); };
   const num = n => (n == null || Number.isNaN(n) ? '—' : N0.format(n));
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
+  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_efectivo_hist: ['periodo', 'legajo', 'grupo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
   async function traerTodo(sb, tabla, columnas, periodo) {
     const out = [];
     for (let desde = 0; ; desde += 1000) {                       // la base entrega máx. 1000 filas por pedido
@@ -27,7 +27,7 @@
     titulo('Ingresos por persona', 'Cuánto cobra una persona mes a mes: recibo, bonos y efectivo');
     if (!PERM.ver.has('costos') || !PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los ingresos hace falta permiso de <b>Ver</b> en «Costos» y en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     $main.innerHTML = '<div class="empty">Cargando…</div>';
-    let periodos, catalogo, empleados, historico = new Map(), hayHist = false;
+    let periodos, catalogo, empleados, historico = new Map(), hayHist = false, efMes = new Map();
     try {
       const rp = await sb.from('rrhh_periodos').select('periodo').order('periodo', { ascending: true });
       if (rp.error) throw new Error('períodos: ' + rp.error.message);
@@ -35,6 +35,7 @@
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
       try { const [b, p] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe')]); let bm = []; try { bm = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: se usa el último mes del período */ } historico = Ingresos.bonosHistoricos(b, p, bm); hayHist = b.length > 0; } catch (e) { /* sin histórico de bonos */ }
+      try { efMes = Ingresos.efectivoPorMes(await traerTodo(sb, 'rrhh_efectivo_hist', 'periodo,legajo,grupo,importe')); } catch (e) { /* sin rrhh_22 */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     const est = { informes: {}, legajo: null, grid: null, cargado: false };
     const nombre = new Map(empleados.map(e => [e.legajo, e.nombre]));
@@ -52,7 +53,7 @@
       for (const p of periodos) {
         $('in-tabla').innerHTML = '<div class="empty">Cargando ' + esc(corto(p)) + '…</div>';
         const filas = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', p);
-        est.informes[p] = Informe.construir({ filas, catalogo, empleados });
+        est.informes[p] = Ingresos.conEfectivoHistorico(Informe.construir({ filas, catalogo, empleados }), efMes.get(p)).informe;
       }
       est.cargado = true;
     }
