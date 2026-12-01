@@ -128,7 +128,10 @@
     const tramos = (op.horario.dias && op.horario.dias[diaSemana(op.fecha)]) || [], base = tramos.find(t => /^NORMAL/i.test(t.tipo));
     if (!base) return null;
     const real = horas[horas.length - 1];
-    for (let m = hm(base.hasta); m < hm(real); m++) {
+    const ideal = hm(base.hasta) + aprobMin, orden = [];
+    if (ideal < hm(real)) orden.push(ideal);                                  // primero la hora «redonda» (fin del horario + lo autorizado)
+    for (let m = hm(base.hasta); m < hm(real); m++) orden.push(m);
+    for (const m of orden) {
       const c = fmt(m), q = calcularDia({ ...op, horas: [horas[0], c] });
       if ((q.pagado['EXTRA 50%'] || 0) === aprobMin && (q.pagado[base.tipo] || 0) === (r.pagado[base.tipo] || 0)) return { hora: c, real, extras: aprobMin };
     }

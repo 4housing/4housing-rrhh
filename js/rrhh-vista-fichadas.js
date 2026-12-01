@@ -522,13 +522,14 @@
         { k: 'acc', titulo: '', cls: 'izq', min: 158, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : p.revisado ? btn('des', 'Deshacer', p.id) : btn('ap', 'Aprobar', p.id) + ' ' + btn('par', 'Parcial', p.id) + ' ' + btn('no', 'No aprobar', p.id)) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
+        { k: 'hTxt', titulo: 'Hora\nen .txt', cls: 'izq', min: 70, fijo: true, texto: p => { const r = txtDe(p); return r ? r.hora : ''; }, valor: p => { const r = txtDe(p); return r ? r.hora : ''; }, html: p => { const r = txtDe(p); return r ? '<b title="' + attr('Fichó ' + r.real + '; en el .txt va ' + r.hora) + '">' + esc(r.hora) + '</b>' : '<span style="color:#8a8576" title="Va la fichada real">=</span>'; } },
         num('c50', p => p.pagado['EXTRA 50%'] || 0, 'Calc.\n50%'), num('c100', p => p.pagado['EXTRA 100%'] || 0, 'Calc.\n100%'),
         { k: 'ap', titulo: 'Aprob.\n50/100', tipo: 'n', min: 76, fijo: true, texto: p => (p.revisado ? (horasTxt(p.aprob50 || 0) || '0') + ' / ' + (horasTxt(p.aprob100 || 0) || '0') : ''), valor: p => (p.revisado ? apMin(p) : 0) },
         { k: 'estadoExtra', titulo: 'Estado', cls: 'izq', min: 84, fijo: true },
         { k: 'alerta', titulo: '⚠', cls: 'izq', min: 34, fijo: true, texto: p => p.alerta || 'sin alertas', html: p => (p.alerta ? '<span title="' + attr(p.alerta) + '">⚠</span>' : '') }];
       est.columnas = cols.filter(c => c.titulo);
       est.gridEx = Tabla.crear({ el: $('fi-tabla'), id: 'fichadas-extras-v3', compacta: true, columnas: cols, esc, filaAttrs: p => 'data-pk="' + esc(p.id) + '" style="cursor:pointer' + (p.revisado ? '' : p.alerta ? ';background:#fbf6e6' : ';background:#eef6fb') + '"',
-        pie: rows => ['', 'TOTAL · ' + rows.length, '', '', '', horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 50%'] || 0), 0)), horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 100%'] || 0), 0)),
+        pie: rows => ['', 'TOTAL · ' + rows.length, '', '', '', '', horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 50%'] || 0), 0)), horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 100%'] || 0), 0)),
           horasTxt(rows.reduce((n, p) => n + (p.revisado ? apMin(p) : 0), 0)), '', ''] });
       est.gridEx.render(filasExtras()); barraExtras();
       $('fi-nota').innerHTML = '<b>Cómo se aprueba:</b> cada fila es un día de una persona con horas extra (en horas; «Calc.» = calculado por la app, «Aprob.» = aprobado, 50 % / 100 %). Pasá el cursor por el nombre para ver el nombre completo y el legajo; ⚠ = tiene otra alerta (ver con el cursor). <b>Aprobar</b> / <b>No aprobar</b> decide ese día. Para varios a la vez: filtrá por persona o por semana (▾ en el título), tildá los días y usá «Aprobar los tildados». '
@@ -593,9 +594,10 @@
       const dia = est.fichadas.filter(f => f.legajo === p.legajo && f.fecha === p.fecha).sort((a, b) => a.hora.localeCompare(b.hora));
       const a50 = p.aprob50 != null ? p.aprob50 : (p.pagado['EXTRA 50%'] || 0), a100 = p.aprob100 != null ? p.aprob100 : (p.pagado['EXTRA 100%'] || 0);
       const ed = puedeEditar ? '' : ' disabled';
+      const ajTxt = txtDe(p), ultVig = (dia.filter(f => !f.anulada).slice(-1)[0] || {}).id;
       $('fi-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>${esc(p.persona)} · legajo ${p.legajo} · ${esc(p.fecha.split('-').reverse().join('/'))} (${esc(p.dia)})</h3><button type="button" class="btn sec" id="fp-cerrar">Cerrar</button></div><div class="card-b">
         <p class="nota" style="margin-top:0">Horario <b>${esc(p.horario || 'sin horario')}</b> · ${p.marcas.length ? esc(p.marcas.map(m => (m === 'ausente' && p.justificacion ? 'Ausente — ' + p.justificacion : MARCAS[m] || m)).join(' · ')) : 'sin anormalidades'}</p>
-        <table class="tbl" style="width:auto"><thead><tr><th>Hora</th><th>Origen</th><th>Estado</th><th>Quién y cuándo</th><th>Motivo</th><th></th></tr></thead><tbody>${dia.map(f => `<tr${f.anulada ? ' style="color:#8a8576"' : ''}><td>${f.anulada ? '<s>' + esc(f.hora) + '</s>' : '<b>' + esc(f.hora) + '</b>'}</td><td>${f.origen === 'tango' ? 'Tango (reloj)' : 'Agregada por RRHH'}</td><td>${f.anulada ? 'Anulada' : 'Vigente'}</td><td style="font-size:12px">${[f.origen !== 'tango' && f.creado_por ? 'Agregada por ' + esc(est.perfiles.get(f.creado_por) || 'RRHH') + (f.creado_en ? ' · ' + esc(cuando(f.creado_en)) : '') : '', f.anulada ? 'Anulada por ' + esc(est.perfiles.get(f.anulada_por) || 'RRHH') + (f.anulada_en ? ' · ' + esc(cuando(f.anulada_en)) : '') : ''].filter(Boolean).join('<br>') || '—'}</td><td>${esc(f.motivo || '')}</td><td>${puedeEditar ? (f.anulada ? '<button class="btn sec" type="button" data-acc="reactivar" data-id="' + esc(f.id) + '">Reactivar</button>' : '<button class="btn sec" type="button" data-acc="anular" data-id="' + esc(f.id) + '">Anular</button>') : ''}</td></tr>`).join('') || '<tr><td colspan="6">Sin fichadas</td></tr>'}</tbody></table>
+        <table class="tbl" style="width:auto"><thead><tr><th>Hora</th><th title="La hora con la que esa fichada va en el .txt para Tango">Hora en el .txt</th><th>Origen</th><th>Estado</th><th>Quién y cuándo</th><th>Motivo</th><th></th></tr></thead><tbody>${dia.map(f => `<tr${f.anulada ? ' style="color:#8a8576"' : ''}><td>${f.anulada ? '<s>' + esc(f.hora) + '</s>' : '<b>' + esc(f.hora) + '</b>'}</td><td>${f.anulada ? '<span style="font-size:12px">no sale</span>' : (ajTxt && f.id === ultVig ? '<b style="color:#2d5a27">' + esc(ajTxt.hora) + '</b> <span style="font-size:12px">(ajustada)</span>' : esc(f.hora))}</td><td>${f.origen === 'tango' ? 'Tango (reloj)' : 'Agregada por RRHH'}</td><td>${f.anulada ? 'Anulada' : 'Vigente'}</td><td style="font-size:12px">${[f.origen !== 'tango' && f.creado_por ? 'Agregada por ' + esc(est.perfiles.get(f.creado_por) || 'RRHH') + (f.creado_en ? ' · ' + esc(cuando(f.creado_en)) : '') : '', f.anulada ? 'Anulada por ' + esc(est.perfiles.get(f.anulada_por) || 'RRHH') + (f.anulada_en ? ' · ' + esc(cuando(f.anulada_en)) : '') : ''].filter(Boolean).join('<br>') || '—'}</td><td>${esc(f.motivo || '')}</td><td>${puedeEditar ? (f.anulada ? '<button class="btn sec" type="button" data-acc="reactivar" data-id="' + esc(f.id) + '">Reactivar</button>' : '<button class="btn sec" type="button" data-acc="anular" data-id="' + esc(f.id) + '">Anular</button>') : ''}</td></tr>`).join('') || '<tr><td colspan="7">Sin fichadas</td></tr>'}</tbody></table>
         ${puedeEditar ? `<div class="barra" style="margin-top:12px"><label>Agregar fichada (HH:MM)<input type="time" id="fp-hora"></label><label>Reemplaza a<select id="fp-reemplaza"><option value="">— ninguna: es una fichada nueva —</option>${dia.filter(f => !f.anulada).map(f => '<option value="' + esc(f.id) + '">' + esc(f.hora) + (f.origen === 'tango' ? ' (reloj)' : ' (agregada)') + '</option>').join('')}</select></label><label>Motivo (obligatorio)<input type="text" id="fp-motivo" list="fi-motivos" size="34" placeholder="p. ej. Olvidó fichar la salida"><datalist id="fi-motivos">${est.motivos.filter(m => m.activo).map(m => '<option value="' + esc(m.nombre) + '">').join('')}</datalist></label><button type="button" class="btn" id="fp-agregar">Agregar</button></div>
         ${p.sugerencias.length ? '<div class="est av">Sugerencias (completan Entrada/Salida de «Resolver este día»; el motivo lo elegís vos): ' + p.sugerencias.map((s, i) => `<button type="button" class="btn sec" data-sug="${i}" title="No guarda nada: solo completa la hora">${esc((/sal/i.test(s.motivo) ? 'Salida ' : 'Entrada ') + (s.de ? s.de + ' → ' : '') + s.hora)}</button>`).join(' ') + '</div>' : ''}` : ''}
         ${puedeEditar ? (() => {
@@ -621,7 +623,7 @@
           <label>Cantidad<input type="text" id="fp-ncant" inputmode="decimal" style="width:70px" value="${p.esperadoMin ? horasTxt(p.esperadoMin).replace(/,00$/, '') : ''}"></label>
           <label>Observaciones<input type="text" id="fp-nobs" maxlength="200" size="26"></label><button type="button" class="btn sec" id="fp-nov">Cargar novedad</button>
           ${est.novGuard.filter(n => n.legajo === p.legajo && n.fecha === p.fecha).map(n => '<span class="est ok">' + esc(n.codigo + ' ' + Number(n.cantidad || n.valor)) + '</span>').join(' ')}</div>` : ''}
-        <p class="nota">Calculado por la app: ${esc(Object.entries(p.pagado).map(([k, v]) => k + ' ' + horasTxt(v) + ' h').join(' · ') || 'nada para pagar')}. Las extras aprobadas se cargan en minutos (30 = media hora).</p>${(() => { const cfg0 = est.legajos.get(p.legajo) || {}, r0 = p.aprob50 === 0 && !p.aprob100 ? F.salidaSinExtras({ fecha: p.fecha, horas: p.horas, horario: cfg0.horario ? est.horarios.get(cfg0.horario) : null, unidad: cfg0.unidad || 30, feriado: est.feriados.has(p.fecha) }) : null; return r0 ? '<p class="nota"><b>Para el .txt:</b> como las extras no se aprobaron, la salida se manda como <b>' + esc(r0.hora) + '</b> (la real, ' + esc(r0.real) + ', queda guardada en la app).</p>' : ''; })()}</div></div>`;
+        <p class="nota">Calculado por la app: ${esc(Object.entries(p.pagado).map(([k, v]) => k + ' ' + horasTxt(v) + ' h').join(' · ') || 'nada para pagar')}. Las extras aprobadas se cargan en minutos (30 = media hora).</p></div></div>`;
       $('fi-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     async function guardarFichada(fila) {
@@ -761,14 +763,15 @@
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([contenido], { type: tipo })); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
     /** Días con las extras NO aprobadas (0 min): en el .txt la salida va como el fin del tramo normal, para que Tango no calcule la extra. La fichada real queda guardada. */
+    /** Qué salida lleva el .txt de un día cuando no coincide con la real: extras no aprobadas (0) → fin del horario normal; aprobadas en parte → la salida que deja justo esos minutos. null = va la real. */
+    function txtDe(p) {
+      if (!p || p.aprob50 == null || p.aprob100) return null;
+      const cfg = est.legajos.get(p.legajo) || {}, op = { fecha: p.fecha, horas: p.horas, horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) };
+      return p.aprob50 === 0 ? F.salidaSinExtras(op) : F.salidaParaExtras(op, p.aprob50);
+    }
     function salidasAjustadas() {
       const out = new Map();
-      for (const p of est.partes) {
-        if (!(p.aprob50 === 0 && !p.aprob100)) continue;
-        const cfg = est.legajos.get(p.legajo) || {};
-        const r = F.salidaSinExtras({ fecha: p.fecha, horas: p.horas, horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) });
-        if (r) out.set(p.legajo + '|' + p.fecha, { ...r, legajo: p.legajo, fecha: p.fecha });
-      }
+      for (const p of est.partes) { const r = txtDe(p); if (r) out.set(p.legajo + '|' + p.fecha, { ...r, legajo: p.legajo, fecha: p.fecha }); }
       return out;
     }
     $('fi-txt').addEventListener('click', () => {
@@ -776,11 +779,11 @@
       if (!ef.length) { alert('No hay fichadas en este período.'); return; }
       const aj = salidasAjustadas();
       for (const [k, a] of aj) { const del_dia = ef.filter(f => f.legajo + '|' + f.fecha === k).sort((x, y) => x.hora.localeCompare(y.hora)); if (del_dia.length > 1) del_dia[del_dia.length - 1].hora = a.hora; }
-      const parciales = est.partes.filter(p => (p.aprob50 != null || p.aprob100 != null) && ((p.aprob50 || 0) + (p.aprob100 || 0)) > 0 && ((p.aprob50 || 0) + (p.aprob100 || 0)) < ((p.pagado['EXTRA 50%'] || 0) + (p.pagado['EXTRA 100%'] || 0)) && !p.marcas.includes('feriado') && ![0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()));
+      const parciales = est.partes.filter(p => !aj.has(p.legajo + '|' + p.fecha) && (p.aprob50 != null || p.aprob100 != null) && ((p.aprob50 || 0) + (p.aprob100 || 0)) > 0 && ((p.aprob50 || 0) + (p.aprob100 || 0)) < ((p.pagado['EXTRA 50%'] || 0) + (p.pagado['EXTRA 100%'] || 0)) && !p.marcas.includes('feriado') && ![0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()));
       const pend = pendientes().filter(p => p.clase === 'revisar').length;
       if (pend && !window.confirm('Hay ' + pend + ' partes por revisar sin resolver. ¿Descargar igual?')) return;
       const [d, h] = rango(); descargar('fichadas_depuradas_' + d.replace(/-/g, '') + '_' + h.replace(/-/g, '') + '.txt', F.armarTxt(ef), 'text/plain;charset=utf-8');
-      if (aj.size || parciales.length) setTimeout(() => alert((aj.size ? 'En ' + aj.size + ' días la salida se mandó como el fin del horario normal porque las extras no se aprobaron (la fichada real queda guardada en la app):\n'
+      if (aj.size || parciales.length) setTimeout(() => alert((aj.size ? 'En ' + aj.size + ' días la salida se ajustó a lo autorizado (fin del horario, o la que deja justo las extras aprobadas); la fichada real queda guardada en la app:\n'
         + [...aj.values()].slice(0, 12).map(a => '· legajo ' + a.legajo + ' · ' + a.fecha.split('-').reverse().slice(0, 2).join('/') + ': ' + a.real + ' → ' + a.hora).join('\n') + (aj.size > 12 ? '\n… y ' + (aj.size - 12) + ' más.' : '') : '')
         + (parciales.length ? (aj.size ? '\n\n' : '') + parciales.length + ' días tienen extras aprobadas solo en parte: en el archivo la salida va como la real, así que Tango va a calcular todas las extras de esos días. Revisalos a mano.' : '')), 300);
     });
