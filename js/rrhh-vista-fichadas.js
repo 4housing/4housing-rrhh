@@ -321,26 +321,6 @@
     const esFin = p => [0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()) || p.marcas.includes('feriado');
     const filasExtras = () => est.partes.filter(tieneExtras).filter(p => MEM.extDias === 'todos' || (MEM.extDias === 'fin' ? esFin(p) : !esFin(p))).filter(p => est.extFiltro === 'todas' || (est.extFiltro === 'pend' ? !p.revisado : p.revisado)).filter(p => est.extSemana === 'todas' || lunesDe(p.fecha) === est.extSemana)
       .map(p => ({ ...p, semana: semanaTxt(p.fecha), semanaK: lunesDe(p.fecha), estadoExtra: estadoExtra(p), alerta: alertaTxt(p) }));
-    /** Aprobación parcial: se autoriza menos de lo que propone la app. Se guarda lo autorizado; la salida del .txt se ajusta sola (columna «Hora en .txt»). */
-    async function parcialExtras(p, aprobMin0) {
-      try {
-        const prop = p.pagado['EXTRA 50%'] || 0;
-        if (!prop) throw new Error('Este día no tiene extras al 50 % para aprobar de a una parte.');
-        let A = aprobMin0;
-        if (A == null) {
-          const r = window.prompt('La app propone ' + horasTxt(prop) + ' h de extra (fichó ' + (p.horas || []).join(' · ') + ').\n¿Cuántas horas autorizás? (por ejemplo 1,5)', '');
-          if (r == null) return; const h = parseFloat(String(r).replace(',', '.')); if (!(h >= 0)) throw new Error('Escribí las horas autorizadas, por ejemplo 1,5.'); A = Math.round(h * 60);
-        }
-        if (A >= prop) { await decidirExtras([p], 'ap'); return; }
-        if (A === 0) { await decidirExtras([p], 'no'); return; }
-        const mot = 'Extras autorizadas parcialmente: ' + horasTxt(A) + ' h de ' + horasTxt(prop) + ' h';
-        const cfg = est.legajos.get(p.legajo) || {};
-        if (!F.salidaParaExtras({ fecha: p.fecha, horas: p.horas, horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) }, A)
-          && !window.confirm('No hay una hora de salida que deje justo ' + horasTxt(A) + ' h (por la unidad de ' + (cfg.unidad || 30) + ' min): el .txt llevaría la salida real y Tango calcularía todas las extras de ese día. ¿Guardar igual?')) return;
-        const { data, error } = await sb.from('rrhh_partes_dia').upsert({ legajo: p.legajo, fecha: p.fecha, estado: 'revisado', extra50_aprobada_min: A, extra100_aprobada_min: 0, nota: mot, revisado_por: est.uid, revisado_en: new Date().toISOString() }, { onConflict: 'legajo,fecha' }).select();
-        if (error) throw new Error(error.message); est.dias.set(p.id, data[0]); est.sel.delete(p.id); est.abierto = null; $('fi-panel').innerHTML = ''; recalcular();
-      } catch (e) { alert('No se pudo guardar: ' + e.message); }
-    }
     async function decidirExtras(dias, modo) {
       if (!dias.length) return;
       const ahora = new Date().toISOString();
@@ -515,7 +495,7 @@
           html: p => '<input type="checkbox" data-sel="' + esc(p.id) + '"' + (est.sel.has(p.id) ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + ' aria-label="Tildar este día">' },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 150, fijo: true, sticky: true, texto: p => p.legajo + ' · ' + nombreCorto(p.persona), valor: p => p.persona,
           html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(p.legajo + ' · ' + nombreCorto(p.persona)) + '</span>' },
-        { k: 'acc', titulo: '', cls: 'izq', min: 158, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : p.revisado ? btn('des', 'Deshacer', p.id) : btn('ap', 'Aprobar', p.id) + ' ' + btn('par', 'Parcial', p.id) + ' ' + btn('no', 'No aprobar', p.id)) },
+        { k: 'acc', titulo: '', cls: 'izq', min: 158, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : p.revisado ? btn('des', 'Deshacer', p.id) : btn('ap', 'Aprobar', p.id) + ' ' + btn('par', 'Parcial', p.id, 'Abre el día para escribir cuántos minutos autorizás') + ' ' + btn('no', 'No aprobar', p.id)) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
         { k: 'hTxt', titulo: 'Hora\nen .txt', cls: 'izq', min: 70, fijo: true, texto: p => { const r = txtDe(p); return r ? r.hora : ''; }, valor: p => { const r = txtDe(p); return r ? r.hora : ''; }, html: p => { const r = txtDe(p); return r ? '<b title="' + attr('Fichó ' + r.real + '; en el .txt va ' + r.hora) + '">' + esc(r.hora) + '</b>' : '<span style="color:#8a8576" title="Va la fichada real">=</span>'; } },
@@ -580,7 +560,7 @@
       const an = ev.target.closest('button[data-an]'); if (an) { const p = est.partes.find(x => x.id === an.dataset.id); if (p) { if (an.dataset.an === 'res') abrir(p.id); else resolverAnom([p], an.dataset.an); } return; }
       const cc = ev.target.closest('button[data-cok], button[data-cdes]'); if (cc) { const clave = cc.dataset.cok || cc.dataset.cdes, i = clave.lastIndexOf('|'), f = (est.contraFilas || []).find(x => x.id === clave.slice(0, i) && x.tipo === clave.slice(i + 1)); if (f) guardarConciliacion(f, !!cc.dataset.cok); return; }
       const co = ev.target.closest('button[data-co]'); if (co) { const p = est.partes.find(x => x.id === co.dataset.co); if (p) comoRrhh(p, Number(co.dataset.min)); return; }
-      const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) { if (ex.dataset.ex === 'par') parcialExtras(p); else decidirExtras([p], ex.dataset.ex); } return; }
+      const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) { if (ex.dataset.ex === 'par') { abrir(p.id); const c = $('fp-a50'); if (c) { c.focus(); c.select(); } } else decidirExtras([p], ex.dataset.ex); } return; }
       const tr = ev.target.closest('tr[data-pk], td[data-pk]'); if (tr && !ev.target.closest('.th-t,.th-f,.btn-mini,input,button')) abrir(tr.dataset.pk);
     });
 
@@ -594,7 +574,7 @@
       $('fi-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>${esc(p.persona)} · legajo ${p.legajo} · ${esc(p.fecha.split('-').reverse().join('/'))} (${esc(p.dia)})</h3><button type="button" class="btn sec" id="fp-cerrar">Cerrar</button></div><div class="card-b">
         <p class="nota" style="margin-top:0">Horario <b>${esc(p.horario || 'sin horario')}</b> · ${p.marcas.length ? esc(p.marcas.map(m => (m === 'ausente' && p.justificacion ? 'Ausente — ' + p.justificacion : MARCAS[m] || m)).join(' · ')) : 'sin anormalidades'}</p>
         <table class="tbl" style="width:auto"><thead><tr><th>Hora</th><th title="La hora con la que esa fichada va en el .txt para Tango">Hora en el .txt</th><th>Origen</th><th>Estado</th><th>Quién y cuándo</th><th>Motivo</th><th></th></tr></thead><tbody>${dia.map(f => `<tr${f.anulada ? ' style="color:#8a8576"' : ''}><td>${f.anulada ? '<s>' + esc(f.hora) + '</s>' : '<b>' + esc(f.hora) + '</b>'}</td><td>${f.anulada ? '<span style="font-size:12px">no sale</span>' : (ajTxt && f.id === ultVig ? '<b style="color:#2d5a27">' + esc(ajTxt.hora) + '</b> <span style="font-size:12px">(ajustada)</span>' : esc(f.hora))}</td><td>${f.origen === 'tango' ? 'Tango (reloj)' : 'Agregada por RRHH'}</td><td>${f.anulada ? 'Anulada' : 'Vigente'}</td><td style="font-size:12px">${[f.origen !== 'tango' && f.creado_por ? 'Agregada por ' + esc(est.perfiles.get(f.creado_por) || 'RRHH') + (f.creado_en ? ' · ' + esc(cuando(f.creado_en)) : '') : '', f.anulada ? 'Anulada por ' + esc(est.perfiles.get(f.anulada_por) || 'RRHH') + (f.anulada_en ? ' · ' + esc(cuando(f.anulada_en)) : '') : ''].filter(Boolean).join('<br>') || '—'}</td><td>${esc(f.motivo || '')}</td><td>${puedeEditar ? (f.anulada ? '<button class="btn sec" type="button" data-acc="reactivar" data-id="' + esc(f.id) + '">Reactivar</button>' : '<button class="btn sec" type="button" data-acc="anular" data-id="' + esc(f.id) + '">Anular</button>') : ''}</td></tr>`).join('') || '<tr><td colspan="7">Sin fichadas</td></tr>'}</tbody></table>
-        ${puedeEditar ? `<div class="barra" style="margin-top:12px"><label>Agregar fichada (HH:MM)<input type="time" id="fp-hora"></label><label>Reemplaza a<select id="fp-reemplaza"><option value="">— ninguna: es una fichada nueva —</option>${dia.filter(f => !f.anulada).map(f => '<option value="' + esc(f.id) + '">' + esc(f.hora) + (f.origen === 'tango' ? ' (reloj)' : ' (agregada)') + '</option>').join('')}</select></label><label>Motivo (obligatorio)<input type="text" id="fp-motivo" list="fi-motivos" size="34" placeholder="p. ej. Olvidó fichar la salida"><datalist id="fi-motivos">${est.motivos.filter(m => m.activo).map(m => '<option value="' + esc(m.nombre) + '">').join('')}</datalist></label><button type="button" class="btn" id="fp-agregar">Agregar</button></div>
+        ${puedeEditar ? `<details style="margin-top:12px"><summary style="cursor:pointer;font-size:13px;color:#6b6556">Agregar o reemplazar una fichada suelta (avanzado: lo normal se hace en «Resolver este día»)</summary><div class="barra" style="margin-top:8px"><label>Agregar fichada (HH:MM)<input type="time" id="fp-hora"></label><label>Reemplaza a<select id="fp-reemplaza"><option value="">— ninguna: es una fichada nueva —</option>${dia.filter(f => !f.anulada).map(f => '<option value="' + esc(f.id) + '">' + esc(f.hora) + (f.origen === 'tango' ? ' (reloj)' : ' (agregada)') + '</option>').join('')}</select></label><label>Motivo (obligatorio)<input type="text" id="fp-motivo" list="fi-motivos" size="34" placeholder="p. ej. Olvidó fichar la salida"><datalist id="fi-motivos">${est.motivos.filter(m => m.activo).map(m => '<option value="' + esc(m.nombre) + '">').join('')}</datalist></label><button type="button" class="btn" id="fp-agregar">Agregar</button></div></details>
         ${p.sugerencias.length ? '<div class="est av">Sugerencias (completan Entrada/Salida de «Resolver este día»; el motivo lo elegís vos): ' + p.sugerencias.map((s, i) => `<button type="button" class="btn sec" data-sug="${i}" title="No guarda nada: solo completa la hora">${esc((/sal/i.test(s.motivo) ? 'Salida ' : 'Entrada ') + (s.de ? s.de + ' → ' : '') + s.hora)}</button>`).join(' ') + '</div>' : ''}` : ''}
         ${puedeEditar ? (() => {
           const novDia = est.novGuard.filter(n => n.legajo === p.legajo && n.fecha === p.fecha).map(n => '<span class="est ok">' + esc(n.codigo + ' ' + Number(n.cantidad || n.valor)) + '</span>').join(' '), pv = (p.previsto || '').split('–'), vig = dia.filter(f => !f.anulada), faltaMin = Math.max(0, (p.esperadoMin || 0) - ((p.pagado || {}).NORMAL || 0));
