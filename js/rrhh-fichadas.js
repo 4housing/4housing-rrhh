@@ -114,6 +114,25 @@
     res.marcas = [...new Set(res.marcas)];
     return res;
   }
+  /**
+   * Salida para el .txt cuando las extras de un día NO se aprobaron (0 min aprobados): Tango calcula las horas extra desde la salida real, así que la salida
+   * que se manda es el FIN del tramo normal. La fichada real queda guardada tal cual; solo cambia lo que se baja en el archivo depurado.
+   * Solo días de semana (sábado, domingo y feriado van por otro camino) con al menos dos fichadas. → { hora, real } o null si no hay nada que ajustar.
+   * op: { fecha, horas, horario, unidad, feriado } (lo mismo que calcularDia).
+   */
+  function salidaSinExtras(op) {
+    const horas = (op.horas || []).slice().sort();
+    if (horas.length < 2 || op.feriado || [0, 6].includes(diaSemana(op.fecha)) || !op.horario) return null;
+    const r = calcularDia(op), extras = (r.pagado['EXTRA 50%'] || 0) + (r.pagado['EXTRA 100%'] || 0);
+    if (!extras) return null;
+    const tramos = (op.horario.dias && op.horario.dias[diaSemana(op.fecha)]) || [], base = tramos.find(t => /^NORMAL/i.test(t.tipo));
+    if (!base) return null;
+    const real = horas[horas.length - 1], fin = base.hasta;
+    if (hm(real) <= hm(fin)) return null;
+    const probe = calcularDia({ ...op, horas: [horas[0], fin] }), sin = (probe.pagado['EXTRA 50%'] || 0) + (probe.pagado['EXTRA 100%'] || 0);
+    if (sin || (probe.pagado[base.tipo] || 0) !== (r.pagado[base.tipo] || 0)) return null;     // si con esa salida cambiaría lo normal, no se toca: que lo mire una persona
+    return { hora: fin, real };
+  }
   function redondearAbajo(min, unidad) { return unidad > 1 ? Math.floor(min / unidad) * unidad : min; }
 
   /**
@@ -286,5 +305,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });

@@ -512,7 +512,7 @@
           <label>Cantidad<input type="text" id="fp-ncant" inputmode="decimal" style="width:70px" value="${p.esperadoMin ? horasTxt(p.esperadoMin).replace(/,00$/, '') : ''}"></label>
           <label>Observaciones<input type="text" id="fp-nobs" maxlength="200" size="26"></label><button type="button" class="btn sec" id="fp-nov">Cargar novedad</button>
           ${est.novGuard.filter(n => n.legajo === p.legajo && n.fecha === p.fecha).map(n => '<span class="est ok">' + esc(n.codigo + ' ' + Number(n.cantidad || n.valor)) + '</span>').join(' ')}</div>` : ''}
-        <p class="nota">Calculado por la app: ${esc(Object.entries(p.pagado).map(([k, v]) => k + ' ' + horasTxt(v) + ' h').join(' · ') || 'nada para pagar')}. Las extras aprobadas se cargan en minutos (30 = media hora).</p></div></div>`;
+        <p class="nota">Calculado por la app: ${esc(Object.entries(p.pagado).map(([k, v]) => k + ' ' + horasTxt(v) + ' h').join(' · ') || 'nada para pagar')}. Las extras aprobadas se cargan en minutos (30 = media hora).</p>${(() => { const cfg0 = est.legajos.get(p.legajo) || {}, r0 = p.aprob50 === 0 && !p.aprob100 ? F.salidaSinExtras({ fecha: p.fecha, horas: p.horas, horario: cfg0.horario ? est.horarios.get(cfg0.horario) : null, unidad: cfg0.unidad || 30, feriado: est.feriados.has(p.fecha) }) : null; return r0 ? '<p class="nota"><b>Para el .txt:</b> como las extras no se aprobaron, la salida se manda como <b>' + esc(r0.hora) + '</b> (la real, ' + esc(r0.real) + ', queda guardada en la app).</p>' : ''; })()}</div></div>`;
       $('fi-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     async function guardarFichada(fila) {
@@ -590,12 +590,29 @@
     function descargar(nombre, contenido, tipo) {
       const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([contenido], { type: tipo })); a.download = nombre; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
     }
+    /** Días con las extras NO aprobadas (0 min): en el .txt la salida va como el fin del tramo normal, para que Tango no calcule la extra. La fichada real queda guardada. */
+    function salidasAjustadas() {
+      const out = new Map();
+      for (const p of est.partes) {
+        if (!(p.aprob50 === 0 && !p.aprob100)) continue;
+        const cfg = est.legajos.get(p.legajo) || {};
+        const r = F.salidaSinExtras({ fecha: p.fecha, horas: p.horas, horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) });
+        if (r) out.set(p.legajo + '|' + p.fecha, { ...r, legajo: p.legajo, fecha: p.fecha });
+      }
+      return out;
+    }
     $('fi-txt').addEventListener('click', () => {
-      const ef = est.fichadas.filter(f => !f.anulada).map(f => ({ fecha: f.fecha, hora: f.hora, codigo: f.codigo, reloj: f.reloj }));
+      const ef = est.fichadas.filter(f => !f.anulada).map(f => ({ fecha: f.fecha, hora: f.hora, codigo: f.codigo, reloj: f.reloj, legajo: f.legajo }));
       if (!ef.length) { alert('No hay fichadas en este período.'); return; }
+      const aj = salidasAjustadas();
+      for (const [k, a] of aj) { const del_dia = ef.filter(f => f.legajo + '|' + f.fecha === k).sort((x, y) => x.hora.localeCompare(y.hora)); if (del_dia.length > 1) del_dia[del_dia.length - 1].hora = a.hora; }
+      const parciales = est.partes.filter(p => (p.aprob50 != null || p.aprob100 != null) && ((p.aprob50 || 0) + (p.aprob100 || 0)) > 0 && ((p.aprob50 || 0) + (p.aprob100 || 0)) < ((p.pagado['EXTRA 50%'] || 0) + (p.pagado['EXTRA 100%'] || 0)) && !p.marcas.includes('feriado') && ![0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()));
       const pend = pendientes().filter(p => p.clase === 'revisar').length;
       if (pend && !window.confirm('Hay ' + pend + ' partes por revisar sin resolver. ¿Descargar igual?')) return;
       const [d, h] = rango(); descargar('fichadas_depuradas_' + d.replace(/-/g, '') + '_' + h.replace(/-/g, '') + '.txt', F.armarTxt(ef), 'text/plain;charset=utf-8');
+      if (aj.size || parciales.length) setTimeout(() => alert((aj.size ? 'En ' + aj.size + ' días la salida se mandó como el fin del horario normal porque las extras no se aprobaron (la fichada real queda guardada en la app):\n'
+        + [...aj.values()].slice(0, 12).map(a => '· legajo ' + a.legajo + ' · ' + a.fecha.split('-').reverse().slice(0, 2).join('/') + ': ' + a.real + ' → ' + a.hora).join('\n') + (aj.size > 12 ? '\n… y ' + (aj.size - 12) + ' más.' : '') : '')
+        + (parciales.length ? (aj.size ? '\n\n' : '') + parciales.length + ' días tienen extras aprobadas solo en parte: en el archivo la salida va como la real, así que Tango va a calcular todas las extras de esos días. Revisalos a mano.' : '')), 300);
     });
     $('fi-xlsx').addEventListener('click', () => {
       if (est.vista === 'calendario') {
