@@ -144,6 +144,8 @@
       const b = columnas(enc, { fecha: ['fecha'], legajo: ['numero de legajo', 'legajo'], cod_novedad: ['codigo de novedad', 'cod novedad'], cantidad: ['cantidad'], valor: ['valor'] });
       if (b.faltan.length) { out.errores.push('Faltan columnas: ' + faltan.join(', ')); return out; }
       idx = b.idx; masiva = true;
+      // Este formato también puede traer la descripción, la unidad y el ORIGEN (Parte / Manual / Excel): se leen si están, porque el control de fichadas los usa.
+      Object.assign(idx, columnasOpc(enc, { novedad: ['descripcion de novedad'], expresion: ['unidad de expresion de novedad'], origen: ['origen'] }));
     }
     const opc = columnasOpc(enc, { departamento: ['departamento'], eliminar: ['eliminar'] });
     const periodos = []; let otros = 0, eliminadas = 0; const meses = new Set();
