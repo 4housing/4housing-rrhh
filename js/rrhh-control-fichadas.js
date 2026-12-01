@@ -11,6 +11,8 @@
                    sí tiene horas. Si RRHH reconoce horas trabajadas y justifica el resto del día (p. ej. 3,5 h trabajadas + 4,5 h justificadas), no es una diferencia.
      · sin_parte → RRHH tiene horas ese día y la app no tiene parte (no hay fichadas cargadas, o el día no era laborable para la app)
    Los códigos de RRHH que no son de horas ni de plata (ADELANTO, DESCADEL) se ignoran. Las horas de RRHH se pasan a minutos redondeando.
+   Personas que NO fichan (administrativos cuyas extras informa el supervisor y se cargan como novedades): opciones.noFichan = Set de legajos. Sus días «sin parte» no son una
+   diferencia (nunca va a haber fichadas): no se listan, se cuentan en resumen.sinParteNoFichan, salvo que opciones.verNoFichan sea true.
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHControlFichadas = factory();
@@ -39,7 +41,8 @@
       if (c === 'HSTRA') g.hs += min(n.cantidad); else if (c === 'HRSEX1') g.ex += min(n.cantidad); else g.aus.push(c);
       if (n.origen) g.origenes.add(String(n.origen));
     }
-    const filas = [], vistos = new Set(), resumen = { normal: 0, extra: 0, ausencia: 0, sin_parte: 0, dias: 0, coinciden: 0 };
+    const noFichan = (opciones && opciones.noFichan) || new Set(), ver = !!(opciones && opciones.verNoFichan);
+    const filas = [], vistos = new Set(), resumen = { normal: 0, extra: 0, ausencia: 0, sin_parte: 0, dias: 0, coinciden: 0, sinParteNoFichan: 0, personasNoFichan: 0 }, quienes = new Set();
     const empuja = (tipo, base, app, rrhh, extra) => { resumen[tipo]++; filas.push({ tipo, legajo: base.legajo, fecha: base.fecha, id: base.legajo + '|' + base.fecha, app, rrhh, dif: rrhh - app, origen: [...(base.origenes || [])].sort().join(' · '), ...extra }); };
     for (const p of partes || []) {
       const k = p.legajo + '|' + p.fecha, g = nov.get(k); vistos.add(k);
@@ -53,8 +56,10 @@
     }
     for (const [k, g] of nov) {
       if (vistos.has(k) || !(g.hs || g.ex)) continue;
+      if (noFichan.has(g.legajo)) { resumen.sinParteNoFichan++; quienes.add(g.legajo); if (!ver) continue; }
       empuja('sin_parte', g, 0, g.hs + g.ex, { hs: g.hs, ex: g.ex, codigos: g.aus.join(',') });
     }
+    resumen.personasNoFichan = quienes.size;
     filas.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.legajo - b.legajo || a.tipo.localeCompare(b.tipo));
     // Hasta qué día llegan los dos lados (para ver si RRHH ya procesó más de lo que se cargó en la app)
     const maxF = a => a.reduce((m, f) => (f > m ? f : m), '');
