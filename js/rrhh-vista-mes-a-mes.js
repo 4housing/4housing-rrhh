@@ -60,6 +60,7 @@
         <fieldset class="bonos-sel"><legend>Incluir bonos de proyecto</legend>
           <label><input type="checkbox" data-bono="montaje" checked> Montaje</label>
           <label><input type="checkbox" data-bono="posventa" checked> Posventa</label>
+          <label><input type="checkbox" data-bono="produccion" checked> Producción</label>
           <label><input type="checkbox" data-bono="otro" checked> Otros (sin discriminar)</label>
         </fieldset>
         <span class="sp"></span>

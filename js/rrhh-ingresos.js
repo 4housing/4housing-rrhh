@@ -50,17 +50,17 @@
   /** ¿La liquidación importada de ese mes no trae NINGÚN bono de proyecto? Entonces los bonos del histórico de ese mes se suman aparte
    *  (si trae alguno, se confía en la liquidación y no se suma el histórico: evita contar dos veces lo mismo). */
   function sinBonosEnLiquidacion(inf) {
-    return !((inf && inf.filas) || []).some(f => ['bono', 'bonoMontaje', 'bonoPosventa', 'bonoOtro'].some(k => cent(f[k]) !== 0));
+    return !((inf && inf.filas) || []).some(f => ['bono', 'bonoMontaje', 'bonoPosventa', 'bonoOtro', 'bonoProduccion'].some(k => cent(f[k]) !== 0));
   }
-  const TIPO_INFORME = { montaje: 'bonoMontaje', posventa: 'bonoPosventa', produccion: 'bonoOtro', sin_discriminar: 'bonoMontaje' };
-  /** → Map(mes → Map(legajo → { bonoMontaje, bonoPosventa, bonoOtro } en centavos)): el histórico por mes contable y tipo (producción cuenta en «Otros»). */
+  const TIPO_INFORME = { montaje: 'bonoMontaje', posventa: 'bonoPosventa', produccion: 'bonoProduccion', sin_discriminar: 'bonoMontaje' };
+  /** → Map(mes → Map(legajo → { bonoMontaje, bonoPosventa, bonoOtro, bonoProduccion } en centavos)): el histórico por mes contable y tipo. */
   function bonosPorMesYTipo(bonos, personas, bonosMes) {
     const tipo = new Map((bonos || []).map(b => [Number(b.num_bono), TIPO_INFORME[b.tipo] || 'bonoMontaje']));
     const out = new Map();
     for (const r of repartirPorMes(bonos, personas, bonosMes)) {
       if (!r.mes) continue;
       let m = out.get(r.mes); if (!m) out.set(r.mes, m = new Map());
-      let x = m.get(r.legajo); if (!x) m.set(r.legajo, x = { bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0 });
+      let x = m.get(r.legajo); if (!x) m.set(r.legajo, x = { bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0, bonoProduccion: 0 });
       x[tipo.get(r.num_bono) || 'bonoMontaje'] += cent(r.importe);
     }
     return out;
@@ -73,10 +73,10 @@
     const filas = informe.filas.map(f => {
       const x = delMes.get(Number(f.legajo)); if (!x) return f;
       vistos.add(Number(f.legajo));
-      const t = x.bonoMontaje + x.bonoPosventa + x.bonoOtro; if (!t) return f;
+      const t = x.bonoMontaje + x.bonoPosventa + x.bonoOtro + x.bonoProduccion; if (!t) return f;
       agregado += t; personas++;
       const g = Object.assign({}, f), suma = (k, v) => { g[k] = (cent(g[k]) + v) / 100; };
-      suma('bono', t); suma('bonoMontaje', x.bonoMontaje); suma('bonoPosventa', x.bonoPosventa); suma('bonoOtro', x.bonoOtro);
+      suma('bono', t); suma('bonoMontaje', x.bonoMontaje); suma('bonoPosventa', x.bonoPosventa); suma('bonoOtro', x.bonoOtro); suma('bonoProduccion', x.bonoProduccion);
       suma('ocTotal', t); suma('cuestaTotal', t); suma('cobra', t); suma('costoExcel', t); suma('totalCobradoExcel', t);
       g.bonoHistorico = t / 100; return g;
     });

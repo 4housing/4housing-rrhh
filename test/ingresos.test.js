@@ -48,13 +48,21 @@ test('si la liquidación del mes ya trae bonos, no se suma el histórico', () =>
   const inf = infTipos([{ legajo: 7, bono: 10, bonoMontaje: 10 }]);
   const r = I.conBonosHistoricos(inf, m); assert.equal(r.agregado, 0); assert.equal(r.informe, inf);
 });
-test('producción cuenta como «Otros» y sin_discriminar como Montaje', () => {
+test('producción tiene su propio tipo y sin_discriminar cuenta como Montaje', () => {
   const b = [{ num_bono: 1, tipo: 'produccion', periodo_hasta: '2026-08' }, { num_bono: 2, tipo: 'sin_discriminar', periodo_hasta: '2026-08' }];
   const x = I.bonosPorMesYTipo(b, [{ num_bono: 1, legajo: 7, importe: 10 }, { num_bono: 2, legajo: 7, importe: 5 }], []).get('2026-08').get(7);
-  assert.deepEqual([x.bonoOtro, x.bonoMontaje], [1000, 500]);
+  assert.deepEqual([x.bonoProduccion, x.bonoMontaje, x.bonoOtro], [1000, 500, 0]);
+  const r = I.conBonosHistoricos(infTipos([{ legajo: 7 }]), I.bonosPorMesYTipo(b, [{ num_bono: 1, legajo: 7, importe: 10 }], []).get('2026-08'));
+  assert.equal(r.informe.filas[0].bonoProduccion, 10); assert.equal(r.informe.filas[0].bonoOtro, 0);
 });
 test('serie: un mes con liquidación sin bonos muestra los del histórico', () => {
   const h = I.bonosHistoricos([{ num_bono: 1, periodo_hasta: '2026-08' }], [{ num_bono: 1, legajo: 1, importe: 300 }], []);
   const r = I.serie({ '2026-08': inf(1, 1000, 0, 0) }, 1, h);
   assert.equal(r.filas[0].bonos, 300); assert.equal(r.filas[0].fuente, 'liquidación + histórico');
+});
+test('Costo por mes: se puede sacar solo la producción', () => {
+  const M = require('../js/rrhh-mes-a-mes.js');
+  const informes = { '2026-08': { filas: [{ legajo: 1, nombre: 'X', departamento: 'D', cuestaTotal: 1000, bonoProduccion: 300, bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0 }] } };
+  assert.equal(M.matriz(informes, ['2026-08'], { medida: 'costo' }).totales.total, 1000);
+  assert.equal(M.matriz(informes, ['2026-08'], { medida: 'costo', sinBonos: ['produccion'] }).totales.total, 700);
 });
