@@ -84,6 +84,32 @@
     return { informe: Object.assign({}, informe, { filas }), agregado: agregado / 100, sinFila, personas };
   }
 
+  /** → Map(mes → Map(legajo → centavos)): el efectivo histórico (hojas Admin, Ope y Gcia) sumado por persona y mes, todos los grupos juntos. */
+  function efectivoPorMes(filas) {
+    const out = new Map();
+    for (const r of filas || []) {
+      let m = out.get(r.periodo); if (!m) out.set(r.periodo, m = new Map());
+      m.set(Number(r.legajo), (m.get(Number(r.legajo)) || 0) + cent(r.importe));
+    }
+    return out;
+  }
+  /** Suma a un informe de mes el efectivo histórico de ese mes (meses sin liquidación OC). Cuenta como coparticipación de OC: costo y cobrado.
+   *  Devuelve una copia. Una persona sin fila en el informe de ese mes no se agrega (queda en sinFila). */
+  function conEfectivoHistorico(informe, delMes) {
+    if (!informe || !delMes || !delMes.size) return { informe, agregado: 0, sinFila: 0, personas: 0 };
+    let agregado = 0, personas = 0; const vistos = new Set();
+    const filas = informe.filas.map(f => {
+      const t = delMes.get(Number(f.legajo)); if (t == null) return f;
+      vistos.add(Number(f.legajo)); if (!t) return f;
+      agregado += t; personas++;
+      const g = Object.assign({}, f), suma = k => { g[k] = (cent(g[k]) + t) / 100; };
+      ['oc', 'ocTotal', 'cuestaSinBono', 'cuestaTotal', 'cobra', 'costoExcel', 'totalCobradoExcel'].forEach(suma);
+      g.efectivoHistorico = t / 100; return g;
+    });
+    const sinFila = [...delMes.keys()].filter(l => !vistos.has(l)).length;
+    return { informe: Object.assign({}, informe, { filas }), agregado: agregado / 100, sinFila, personas };
+  }
+
   /**
    * informes: { 'AAAA-MM': informe } con liquidación importada · historico: salida de bonosHistoricos
    * → { filas:[{ periodo, recibo, bonos, efectivo, total, fuente:'liquidación'|'histórico', dTotal, pTotal }], totales:{recibo,bonos,efectivo,total} }
@@ -113,5 +139,5 @@
     const pesos = f => ({ ...f, recibo: f.recibo == null ? null : f.recibo / 100, bonos: f.bonos / 100, efectivo: f.efectivo == null ? null : f.efectivo / 100, total: f.total / 100, dTotal: f.dTotal == null ? null : f.dTotal / 100 });
     return { filas: filas.map(pesos), totales: { recibo: sum('recibo'), bonos: sum('bonos'), efectivo: sum('efectivo'), total: sum('total') } };
   }
-  return { bonosHistoricos, repartirPorMes, bonosPorMesYTipo, conBonosHistoricos, sinBonosEnLiquidacion, serie };
+  return { bonosHistoricos, repartirPorMes, bonosPorMesYTipo, conBonosHistoricos, sinBonosEnLiquidacion, efectivoPorMes, conEfectivoHistorico, serie };
 });

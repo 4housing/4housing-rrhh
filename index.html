@@ -251,6 +251,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-vacaciones.js"></script>
 <script src="js/rrhh-vista-legajos.js"></script>
 <script src="js/rrhh-importador.js"></script>
+<script src="js/rrhh-efectivo-hist.js"></script>
 <script>
 /* ==========================================================================
    Recursos Humanos — mismo shell de acceso que el portal y las demás apps.
@@ -375,6 +376,7 @@ const ARCHIVOS = [
   { id:'nov4h',  etiqueta:'Novedades registradas · 4H',              tipo:'novedades', empresa:'4H' },
   { id:'novoc',  etiqueta:'Novedades registradas · 4H OC',           tipo:'novedades', empresa:'4H_OC' },
   { id:'padron', etiqueta:'Legajos (padrón)',                        tipo:'padron',    empresa:null },
+  { id:'efectivo', etiqueta:'Efectivo del mes (hojas Admin, Ope y Gcia)', tipo:'efectivo', empresa:null, auto:true },   // se lee solo del Excel de control cuando el mes no tiene hoja OC
 ];
 const cargados = {};   // id -> { nombre, res } | { nombre, error }
 let catalogo = null;   // rrhh_conceptos, se pide una vez
@@ -418,9 +420,10 @@ async function alElegirControl(ev){
     const R = RRHHImportador;
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const h = R.hojasDeControl(wb.SheetNames);
-    if (!h.cuatroH || !h.oc) throw new Error('No encontré las hojas «Liquidacion Mensual» y «Liquidacion Mensual (2)»: ¿es el Excel de control del mes?');
+    if (!h.cuatroH) throw new Error('No encontré la hoja «Liquidacion Mensual»: ¿es el Excel de control del mes?');
     const leer = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
-    const partes = { res4h: [h.cuatroH, R.parseResumen], resoc: [h.oc, R.parseResumen] };
+    const partes = { res4h: [h.cuatroH, R.parseResumen] };
+    if (h.oc) partes.resoc = [h.oc, R.parseResumen];
     if (h.padron) partes.padron = [h.padron, R.parsePadron];
     for (const [id, [hoja, parser]] of Object.entries(partes)) {
       const res = parser(leer(hoja));
@@ -428,8 +431,23 @@ async function alElegirControl(ev){
       pintarArchivo(id, res);
       const $f = document.getElementById('f-' + id); if ($f) $f.value = '';
     }
+    // Meses sin hoja OC (el efectivo todavía no se llevaba en Tango): el efectivo sale de las hojas Admin, Ope y Gcia.
+    delete cargados.efectivo; const $ef = document.getElementById('est-efectivo');
+    if (!h.oc) {
+      delete cargados.resoc; const $so = document.getElementById('est-resoc'); if ($so) { $so.className = 'est av'; $so.textContent = 'Este mes no tiene hoja de OC (el efectivo se lee de Admin, Ope y Gcia)'; }
+      const he = RRHHEfectivoHist.hojasDeEfectivo(wb.SheetNames), mats = {};
+      for (const k of Object.keys(he)) if (he[k]) mats[k] = leer(he[k]);
+      let nqn = new Set();
+      try { const { data } = await sb.from('rrhh_liquidacion_filas').select('legajo').eq('nro_concepto', 55011).limit(1000); nqn = new Set((data || []).map(x => x.legajo)); } catch (e) { /* sin historial de Neuquén: todo Ope va como operarios */ }
+      const re = RRHHEfectivoHist.parseHojas(mats, { neuquen: nqn }); re.periodo = cargados.res4h.res.periodo;
+      cargados.efectivo = { nombre: file.name + ' · Admin, Ope, Gcia', res: re };
+      if ($ef) {
+        const tot = Object.entries(re.resumen).map(([g, r]) => RRHHEfectivoHist.GRUPOS[g] + ': ' + r.personas + ' personas, $' + Math.round(r.total).toLocaleString('es-AR')).join(' · ');
+        $ef.className = 'est ' + (re.errores.length ? 'mal' : 'ok'); $ef.textContent = re.errores.length ? re.errores[0] : (tot || 'Sin efectivo en el mes') + '. No incluye bonos.';
+      }
+    } else if ($ef) { $ef.className = 'est'; $ef.textContent = 'No hace falta: este mes trae la hoja de OC'; }
     for (const id of ['nov4h', 'novoc']) { delete cargados[id]; const $s = document.getElementById('est-' + id); if ($s) { $s.className = 'est'; $s.textContent = 'Sin cargar (este Excel no trae novedades)'; } }
-    const p4 = cargados.res4h.res.periodo, po = cargados.resoc.res.periodo;
+    const p4 = cargados.res4h.res.periodo, po = cargados.resoc ? cargados.resoc.res.periodo : p4;
     if (p4 && p4 === po) document.getElementById('periodo').value = p4;
     $e.className = 'est ' + (p4 && p4 === po ? 'ok' : 'av');
     $e.textContent = 'Leído' + (p4 ? ' · período ' + p4 : '') + (h.padron ? ' · con padrón' : ' · sin hoja de legajos') + '. Revisá los controles y apretá Importar.';
@@ -452,7 +470,9 @@ function vistaImportar(){
           <div><input type="month" id="periodo" value="${periodoAnterior()}"></div></div>
         <div class="fila"><label for="f-ctrl">Excel de control del mes<br><span class="nota" style="margin:0">LIQUIDACION_MENSUAL_SUELDOS_AAAAMM: trae el recibo 4H, la liquidación OC y los legajos</span></label>
           <div><input type="file" id="f-ctrl" accept=".xlsx,.xls"><div class="est" id="est-ctrl">Sin cargar</div></div></div>
-        ${ARCHIVOS.map(a => `
+        ${ARCHIVOS.map(a => a.auto ? `
+          <div class="fila"><label>${esc(a.etiqueta)}<br><span class="nota" style="margin:0">Solo para meses anteriores a julio de 2026, sin hoja «Liquidacion Mensual (2)»: se lee sola del Excel de control</span></label>
+            <div><div class="est" id="est-${a.id}">Sin cargar</div></div></div>` : `
           <div class="fila"><label for="f-${a.id}">${esc(a.etiqueta)}</label>
             <div><input type="file" id="f-${a.id}" accept=".xlsx,.xls" data-id="${a.id}">
             <div class="est" id="est-${a.id}">Sin cargar</div></div></div>`).join('')}
@@ -502,7 +522,7 @@ async function alElegir(ev){
 // En la base, el lote de la liquidación se llama 'liquidacion' (en pantalla: 'resumen').
 const tipoLote = a => (a.tipo === 'resumen' ? 'liquidacion' : a.tipo);
 // Cargar informes exige EDITAR «liquidacion»; el padrón exige EDITAR «config».
-const puedeImportar = a => PERM.editar.has(a.tipo === 'padron' ? 'config' : 'liquidacion');
+const puedeImportar = a => PERM.editar.has(a.tipo === 'padron' ? 'config' : a.tipo === 'efectivo' ? 'costos' : 'liquidacion');
 
 function listos(){
   return ARCHIVOS.filter(a => cargados[a.id] && cargados[a.id].res && !cargados[a.id].res.errores.length);
@@ -512,7 +532,7 @@ async function pintarControles(){
   const $c = document.getElementById('controles-body'); if (!$c) return;
   const periodo = document.getElementById('periodo').value;
   const L = listos(), msgs = [];
-  const informes = L.filter(a => a.tipo !== 'padron').map(a => ({ empresa: a.empresa, tipo: a.tipo, periodo: cargados[a.id].res.periodo }));
+  const informes = L.filter(a => a.tipo !== 'padron' && a.tipo !== 'efectivo').map(a => ({ empresa: a.empresa, tipo: a.tipo, periodo: cargados[a.id].res.periodo }));
   const dist = informes.filter(i => i.periodo !== periodo);
   if (dist.length) msgs.push(['mal', 'Hay informes cuyo período no es ' + periodo + ': ' + dist.map(i => i.empresa + ' ' + i.tipo + ' (' + i.periodo + ')').join(', ') + '. No se pueden importar así.']);
   const falta = RRHHCalculo.controlPeriodo(informes).faltan;
@@ -539,7 +559,7 @@ async function pintarControles(){
     }
   }
   const sinPermiso = L.filter(a => !puedeImportar(a));
-  if (sinPermiso.length) msgs.push(['mal', 'No tenés permiso de edición para importar: ' + sinPermiso.map(a => a.etiqueta).join('; ') + ' (se necesita Editar en «' + (sinPermiso.some(a => a.tipo === 'padron') ? 'Configuración' : 'Liquidación') + '»). Pedíselo a dirección en el portal.']);
+  if (sinPermiso.length) msgs.push(['mal', 'No tenés permiso de edición para importar: ' + sinPermiso.map(a => a.etiqueta).join('; ') + ' (se necesita Editar en «' + (sinPermiso.some(a => a.tipo === 'padron') ? 'Configuración' : sinPermiso.some(a => a.tipo === 'efectivo') ? 'Costos' : 'Liquidación') + '»). Pedíselo a dirección en el portal.']);
   $c.innerHTML = (msgs.length
     ? msgs.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('')
     : '<div class="est ok">' + (L.length ? 'Sin alertas.' : 'Cargá al menos un archivo.') + '</div>');
@@ -554,7 +574,7 @@ async function importar(){
   if (!/^\d{4}-\d{2}$/.test(periodo)){ $r.className = 'est mal'; $r.textContent = 'Elegí el período.'; return; }
   const { data: previos, error: e0 } = await sb.from('rrhh_lotes').select('empresa,tipo').eq('periodo', periodo);
   if (e0){ $r.className = 'est mal'; $r.textContent = 'No pude consultar lotes existentes: ' + e0.message; return; }
-  const pisa = L.filter(a => a.tipo !== 'padron' && (previos || []).some(p => p.empresa === a.empresa && p.tipo === tipoLote(a)));
+  const pisa = L.filter(a => a.tipo !== 'padron' && a.tipo !== 'efectivo' && (previos || []).some(p => p.empresa === a.empresa && p.tipo === tipoLote(a)));
   if (pisa.length && !confirm('Ya hay datos cargados de ' + periodo + ' para: ' + pisa.map(a => a.etiqueta).join('; ') + '.\n\nSe van a REEMPLAZAR completos. ¿Continuar?')) return;
   $b.disabled = true; $r.className = 'est'; $r.innerHTML = '';
   const lineas = [];
@@ -564,6 +584,8 @@ async function importar(){
     // el padrón se guarda en rrhh_empleados (solo legajo, nombre y departamento: no pisa tipo de pago, sede ni vínculo).
     const { error } = a.tipo === 'padron'
       ? await sb.from('rrhh_empleados').upsert(res.filas, { onConflict: 'legajo' })
+      : a.tipo === 'efectivo'
+      ? await sb.rpc('rrhh_importar_efectivo', { p_periodo: periodo, p_archivo: cargados[a.id].nombre, p_filas: res.filas })
       : await sb.rpc(a.tipo === 'resumen' ? 'rrhh_importar_liquidacion' : 'rrhh_importar_novedades',
                      { p_periodo: periodo, p_empresa: a.empresa, p_archivo: cargados[a.id].nombre, p_filas: res.filas });
     lineas.push(error ? ['mal', a.etiqueta + ': ERROR · ' + error.message] : ['ok', a.etiqueta + ': ' + res.filas.length + ' filas importadas']);

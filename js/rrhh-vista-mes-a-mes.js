@@ -13,7 +13,7 @@
   const largo = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][+m[2] - 1] + ' ' + m[1] : (p || ''); };
   const num = n => (n == null || Number.isNaN(n) ? '—' : N0.format(n));
 
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'], rrhh_bonos_mes: ['num_bono', 'mes'] };
+  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'], rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_efectivo_hist: ['periodo', 'legajo', 'grupo'] };
   const ordenar = (q, tabla) => (ORDEN[tabla] || ['id']).reduce((x, c) => x.order(c), q);
   async function traerTodo(sb, tabla, columnas, periodo) {
     const out = [];
@@ -36,7 +36,8 @@
       return;
     }
     $main.innerHTML = '<div class="empty">Cargando…</div>';
-    let periodos, catalogo, empleados, histMes = new Map();   // histMes: bonos del histórico por mes contable y tipo (se suman a los meses cuya liquidación no trae bonos)
+    let periodos, catalogo, empleados, histMes = new Map(), efMes = new Map();   // efMes: efectivo histórico (hojas Admin/Ope/Gcia) de los meses sin OC
+       // histMes: bonos del histórico por mes contable y tipo (se suman a los meses cuya liquidación no trae bonos)
     try {
       const rp = await sb.from('rrhh_periodos').select('periodo,estado,oc_completo,novedades_completas').order('periodo', { ascending: true });
       if (rp.error) throw new Error('períodos: ' + rp.error.message);
@@ -44,11 +45,12 @@
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
       try { const [b, pb, bm] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,tipo,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'), traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto').catch(() => [])]); if (root.RRHHIngresos) histMes = root.RRHHIngresos.bonosPorMesYTipo(b, pb, bm); } catch (e) { /* sin histórico de bonos: los meses quedan como vienen de la liquidación */ }
+      try { if (root.RRHHIngresos) efMes = root.RRHHIngresos.efectivoPorMes(await traerTodo(sb, 'rrhh_efectivo_hist', 'periodo,legajo,grupo,importe')); } catch (e) { /* sin rrhh_22: los meses sin OC quedan como vienen */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar de Tango».</div>'; return; }
 
     const opts = periodos.map(p => '<option value="' + esc(p.periodo) + '">' + esc(largo(p.periodo)) + '</option>').join('');
-    const est = { sinBonos: [], desde: periodos[0].periodo, hasta: periodos[periodos.length - 1].periodo, medida: 'costo', porDepto: false, depto: '', texto: '', informes: {}, sumados: {}, lista: [] };
+    const est = { sinBonos: [], desde: periodos[0].periodo, hasta: periodos[periodos.length - 1].periodo, medida: 'costo', porDepto: false, depto: '', texto: '', informes: {}, sumados: {}, efSumado: {}, lista: [] };
     $main.innerHTML = `
       <div class="barra">
         <label>Ver<select id="mm-medida">${Object.entries(MesAMes.MEDIDAS).map(([k, m]) => '<option value="' + k + '">' + esc(m.titulo) + '</option>').join('')}</select></label>
@@ -80,7 +82,9 @@
           $('mm-tabla').innerHTML = '<div class="empty">Cargando ' + esc(largo(p)) + '…</div>';
           const filas = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', p);
           const inf = Informe.construir({ filas, catalogo, empleados });
-          const r = root.RRHHIngresos ? root.RRHHIngresos.conBonosHistoricos(inf, histMes.get(p)) : { informe: inf, agregado: 0 };
+          const e0 = root.RRHHIngresos ? root.RRHHIngresos.conEfectivoHistorico(inf, efMes.get(p)) : { informe: inf, agregado: 0 };
+          if (e0.agregado) est.efSumado[p] = { monto: e0.agregado, personas: e0.personas, sinFila: e0.sinFila };
+          const r = root.RRHHIngresos ? root.RRHHIngresos.conBonosHistoricos(e0.informe, histMes.get(p)) : { informe: e0.informe, agregado: 0 };
           est.informes[p] = r.informe; if (r.agregado) est.sumados[p] = { monto: r.agregado, personas: r.personas, sinFila: r.sinFila };
         }
       } catch (e) { $('mm-tabla').innerHTML = '<div class="empty">No pude cargar los meses: ' + esc(e.message) + '</div>'; return; }
@@ -93,7 +97,9 @@
 
     function pintarAlertas() {
       const msgs = [];
-      const inc = est.lista.filter(p => (periodos.find(x => x.periodo === p) || {}).oc_completo === false);
+      const inc = est.lista.filter(p => (periodos.find(x => x.periodo === p) || {}).oc_completo === false && !est.efSumado[p]);
+      const ef = est.lista.filter(p => est.efSumado[p]);
+      if (ef.length) msgs.push(['av', 'Meses sin liquidación OC en Tango: se sumó el efectivo de las hojas Admin, Ope y Gcia como coparticipación (' + ef.map(p => largo(p) + ': ' + num(est.efSumado[p].monto) + ' a ' + est.efSumado[p].personas + ' personas' + (est.efSumado[p].sinFila ? '; ' + est.efSumado[p].sinFila + ' sin fila ese mes quedan afuera' : '')).join(', ') + '). Los bonos de esos meses vienen del histórico de bonos.']);
       if (inc.length) msgs.push(['av', 'Meses con la liquidación OC INCOMPLETA (marcados con *): ' + inc.map(largo).join(', ') + '. Su costo puede estar subestimado y no es comparable con meses completos.']);
       const sum = est.lista.filter(p => est.sumados[p]);
       if (sum.length) msgs.push(['av', 'Meses cuya liquidación no trae bonos de proyecto: se sumaron los del histórico (por el mes contable de «Resumen bonos»): ' + sum.map(p => largo(p) + ' (' + num(est.sumados[p].monto) + ' a ' + est.sumados[p].personas + ' personas' + (est.sumados[p].sinFila ? '; ' + est.sumados[p].sinFila + ' sin fila ese mes quedan afuera' : '') + ')').join(', ') + '. Se pueden sacar con las casillas de bonos.']);
