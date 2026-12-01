@@ -37,3 +37,7 @@ test('origen Manual queda visible', () => {
   const r = C.comparar([parte(1, '2026-11-02', 450)], [nv(1, '2026-11-02', 'HSTRA', 8, 'Manual')]);
   assert.equal(r.filas[0].origen, 'Manual');
 });
+test('RRHH reconoce horas trabajadas y justifica el resto del día: no es una ausencia con horas en la app', () => {
+  const r = C.comparar([parte(1, '2026-11-06', 210)], [nv(1, '2026-11-06', 'HSTRA', 3.5), nv(1, '2026-11-06', 'HSJUS', 4.5)]);   // 3,5 h trabajadas + 4,5 h justificadas
+  assert.equal(r.filas.length, 0); assert.equal(r.resumen.coinciden, 1);
+});
