@@ -173,3 +173,11 @@ test('novedades en el formato masivo: descarta las filas con Eliminar = Sí y se
   assert.ok(r.advertencias.some(a => /2 filas de otros meses/.test(a))); assert.ok(r.advertencias.some(a => /Eliminar/.test(a)));
   const v = I.parseNovedades(m, { periodo: '2031-01' }); assert.ok(v.errores[0].includes('no tiene novedades de 2031-01')); assert.ok(v.errores[0].includes('2030-04'));
 });
+
+test('novedades en formato completo (legajo y código de novedad): se lee también el origen', () => {
+  const R = require('../js/rrhh-importador.js');
+  const enc = ['Fecha', 'Número de legajo', 'Apellido y nombre', 'Código de novedad', 'Descripción de novedad', 'Cantidad', 'Unidad de expresión de novedad', 'Valor', 'Origen'];
+  const r = R.parseNovedades([enc, [new Date(Date.UTC(2026, 10, 3, 12)), 5, 'Perez, X', 'HSTRA', 'HORAS TRABAJADAS', 8, 'HS', 0, 'Parte'], [new Date(Date.UTC(2026, 10, 4, 12)), 5, 'Perez, X', 'HSENF', 'HS ENFERMEDAD', 8, 'HS', 0, 'Manual']], { periodo: '2026-11' });
+  assert.deepEqual(r.filas.map(f => f.origen), ['Parte', 'Manual']);
+  assert.equal(r.filas[0].novedad, 'HORAS TRABAJADAS');
+});
