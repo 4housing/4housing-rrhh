@@ -30,7 +30,7 @@
   function rangoDe(mes, q) { const [y, m] = mes.split('-').map(Number); return q === '1' ? [mes + '-01', mes + '-15'] : q === '2' ? [mes + '-16', mes + '-' + pad(finMes(y, m))] : [mes + '-01', mes + '-' + pad(finMes(y, m))]; }
   const fechaIso = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 
-  const MEM = { calBuscar: '', verNoFichan: false };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
+  const MEM = { calBuscar: '', verNoFichan: false, verConciliadas: false };            // lo que se escribió en el filtro del calendario: se recuerda al ir y venir entre solapas y pantallas
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Fichadas: F, Tabla, titulo, Novedades: N } = ctx, C = ctx.Codigos || root.RRHHCodigos;
     titulo('Fichadas', 'Fichadas de Tango Fichadas: parte diario, resumen de la quincena, correcciones de RRHH y archivo depurado para Delta');
@@ -170,6 +170,26 @@
     }
     /* ---------------- contra lo que declara RRHH ---------------- */
     const CO = root.RRHHControlFichadas;
+    /** Conciliación: una diferencia que se da por revisada («RRHH decidió y está bien»). Se guarda en la nota del día: «Conciliado con RRHH [tipos]: detalle». No cambia el parte ni lo que se paga. */
+    const CONC = /^Conciliado con RRHH \[([a-z_,]*)\]/;
+    const tiposConciliados = id => { const d = est.dias.get(id), m = d && d.nota ? CONC.exec(d.nota) : null; return m ? m[1].split(',').filter(Boolean) : []; };
+    /** La nota del día: «Conciliado con RRHH [tipos]: tipo(detalle); tipo(detalle) ¦ nota original». Se separa para poder deshacer un tipo sin perder el resto. */
+    function leerNota(nota) {
+      if (!nota || !CONC.test(nota)) return { tipos: [], dets: {}, resto: nota || '' };
+      const [head, ...r] = nota.split(' ¦ '), dets = {}, cuerpo = head.replace(CONC, '').replace(/^: ?/, '');
+      for (const seg of cuerpo.split('; ')) { const m = /^([a-z_]+)\((.*)\)$/.exec(seg); if (m) dets[m[1]] = m[2]; }
+      return { tipos: CONC.exec(nota)[1].split(',').filter(Boolean), dets, resto: r.join(' ¦ ') };
+    }
+    async function guardarConciliacion(f, aceptar) {
+      const id = f.id, d = est.dias.get(id) || {}, [legajo, fecha] = id.split('|'), n = leerNota(d.nota);
+      const tipos = aceptar ? [...new Set([...n.tipos, f.tipo])] : n.tipos.filter(t => t !== f.tipo);
+      if (aceptar) n.dets[f.tipo] = 'app ' + hsTxt(f.app) + ' h, RRHH ' + hsTxt(f.rrhh) + ' h' + (f.origen ? ', ' + f.origen : '');
+      const nota = tipos.length ? 'Conciliado con RRHH [' + tipos.join(',') + ']: ' + tipos.map(t => t + '(' + (n.dets[t] || '') + ')').join('; ') + (n.resto ? ' ¦ ' + n.resto : '') : (n.resto || null);
+      const { data, error } = await sb.from('rrhh_partes_dia').upsert([{ legajo: Number(legajo), fecha, nota }], { onConflict: 'legajo,fecha' }).select();
+      if (error) { alert('No se pudo guardar: ' + error.message); return; }
+      (data || []).forEach(x => est.dias.set(x.legajo + '|' + x.fecha, x)); pintarContra();
+    }
+    const hsTxt = m => (m ? (m / 60).toFixed(2).replace('.', ',') : '0');
     async function comoRrhh(p, minutos) {   // aprueba, para ese día, las extras de lunes a viernes que RRHH ya declaró (queda como «revisado»)
       const nota0 = (est.dias.get(p.id) || {}).nota || null, fila = { legajo: p.legajo, fecha: p.fecha, estado: 'revisado', extra50_aprobada_min: minutos, extra100_aprobada_min: 0, nota: nota0 || 'Extras como las declaró RRHH', revisado_por: est.uid, revisado_en: new Date().toISOString() };
       const { data, error } = await sb.from('rrhh_partes_dia').upsert([fila], { onConflict: 'legajo,fecha' }).select();
@@ -182,12 +202,14 @@
       // Personas que no fichan (sin fila de fichadas o no habilitadas, y sin fichadas en el período): sus extras las informa el supervisor y llegan como novedades.
       const conFich = new Set(est.fichadas.filter(f => !f.anulada).map(f => f.legajo));
       const noFichan = new Set(est.novRrhh.map(n => n.legajo).filter(l => (!est.legajos.has(l) || est.legajos.get(l).habilitado === false) && !conFich.has(l)));
-      const r = CO.comparar(est.partes, est.novRrhh, { noFichan, verNoFichan: MEM.verNoFichan }), fd = iso => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—';
+      const r0 = CO.comparar(est.partes, est.novRrhh, { noFichan, verNoFichan: MEM.verNoFichan }), conc = r0.filas.filter(f => tiposConciliados(f.id).includes(f.tipo)).length;
+      const r = MEM.verConciliadas ? r0 : { ...r0, filas: r0.filas.filter(f => !tiposConciliados(f.id).includes(f.tipo)) }, fd = iso => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '—';
       const filas = r.filas.map(f => { const p = est.partes.find(x => x.id === f.id), persona = est.nombres.get(f.legajo) || '(sin padrón)', d = new Date(f.fecha + 'T12:00:00'); return { ...f, persona, parte: p || null, diaTxt: DIAS3[d.getDay()] + ' ' + fd(f.fecha), tipoTxt: CO.TIPOS[f.tipo] }; });
+      est.contraFilas = filas;
       const hs = m => (m ? (m / 60).toFixed(2).replace('.', ',') : '0'), hm = m => Math.floor(Math.abs(m) / 60) + ' h ' + String(Math.round(Math.abs(m) % 60)).padStart(2, '0') + ' min';
       const CORTO = { normal: 'Horas normales', extra: 'Extras 50 %', ausencia: 'Ausencia en RRHH', sin_parte: 'Sin parte en la app' };
       const cols = [
-        { k: 'acc', titulo: 'Acción', cls: 'izq', min: 118, fijo: true, sticky: true, texto: () => '', html: f => (puedeEditar && f.tipo === 'extra' && f.parte && !f.fin && !((f.parte.pagado || {})['EXTRA 100%'] > 0) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-co="' + esc(f.id) + '" data-min="' + f.rrhh + '" title="Aprueba para ese día las extras tal como las declaró RRHH">Extras como RRHH</button>' : f.parte ? '<span class="nota" style="font-size:11px">tocá la fila</span>' : '') },
+        { k: 'acc', titulo: 'Acción', cls: 'izq', min: 118, fijo: true, sticky: true, texto: () => '', html: f => (puedeEditar && f.tipo === 'extra' && f.parte && !f.fin && !((f.parte.pagado || {})['EXTRA 100%'] > 0) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-co="' + esc(f.id) + '" data-min="' + f.rrhh + '" title="Aprueba para ese día las extras tal como las declaró RRHH">Extras como RRHH</button>' : (puedeEditar ? (tiposConciliados(f.id).includes(f.tipo) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-cdes="' + esc(f.id) + '|' + f.tipo + '" title="Vuelve a mostrar esta diferencia como pendiente">Deshacer</button>' : '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-cok="' + esc(f.id) + '|' + f.tipo + '" title="Da por buena la decisión de RRHH: la diferencia deja de mostrarse. No cambia el parte ni lo que se paga.">Aceptar lo de RRHH</button>') : (f.parte ? '<span class="nota" style="font-size:11px">tocá la fila</span>' : ''))) },
         { k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', min: 68, fijo: true, sticky: true, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 122, fijo: true, sticky: true, texto: f => nombreCorto(f.persona), valor: f => f.persona, html: f => '<span title="' + attr(f.legajo + ' · ' + f.persona) + '">' + esc(nombreCorto(f.persona)) + '</span>' },
         { k: 'diaTxt', titulo: 'Día', cls: 'izq', min: 78, fijo: true, texto: f => f.diaTxt, valor: f => f.fecha },
@@ -205,6 +227,7 @@
         + 'RRHH tiene horas trabajadas hasta el <b>' + fd(r.hasta.rrhh) + '</b>; la app, hasta el <b>' + fd(r.hasta.app) + '</b>. '
         + '<b>Origen:</b> «Parte» = Delta lo calculó con las fichadas; «Manual» o «Excel» = alguien de RRHH lo cargó o lo cambió. <b>Nada se corrige solo:</b> tocá la fila para abrir el parte y decidir ahí (completar fichada, justificar, aprobar extras); «Extras como RRHH» aprueba ese día las extras como las declaró RRHH. '
         + 'Sábado, domingo y feriado la app paga las extras en efectivo, por eso se comparan contra cero.'
+        + (conc ? ' <b>' + conc + ' diferencias conciliadas</b> (aceptadas como están) ' + (MEM.verConciliadas ? 'se muestran' : 'no se listan') + ' acá. <button type="button" class="btn-mini" data-nc="1">' + (MEM.verConciliadas ? 'Ocultarlas' : 'Mostrarlas') + '</button>' : '')
         + (sm.sinParteNoFichan ? ' <b>' + sm.sinParteNoFichan + ' días de ' + sm.personasNoFichan + ' personas que no fichan</b> (sus extras las informa el supervisor y llegan como novedades) ' + (MEM.verNoFichan ? 'se muestran' : 'no se listan') + ' acá. <button type="button" class="btn-mini" data-nf="1">' + (MEM.verNoFichan ? 'Ocultarlas' : 'Mostrarlas') + '</button>' : '');
     }
     function pintarPartes() {
@@ -408,7 +431,7 @@
         anoMsg(filasDb.length + (filasDb.length === 1 ? ' día resuelto' : ' días resueltos') + (omitidos ? ' · ' + omitidos + ' sin fichada para completar (se omitieron)' : '') + (nuevas.length ? ' · ' + nuevas.length + ' novedad' + (nuevas.length === 1 ? '' : 'es') + ' para Delta (pantalla Novedades)' : '') + (repetidas ? ' · ' + repetidas + ' ya tenían esa novedad' : '') + '.', 'ok');
       } catch (e) { anoMsg('No se pudo guardar: ' + e.message, 'mal'); }
     }
-    $('fi-nota').addEventListener('click', ev => { if (ev.target.closest('button[data-nf]') && est.vista === 'contra') { MEM.verNoFichan = !MEM.verNoFichan; pintarContra(); } });
+    $('fi-nota').addEventListener('click', ev => { if (est.vista !== 'contra') return; if (ev.target.closest('button[data-nf]')) { MEM.verNoFichan = !MEM.verNoFichan; pintarContra(); } else if (ev.target.closest('button[data-nc]')) { MEM.verConciliadas = !MEM.verConciliadas; pintarContra(); } });
     $('fi-calbar').addEventListener('input', ev => { if (ev.target.id !== 'fi-calbuscar') return; MEM.calBuscar = ev.target.value; pintarCalendario(); });
     $('fi-anobar').addEventListener('input', ev => { if (ev.target.id === 'an-motivo') est.anoMotivo = ev.target.value; else if (ev.target.id === 'an-autorizo') est.anoAutorizo = ev.target.value; else if (ev.target.id === 'an-fecha') est.anoFecha = ev.target.value; else if (ev.target.id === 'an-codigo') est.anoCodigo = ev.target.value; else if (ev.target.id === 'an-horas') est.anoHoras = ev.target.value; });
     $('fi-anobar').addEventListener('change', ev => {
@@ -502,6 +525,7 @@
     });
     $('fi-tabla').addEventListener('click', ev => {
       const an = ev.target.closest('button[data-an]'); if (an) { const p = est.partes.find(x => x.id === an.dataset.id); if (p) resolverAnom([p], an.dataset.an); return; }
+      const cc = ev.target.closest('button[data-cok], button[data-cdes]'); if (cc) { const clave = cc.dataset.cok || cc.dataset.cdes, i = clave.lastIndexOf('|'), f = (est.contraFilas || []).find(x => x.id === clave.slice(0, i) && x.tipo === clave.slice(i + 1)); if (f) guardarConciliacion(f, !!cc.dataset.cok); return; }
       const co = ev.target.closest('button[data-co]'); if (co) { const p = est.partes.find(x => x.id === co.dataset.co); if (p) comoRrhh(p, Number(co.dataset.min)); return; }
       const ex = ev.target.closest('button[data-ex]'); if (ex) { const p = est.partes.find(x => x.id === ex.dataset.id); if (p) decidirExtras([p], ex.dataset.ex); return; }
       const tr = ev.target.closest('tr[data-pk], td[data-pk]'); if (tr && !ev.target.closest('.th-t,.th-f,.btn-mini,input,button')) abrir(tr.dataset.pk);
