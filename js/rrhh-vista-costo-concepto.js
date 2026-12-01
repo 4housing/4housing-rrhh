@@ -48,7 +48,7 @@
 
     const nombre = new Map(empleados.map(e => [e.legajo, e.nombre]));
     const opts = periodos.map(p => '<option value="' + esc(p) + '">' + esc(largo(p)) + '</option>').join('');
-    const est = { desde: periodos[0], hasta: periodos[periodos.length - 1], vista: 'familia', ok: null, filas: {}, res: null, grid: null, cols: [] };
+    const est = { desde: periodos[0], hasta: periodos[periodos.length - 1], vista: 'familia', ok: null, filas: {}, res: null, grid: null, cols: [], abiertas: new Set(), abierto: null };
     $main.innerHTML = `
       <div class="barra">
         <label>Desde<select id="cc-desde">${opts}</select></label>
@@ -57,7 +57,8 @@
       </div>
       <div class="barra" id="cc-tabs"></div>
       <fieldset class="bonos-sel" id="cc-fams"><legend>Familias que se suman</legend></fieldset>
-      <div id="cc-alertas"></div><div id="cc-tabla"><div class="empty">Cargando…</div></div><p class="nota" id="cc-nota"></p>`;
+      <div id="cc-alertas"></div><div id="cc-tabla"><div class="empty">Cargando…</div></div><p class="nota" id="cc-nota"></p>
+      <div id="cc-panel"></div><style id="cc-css"></style>`;
     const $ = id => document.getElementById(id);
     $('cc-desde').value = est.desde; $('cc-hasta').value = est.hasta;
     const lista = () => periodos.filter(p => p >= est.desde && p <= est.hasta);
@@ -76,7 +77,7 @@
       pintarFamilias(); pintarTabs(); pintarAlertas(); pintar();
     }
     function pintarFamilias() {
-      $('cc-fams').innerHTML = '<legend>Familias que se suman</legend>' + est.res.familias.map(f => '<label><input type="checkbox" data-fam="' + esc(f) + '"' + (est.ok.has(f) ? ' checked' : '') + '> ' + esc(f) + '</label>').join('');
+      $('cc-fams').innerHTML = '<legend>Familias que se suman</legend><button type="button" class="btn-mini" data-todas="1">Todas</button> <button type="button" class="btn-mini" data-todas="0">Ninguna</button> ' + est.res.familias.map(f => '<label><input type="checkbox" data-fam="' + esc(f) + '"' + (est.ok.has(f) ? ' checked' : '') + '> ' + esc(f) + '</label>').join('');
     }
     function pintarTabs() {
       $('cc-tabs').innerHTML = [['familia', 'Por familia'], ['concepto', 'Por concepto'], ['persona', 'Por persona']].map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + esc(t) + '</button>').join('');
@@ -95,12 +96,20 @@
     function pintar() {
       const ps = lista(), ok = est.ok;
       if (est.vista === 'familia') {
-        const orden = new Map(est.res.familias.map((f, i) => [f, i])), filas = CC.agrupar(est.res, 'familia', ok).sort((a, b) => orden.get(a.clave) - orden.get(b.clave));
-        est.cols = [{ k: 'clave', titulo: 'Familia', sticky: true, cls: 'izq', min: 200, texto: f => f.clave, valor: f => f.clave }, ...mesCols(), { k: 'total', titulo: 'Total', tipo: 'n', min: 92, valor: f => f.total, texto: f => num(f.total) }];
-        est.grid = Tabla.crear({ el: $('cc-tabla'), id: 'costo-concepto-familia-v1', compacta: true, columnas: est.cols, esc,
-          pie: rows => ['TOTAL', ...ps.map(p => num(sumaMes(rows, p))), num(rows.reduce((s, f) => s + Math.round(f.total * 100), 0) / 100)] });
-        est.grid.render(filas);
-        $('cc-nota').textContent = 'Cada fila es una familia de concepto; el total suma solo las familias tildadas. «Contribuciones patronales» son las cargas sociales: destildalas para ver solo lo que cobra la persona. «Costo por mes» da el mismo total cuando están tildadas todas menos «Beneficios (cuenta RRHH)».';
+        const orden = new Map(est.res.familias.map((f, i) => [f, i])), filas = CC.agrupar(est.res, 'concepto', ok);
+        const nombreFam = f => '<span data-gfam="' + esc(f) + '" style="cursor:pointer;font-weight:700" title="Tocá para abrir o cerrar el detalle">' + (est.abiertas.has(f) ? '▾ ' : '▸ ') + esc(f) + '</span>';
+        est.cols = [{ k: 'etiqueta', titulo: 'Familia / concepto', sticky: true, cls: 'izq', min: 230, texto: f => f.familia + ' · ' + (f.empresa === '4H_OC' ? 'OC ' : '') + f.nro + ' ' + f.descripcion, valor: f => f.familia + ' ' + f.descripcion,
+            html: f => '<span title="' + esc(f.descripcion) + '" style="padding-left:14px">' + (f.empresa === '4H_OC' ? 'OC ' : '') + esc(f.nro) + ' · ' + esc(f.descripcion) + '</span>' },
+          ...mesCols(), { k: 'total', titulo: 'Total', tipo: 'n', min: 92, valor: f => f.total, texto: f => num(f.total) }];
+        const sumC = (rows, p) => Math.round(rows.reduce((t, f) => t + Math.round((f.meses[p] || 0) * 100), 0)) / 100;
+        est.grid = Tabla.crear({ el: $('cc-tabla'), id: 'costo-concepto-familia-v2', compacta: true, columnas: est.cols, esc,
+          filaAttrs: f => 'data-fam="' + esc(f.familia) + '" data-k="' + esc(f.clave) + '" data-t="' + esc(f.familia + ' · ' + (f.empresa === '4H_OC' ? 'OC ' : '') + f.nro + ' ' + f.descripcion) + '" style="cursor:pointer"',
+          agrupar: { clave: f => f.familia, orden: (x, y) => orden.get(x) - orden.get(y), fila: (fam, rows) => [nombreFam(fam) + ' <span class="nota" style="margin:0">(' + rows.length + ')</span>', ...ps.map(p => '<b>' + num(sumC(rows, p)) + '</b>'), '<b>' + num(rows.reduce((t, f) => t + Math.round(f.total * 100), 0) / 100) + '</b>'] },
+          pie: rows => ['TOTAL', ...ps.map(p => num(sumC(rows, p))), num(rows.reduce((t, f) => t + Math.round(f.total * 100), 0) / 100)] });
+        est.grid.render(filas, { agrupar: true });
+        aplicarCss();
+        $('cc-nota').innerHTML = 'Cada fila gris es una familia, con su total por mes. <b>Tocá una familia para abrir sus conceptos</b> (por ejemplo «Licencias pagadas»), y <b>tocá un concepto para ver las personas</b> abajo. Con los filtros de cada columna (▾) y las casillas de arriba podés mirar lo que quieras. El total suma solo las familias tildadas; «Costo por mes» da el mismo total con todas tildadas menos «Beneficios (cuenta RRHH)».'
+          + ' <button type="button" class="btn-mini" data-abrir="1">Abrir todas</button> <button type="button" class="btn-mini" data-abrir="0">Cerrar todas</button>';
       } else if (est.vista === 'concepto') {
         const filas = CC.agrupar(est.res, 'concepto', ok).map(f => ({ ...f, defecto: f.claveConcepto.startsWith('hist|') ? null : porDefecto(f.empresa, f.nro) }))
           .sort((a, b) => est.res.familias.indexOf(a.familia) - est.res.familias.indexOf(b.familia) || (Number(a.nro) || 0) - (Number(b.nro) || 0));
@@ -129,6 +138,25 @@
         $('cc-nota').textContent = 'Una fila por persona, con cada familia sumada en el período elegido (de ' + largo(est.desde) + ' a ' + largo(est.hasta) + '). Cambiá el período arriba o las familias que se suman.';
       }
     }
+    /** Oculta los conceptos de las familias cerradas (con CSS, así sobrevive a ordenar o filtrar la tabla). */
+    function aplicarCss() {
+      const cerradas = est.res.familias.filter(f => !est.abiertas.has(f));
+      $('cc-css').textContent = cerradas.map(f => '#cc-tabla tr[data-fam="' + String(f).replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"]{display:none}').join('');
+    }
+    /** Personas de un concepto (o de una familia entera), mes a mes. */
+    function panelPersonas(clave, titulo) {
+      const filas = CC.agrupar({ datos: est.res.datos.filter(d => (clave.startsWith('fam:') ? d.familia === clave.slice(4) : d.clave + '|' + d.familia === clave)) }, 'persona', null)
+        .map(f => ({ ...f, persona: nombre.get(f.legajo) || '(sin padrón)' })).sort((a, b) => b.total - a.total);
+      $('cc-panel').innerHTML = '<div class="card" style="margin-top:12px"><div class="card-h"><h3>' + esc(titulo) + ' · por persona</h3><button type="button" class="btn-mini" data-cerrarpanel="1">Cerrar</button></div><div class="card-b" id="cc-panel-tabla"></div></div>';
+      const ps = lista(), cols = [
+        { k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', sticky: true, min: 58, fijo: true, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 120, fijo: true, texto: f => nombreCorto(f.persona), valor: f => f.persona, html: f => '<span title="' + esc(f.persona) + '">' + esc(nombreCorto(f.persona)) + '</span>' },
+        ...mesCols(), { k: 'total', titulo: 'Total', tipo: 'n', min: 92, valor: f => f.total, texto: f => num(f.total) }];
+      const g = Tabla.crear({ el: $('cc-panel-tabla'), id: 'costo-concepto-panel-v1', compacta: true, columnas: cols, esc,
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' personas', ...ps.map(p => num(sumaMes(rows, p))), num(rows.reduce((t, f) => t + Math.round(f.total * 100), 0) / 100)] });
+      g.render(filas);
+      $('cc-panel').scrollIntoView && $('cc-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
     function porDefecto(empresa, nro) {
       const c = catalogo.find(x => x.empresa === empresa && String(x.nro_concepto) === String(nro));
       return CC.familiaDe({ empresa, nro_concepto: nro }, c, null) || CC.F.SIN;
@@ -137,6 +165,15 @@
     $('cc-desde').addEventListener('change', e => { est.desde = e.target.value; if (est.desde > est.hasta) { est.hasta = est.desde; $('cc-hasta').value = est.hasta; } est.ok = null; cargar(); });
     $('cc-hasta').addEventListener('change', e => { est.hasta = e.target.value; if (est.hasta < est.desde) { est.desde = est.hasta; $('cc-desde').value = est.desde; } est.ok = null; cargar(); });
     $('cc-tabs').addEventListener('click', e => { const b = e.target.closest('button[data-v]'); if (!b) return; est.vista = b.dataset.v; pintarTabs(); pintar(); });
+    $('cc-fams').addEventListener('click', e => { const b = e.target.closest('button[data-todas]'); if (!b) return; est.ok = b.dataset.todas === '1' ? new Set(est.res.familias) : new Set(); pintarFamilias(); pintar(); });
+    $('cc-nota').addEventListener('click', e => { const b = e.target.closest('button[data-abrir]'); if (!b) return; est.abiertas = b.dataset.abrir === '1' ? new Set(est.res.familias) : new Set(); pintar(); });
+    $('cc-panel').addEventListener('click', e => { if (e.target.closest('button[data-cerrarpanel]')) $('cc-panel').innerHTML = ''; });
+    $('cc-tabla').addEventListener('click', e => {
+      if (est.vista !== 'familia' || e.target.closest('select,button,input,.th-t,.th-f')) return;
+      const gr = e.target.closest('tr.grupo'), g = gr && gr.querySelector('[data-gfam]'), fam = g && g.dataset.gfam;
+      if (fam) { if (est.abiertas.has(fam)) est.abiertas.delete(fam); else est.abiertas.add(fam); pintar(); return; }
+      const tr = e.target.closest('tr[data-k]'); if (tr) panelPersonas(tr.dataset.k, tr.dataset.t);
+    });
     $('cc-fams').addEventListener('change', e => { const f = e.target.dataset && e.target.dataset.fam; if (f == null) return; if (e.target.checked) est.ok.add(f); else est.ok.delete(f); pintar(); });
     $('cc-tabla').addEventListener('change', async e => {
       const sel = e.target.closest('select[data-cf]'); if (!sel || !puedeEditar) return;

@@ -27,6 +27,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_21_bonos_mes.sql` | Bonos del histórico: en qué mes se contabilizó cada bono (`rrhh_bonos_mes`, según «Resumen bonos»). Solo la tabla; los montos reales se cargan aparte, a mano. |
 | `rrhh_22_efectivo_hist.sql` | Efectivo histórico: lo cobrado en efectivo por persona y mes en los meses sin hoja OC (hojas Admin, Ope y Gcia), con `rrhh_importar_efectivo()` que reemplaza el mes. Solo legajo e importe. |
 | `rrhh_23_concepto_familia.sql` | «Costo por concepto»: la familia que administración asigna a cada concepto (si no quiere la de por defecto). Sin importes ni datos personales. |
+| `rrhh_24_carga_familias.sql` | «Costo por concepto»: carga inicial de la familia de cada concepto, validada por administración (solo números de concepto y nombres de familia). |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.

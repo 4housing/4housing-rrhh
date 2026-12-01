@@ -7,7 +7,8 @@
      trata 'excluir' (adelantos) y 'retencion' → no son costo: no aparecen · sin catalogar o sin tratamiento definido → «Sin clasificar»
      trata 'directo_proyecto' → «Bonos de proyecto» · 'cuenta_rrhh' → «Beneficios (cuenta RRHH)»
      trata 'costo': 4H OC → «Efectivo (coparticipación y otros)» · grupo Contribuciones → «Contribuciones patronales»
-                    tipo de hora vacaciones, enfermedad, ART o justificada → «Licencias pagadas» · el resto → «Sueldos trabajados»
+                    tipo de hora vacaciones → «Vacaciones» · enfermedad, ART o justificada → «Licencias pagadas» · el resto → «Sueldos trabajados»
+   Lo que no sale bien por defecto (licencias sin tipo de hora, ajustes retroactivos, gratificaciones…) se asigna concepto por concepto (sql/rrhh_24_carga_familias.sql).
    Meses sin liquidación OC en Tango: el efectivo sale de las hojas Admin, Ope y Gcia (sin detalle por concepto) y se muestra como una sola línea.
    Meses cuya liquidación no trae ningún bono de proyecto: se suman los bonos del histórico (por el mes contable).
    Sumas en centavos enteros. Control: la suma de las familias de costo = «cuesta total» del informe de costo por empleado (ver test).
@@ -18,10 +19,10 @@
 })(typeof self !== 'undefined' ? self : this, function (Calc) {
   'use strict';
   const cent = x => Math.round((Number(x) || 0) * 100);
-  const F = { TRAB: 'Sueldos trabajados', LIC: 'Licencias pagadas', SAC: 'SAC', BAJAS: 'Bajas e indemnizaciones', CONTRIB: 'Contribuciones patronales',
+  const F = { TRAB: 'Sueldos trabajados', LIC: 'Licencias pagadas', VAC: 'Vacaciones', AJU: 'Ajustes retroactivos', GRAT: 'Gratificaciones y compensaciones', SAC: 'SAC', BAJAS: 'Bajas e indemnizaciones', CONTRIB: 'Contribuciones patronales',
               BONOS: 'Bonos de proyecto', EFVO: 'Efectivo (coparticipación y otros)', BENEF: 'Beneficios (cuenta RRHH)', SIN: 'Sin clasificar' };
-  const FAMILIAS = [F.TRAB, F.LIC, F.SAC, F.BAJAS, F.CONTRIB, F.BONOS, F.EFVO, F.BENEF, F.SIN];
-  const LICENCIAS = ['vacaciones', 'enfermedad', 'art', 'justificada'];
+  const FAMILIAS = [F.TRAB, F.LIC, F.VAC, F.AJU, F.GRAT, F.SAC, F.BAJAS, F.CONTRIB, F.BONOS, F.EFVO, F.BENEF, F.SIN];
+  const LICENCIAS = ['enfermedad', 'art', 'justificada'];
   const claveDe = (empresa, nro) => empresa + '|' + nro;
 
   /** Familia de una línea liquidada (o null si no es costo). */
@@ -44,6 +45,7 @@
     if (trata !== 'costo') return F.SIN;
     if (fila.empresa === '4H_OC') return F.EFVO;
     if (c.grupo_sistema === 'Contribuciones') return F.CONTRIB;
+    if (c.tipo_hora === 'vacaciones') return F.VAC;
     if (LICENCIAS.includes(c.tipo_hora)) return F.LIC;
     return F.TRAB;
   }
