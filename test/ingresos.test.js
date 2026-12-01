@@ -35,3 +35,26 @@ test('sin filas en bonos_mes se usa el último mes del período', () => {
   const r = I.repartirPorMes([{ num_bono: 5, periodo_desde: '2026-03', periodo_hasta: '2026-04' }], [{ num_bono: 5, legajo: 9, importe: 50 }], []);
   assert.equal(r[0].mes, '2026-04');
 });
+
+const infTipos = filas => ({ filas: filas.map(f => Object.assign({ neto4H: 0, bono: 0, bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0, ocTotal: 0, cuestaTotal: 100, cobra: 0, costoExcel: 0, totalCobradoExcel: 0 }, f)) });
+test('un mes cuya liquidación no trae bonos suma los del histórico, por tipo', () => {
+  const b = [{ num_bono: 1, tipo: 'posventa', periodo_hasta: '2026-08' }], p = [{ num_bono: 1, legajo: 7, importe: 796 }];
+  const m = I.bonosPorMesYTipo(b, p, []).get('2026-08');
+  const r = I.conBonosHistoricos(infTipos([{ legajo: 7 }, { legajo: 8 }]), m);
+  assert.equal(r.agregado, 796); assert.equal(r.informe.filas[0].bonoPosventa, 796); assert.equal(r.informe.filas[0].cuestaTotal, 896); assert.equal(r.informe.filas[0].ocTotal, 796); assert.equal(r.informe.filas[1].bono, 0);
+});
+test('si la liquidación del mes ya trae bonos, no se suma el histórico', () => {
+  const m = new Map([[7, { bonoMontaje: 50000, bonoPosventa: 0, bonoOtro: 0 }]]);
+  const inf = infTipos([{ legajo: 7, bono: 10, bonoMontaje: 10 }]);
+  const r = I.conBonosHistoricos(inf, m); assert.equal(r.agregado, 0); assert.equal(r.informe, inf);
+});
+test('producción cuenta como «Otros» y sin_discriminar como Montaje', () => {
+  const b = [{ num_bono: 1, tipo: 'produccion', periodo_hasta: '2026-08' }, { num_bono: 2, tipo: 'sin_discriminar', periodo_hasta: '2026-08' }];
+  const x = I.bonosPorMesYTipo(b, [{ num_bono: 1, legajo: 7, importe: 10 }, { num_bono: 2, legajo: 7, importe: 5 }], []).get('2026-08').get(7);
+  assert.deepEqual([x.bonoOtro, x.bonoMontaje], [1000, 500]);
+});
+test('serie: un mes con liquidación sin bonos muestra los del histórico', () => {
+  const h = I.bonosHistoricos([{ num_bono: 1, periodo_hasta: '2026-08' }], [{ num_bono: 1, legajo: 1, importe: 300 }], []);
+  const r = I.serie({ '2026-08': inf(1, 1000, 0, 0) }, 1, h);
+  assert.equal(r.filas[0].bonos, 300); assert.equal(r.filas[0].fuente, 'liquidación + histórico');
+});

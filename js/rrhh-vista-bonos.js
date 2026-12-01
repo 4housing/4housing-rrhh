@@ -57,6 +57,7 @@
         est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
         if (verLiq) {
           est.catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
+          try { const rp = await sb.from('rrhh_periodos').select('periodo'); est.periodosImp = (rp.data || []).map(x => x.periodo); } catch (e) { est.periodosImp = []; }
           const nros = est.catalogo.filter(c => c.empresa === '4H_OC' && c.trata === 'directo_proyecto').map(c => c.nro_concepto);
           est.liq = nros.length ? await traerTodo(sb, 'rrhh_liquidacion_filas', 'periodo,empresa,legajo,nro_concepto,importe', q => q.eq('empresa', '4H_OC').in('nro_concepto', nros)) : [];
         }
@@ -65,7 +66,7 @@
     }
 
     function pintarTabs() {
-      const tabs = [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona'], ['mes', 'Por mes (histórico)']].concat(verLiq ? [['liq', 'Liquidado por mes']] : []);
+      const tabs = [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona'], ['mes', 'Por mes']];
       $('bn-tabs').innerHTML = tabs.map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + esc(t) + '</button>').join('') + '<span class="sp"></span><button type="button" class="btn" id="bn-export">Exportar a Excel</button>';
     }
 
@@ -85,7 +86,7 @@
     }
     function pintar() {
       $('bn-alertas').innerHTML = '';
-      if (est.vista !== 'liq' && !est.bonos.length) {
+      if (est.vista !== 'mes' && !est.bonos.length) {
         $('bn-tabla').innerHTML = '<div class="empty">Todavía no hay bonos cargados. ' + (puedeEditar ? 'Elegí el libro BONOS arriba y apretá Importar.' : 'Pedile a quien tenga permiso de edición que lo cargue.') + '</div>'; $('bn-nota').textContent = ''; return;
       }
       if (est.vista === 'bono') {
@@ -110,41 +111,43 @@
         grid.render(filas);
         $('bn-nota').textContent = 'Los bonos de un mismo proyecto se suman (p. ej. «COMARCA RESTO - 1», «- 2»…). «Personas» cuenta personas distintas.';
       } else if (est.vista === 'persona') {
-        const filas = Bonos.detallePersonas(est.bonos, est.personas, est.empleados);
-        armar('bonos-persona', [
+        const det = new Map(Bonos.detallePersonas(est.bonos, est.personas, est.empleados).map(r => [r.num_bono + '|' + r.legajo, r]));
+        const filas = root.RRHHIngresos.repartirPorMes(est.bonos, est.personas, est.bonosMes).map(x => Object.assign({}, det.get(x.num_bono + '|' + x.legajo), { mes: x.mes, importe: x.importe }));   // una fila por persona, bono y mes de pago
+        armar('bonos-persona-v2', [
           colNum('legajo', 'Legajo', { cls: 'izq', sticky: true, min: 70, texto: f => String(f.legajo) }),
           colTxt('nombre', 'Empleado', { sticky: true, min: 200, texto: f => f.nombre || '(sin padrón)', valor: f => f.nombre || '(sin padrón)' }),
           colTxt('departamento', 'Departamento', { texto: f => f.departamento || '—', valor: f => f.departamento || '' }),
           colTxt('bono', 'Bono'), colTxt('proyecto', 'Proyecto'), colTxt('tipo', 'Tipo', { texto: f => tipoTxt(f.tipo) }), colTxt('etiqueta', 'Período'),
+          colTxt('mes', 'Mes de pago', { texto: f => (f.mes ? nombreMes(f.mes) : '—'), valor: f => f.mes || '' }),
           colNum('importe', 'Importe'),
-        ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0))] });
+        ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0))] });
         grid.render(filas);
-        $('bn-nota').textContent = 'Una fila por persona y bono. Los nombres y departamentos salen del padrón: si una persona figura «(sin padrón)», falta cargarla.';
-      } else if (est.vista === 'mes') {
+        $('bn-nota').textContent = 'Una fila por persona, bono y mes de pago: es el mes contable de «Resumen bonos», el mismo en que figura cobrado en «Ingresos por persona» y «Costo por mes». Los nombres y departamentos salen del padrón: si una persona figura «(sin padrón)», falta cargarla.';
+      } else {
         const Ing = root.RRHHIngresos, tipoDe = new Map(est.bonos.map(b => [b.num_bono, b.tipo === 'sin_discriminar' ? 'montaje' : b.tipo]));
-        const m = new Map();
-        for (const r of Ing.repartirPorMes(est.bonos, est.personas, est.bonosMes)) {
-          const k = r.mes || '(sin mes)', x = m.get(k) || { periodo: k, montaje: 0, posventa: 0, produccion: 0, personas: new Set() };
-          x[tipoDe.get(r.num_bono) || 'montaje'] += Math.round(r.importe * 100); x.personas.add(r.legajo); m.set(k, x);
+        const m = new Map(), get = k => { let x = m.get(k); if (!x) m.set(k, x = { periodo: k, montaje: 0, posventa: 0, produccion: 0, personas: new Set(), liquidado: null, personasLiq: 0 }); return x; };
+        for (const r of Ing.repartirPorMes(est.bonos, est.personas, est.bonosMes)) { const x = get(r.mes || '(sin mes)'); x[tipoDe.get(r.num_bono) || 'montaje'] += Math.round(r.importe * 100); x.personas.add(r.legajo); }
+        if (verLiq) {
+          (est.periodosImp || []).forEach(p => { get(p).liquidado = 0; });             // mes con liquidación importada: si no trae bonos, lo liquidado es cero
+          Bonos.liquidadoPorMes(est.liq || [], est.catalogo, Calc.tipoBono).forEach(l => { const x = get(l.periodo); x.liquidado = Math.round(l.total * 100); x.personasLiq = l.personas; });
         }
-        const filas = [...m.values()].sort((a, b) => a.periodo.localeCompare(b.periodo)).map(x => ({ periodo: x.periodo, montaje: x.montaje / 100, posventa: x.posventa / 100, produccion: x.produccion / 100, total: (x.montaje + x.posventa + x.produccion) / 100, personas: x.personas.size }));
-        armar('bonos-mes-hist', [
-          colTxt('periodo', 'Mes', { sticky: true, min: 120, texto: f => (f.periodo === '(sin mes)' ? f.periodo : nombreMes(f.periodo)), valor: f => f.periodo }),
-          colNum('montaje', 'Montaje'), colNum('posventa', 'Posventa'), colNum('produccion', 'Producción'), colNum('total', 'Total'), colNum('personas', 'Personas'),
-        ], { pie: rows => ['TOTAL', num(rows.reduce((s, f) => s + f.montaje, 0)), num(rows.reduce((s, f) => s + f.posventa, 0)), num(rows.reduce((s, f) => s + f.produccion, 0)), num(rows.reduce((s, f) => s + f.total, 0)), ''] });
+        const filas = [...m.values()].sort((a, b) => a.periodo.localeCompare(b.periodo)).map(x => {
+          const hist = x.montaje + x.posventa + x.produccion;
+          return { periodo: x.periodo, montaje: x.montaje / 100, posventa: x.posventa / 100, produccion: x.produccion / 100, hist: hist / 100, personas: x.personas.size,
+                   liquidado: x.liquidado == null ? null : x.liquidado / 100, dif: x.liquidado == null ? null : (hist - x.liquidado) / 100 };
+        });
+        const sumaN = (rows, k) => rows.reduce((s, f) => s + (f[k] || 0), 0);
+        armar('bonos-mes-v2', [
+          colTxt('periodo', 'Mes', { sticky: true, min: 110, texto: f => (f.periodo === '(sin mes)' ? f.periodo : nombreMes(f.periodo)), valor: f => f.periodo }),
+          colNum('montaje', 'Montaje\n(histórico)'), colNum('posventa', 'Posventa\n(histórico)'), colNum('produccion', 'Producción\n(histórico)'), colNum('hist', 'Total\nhistórico'),
+        ].concat(verLiq ? [colNum('liquidado', 'Liquidado\n(Delta)', { texto: f => (f.liquidado == null ? '—' : num(f.liquidado)) }),
+          colNum('dif', 'Diferencia', { texto: f => (f.dif == null ? '—' : (f.dif > 0 ? '+' : '') + num(f.dif)) })] : []).concat([colNum('personas', 'Personas')]),
+          { pie: rows => ['TOTAL', num(sumaN(rows, 'montaje')), num(sumaN(rows, 'posventa')), num(sumaN(rows, 'produccion')), num(sumaN(rows, 'hist'))].concat(verLiq ? [num(sumaN(rows, 'liquidado')), num(sumaN(rows.filter(f => f.dif != null), 'dif'))] : []).concat(['']) });
         grid.render(filas);
         const conMes = new Set((est.bonosMes || []).map(x => x.num_bono)), sin = est.bonos.filter(b => !conMes.has(b.num_bono)).length;
-        $('bn-nota').textContent = 'Los bonos del histórico por el mes en que se contabilizaron (solapa «Resumen bonos» del libro); un bono contabilizado en dos meses se reparte en proporción. '
-          + (!(est.bonosMes || []).length ? 'Todavía no hay meses cargados (falta rrhh_21_bonos_mes.sql y su carga): cada bono va en el último mes de su período. ' : sin ? sin + ' bonos no tienen mes contable y van en el último mes de su período. ' : '')
-          + 'El tipo es el de la solapa «Por bono» (lo sin clasificar cuenta como Montaje).';
-      } else {
-        const filas = Bonos.liquidadoPorMes(est.liq || [], est.catalogo, Calc.tipoBono);
-        armar('bonos-liq', [
-          colTxt('periodo', 'Mes', { sticky: true, min: 150, texto: f => nombreMes(f.periodo), valor: f => f.periodo }),
-          colNum('montaje', 'Montaje'), colNum('posventa', 'Posventa'), colNum('otro', 'Otros (sin discriminar)'), colNum('total', 'Total liquidado'), colNum('personas', 'Personas'),
-        ], { pie: rows => ['TOTAL', num(rows.reduce((s, f) => s + f.montaje, 0)), num(rows.reduce((s, f) => s + f.posventa, 0)), num(rows.reduce((s, f) => s + f.otro, 0)), num(rows.reduce((s, f) => s + f.total, 0)), ''] });
-        grid.render(filas);
-        $('bn-nota').textContent = 'Lo liquidado en la liquidación OC por conceptos de bono de proyecto (Montaje, Posventa y otros), mes por mes. Todavía no se asigna a proyecto: eso se agrega en el próximo paso, al importar cada mes.';
+        $('bn-nota').textContent = '«Histórico» = los bonos cargados del libro, en el mes contable de «Resumen bonos» (un bono en dos meses se reparte en proporción); el tipo es el de «Por bono» y lo sin clasificar cuenta como Montaje. '
+          + (verLiq ? '«Liquidado» = lo que Delta liquidó ese mes en los conceptos de bono de proyecto (liquidación OC); «—» = el mes todavía no se importó. Diferencia = histórico − liquidado: una diferencia no siempre es un error (redondeos, préstamos, o bonos que Delta liquida con otros conceptos, como «Sábado Taller» y «Horas extras al 50%»). ' : '')
+          + (!(est.bonosMes || []).length ? 'Todavía no hay meses contables cargados (falta rrhh_21_bonos_mes.sql y su carga): cada bono va en el último mes de su período. ' : sin ? sin + ' bonos no tienen mes contable y van en el último mes de su período. ' : '');
       }
     }
 
