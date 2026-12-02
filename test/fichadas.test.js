@@ -196,7 +196,7 @@ test('anomaliasDe describe cada anomalía y sugiere la fichada que falta solo en
   assert.deepStrictEqual(F.anomaliasDe({ ...diaAn(['08:00', '17:00']) }).items, []);
   assert.deepStrictEqual(F.anomaliasDe({ ...diaAn([]) }).items.map(i => i.tipo), ['ausente']);       // la ausencia sin justificar también se resuelve acá
 });
-test('clasificar: una anomalía justificada o rechazada deja de pedir decisión; completada se recalcula sola', () => {
+test('clasificar: una anomalía justificada o rechazada deja de pedir decisión; completada también cuenta como resuelta', () => {
   const p = diaAn(['09:40', '17:00']);
   assert.strictEqual(F.clasificar(p, []).clase, 'revisar');
   assert.strictEqual(F.clasificar(p, [], 'justificada').clase, 'ok');
@@ -206,7 +206,7 @@ test('clasificar: una anomalía justificada o rechazada deja de pedir decisión;
   assert.strictEqual(F.clasificar(ausente, []).clase, 'revisar');                                     // ausente sin decidir: pide decisión
   assert.strictEqual(F.clasificar(ausente, [], 'no_justificada').clase, 'ok');                       // dejada como injustificada: ya está decidida
   assert.strictEqual(F.clasificar(ausente, ['HSENF']).clase, 'ok');                                  // con novedad de enfermedad ya está justificada
-  assert.strictEqual(F.clasificar(diaAn(['09:40', '17:00']), [], 'completada').clase, 'revisar');      // «completada» no oculta nada: si sigue la anomalía, sigue pidiendo decisión
+  assert.strictEqual(F.clasificar(diaAn(['09:40', '17:00']), [], 'completada').clase, 'ok');           // «completada» = una persona ya resolvió el día (p. ej. media jornada): no vuelve a pedir decisión
 });
 test('describirCambios incluye la resolución con motivo y quién autorizó', () => {
   const ahora = diaAn(['09:40', '17:00']);
@@ -298,4 +298,11 @@ test('extrasDia: un día revisado cuenta las extras autorizadas, no las calculad
   assert.deepStrictEqual(F.extrasDia({ ...base, revisado: true, aprob50: 90, aprob100: 0 }), { sem50: 90, sem100: 0, efectivo: 0 });  // parcial
   assert.deepStrictEqual(F.extrasDia({ ...base, revisado: false, aprob50: 0 }), { sem50: 150, sem100: 0, efectivo: 0 });             // pendiente: lo calculado
   assert.deepStrictEqual(F.extrasDia({ ...base, revisado: true }), { sem50: 150, sem100: 0, efectivo: 0 });                         // revisado sin autorización cargada
+});
+
+test('clasificar: una anomalía con resolución «completada» (p. ej. media jornada ya liquidada) deja de pedir decisión', () => {
+  const p = { marcas: ['salida_temprana'], pagado: { 'NORMAL 1': 240 } };
+  assert.equal(F.clasificar(p, [], null).clase, 'revisar');
+  assert.equal(F.clasificar(p, [], 'completada').clase, 'ok');
+  assert.equal(F.clasificar(p, [], 'justificada').clase, 'ok');
 });
