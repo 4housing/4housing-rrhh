@@ -177,6 +177,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
     <nav id="nav">
       <div class="nav-group-lbl">Preparar el mes</div>
       <button class="navbtn" type="button" data-vista="legajos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M16 6.5h5M16 10h5M16 13.5h3"/></svg>Legajos</button>
+      <button class="navbtn" type="button" data-vista="categorias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="1.6"/></svg>Categorías</button>
       <button class="navbtn" type="button" data-vista="fichadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>Fichadas</span></button>
       <button class="navbtn" type="button" data-vista="vacaciones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Vacaciones</button>
       <button class="navbtn" type="button" data-vista="novedades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>Novedades</button>
@@ -253,6 +254,8 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vacaciones.js"></script>
 <script src="js/rrhh-vista-vacaciones.js"></script>
 <script src="js/rrhh-vista-legajos.js"></script>
+<script src="js/rrhh-categorias.js"></script>
+<script src="js/rrhh-vista-categorias.js"></script>
 <script src="js/rrhh-importador.js"></script>
 <script src="js/rrhh-efectivo-hist.js"></script>
 <script>
@@ -306,7 +309,7 @@ function vistaSinSector(perfil){
 // (son sueldos: el valor por defecto es negar). Solo visión (lector) nunca edita. La base es la que manda; esto solo evita
 // mostrar pantallas que después no se podrían usar.
 const RRHH_SECCIONES = ['liquidacion', 'costos', 'config'];
-const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', copar: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion' };
+const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', copar: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion' };
 const PERM = { ver: new Set(), editar: new Set() };
 function permisosRrhh(perfil, fila){
   if (perfil.es_direccion) { RRHH_SECCIONES.forEach(x => { PERM.ver.add(x); PERM.editar.add(x); }); return; }
@@ -345,6 +348,7 @@ const VISTAS = {
   escalas: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Tabla: RRHHTabla, titulo }),
   legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Tabla: RRHHTabla, titulo }),
+  categorias: () => RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat: RRHHCategorias, Tabla: RRHHTabla, titulo }),
   vacaciones: () => RRHHVistaVacaciones.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
   novedades: () => RRHHVistaNovedades.montar({ sb, $main, esc, PERM, XLSX, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
   fichadas: () => RRHHVistaFichadas.montar({ sb, $main, esc, PERM, XLSX, Fichadas: RRHHFichadas, Novedades: RRHHNovedades, Tabla: RRHHTabla, titulo }),
