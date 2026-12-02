@@ -114,6 +114,17 @@
         try { est.novGuard = await traerTodo(sb, 'rrhh_novedades_carga', '*', q => q.gte('fecha', desde).lte('fecha', hasta)); } catch (e) { /* sin tabla de novedades */ }
         est.novImp = new Map();   // novedades que ya están en Delta (las del informe «Novedades registradas» importado): también justifican la ausencia, sin subir el archivo
         try { (await traerTodo(sb, 'rrhh_novedades', 'fecha,legajo,cod_novedad', q => q.gte('fecha', desde).lte('fecha', hasta))).forEach(n => { const k = n.legajo + '|' + n.fecha; if (!est.novImp.has(k)) est.novImp.set(k, []); est.novImp.get(k).push(String(n.cod_novedad || '').trim().toUpperCase()); }); } catch (e) { /* sin novedades importadas para el período */ }
+        // Vacaciones: la novedad trae la fecha de inicio y la cantidad de DÍAS CORRIDOS (VACJOR 6 días desde el 13/10 = del 13 al 18). Se reparte en cada día del período,
+        // aunque la novedad empiece antes (por eso se leen 60 días para atrás).
+        est.vacExp = new Map();
+        try {
+          const sumar = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); }, desde0 = sumar(desde, -60);
+          const vac = (await traerTodo(sb, 'rrhh_novedades', 'fecha,legajo,cod_novedad,cantidad', q => q.gte('fecha', desde0).lte('fecha', hasta))).concat(
+            await traerTodo(sb, 'rrhh_novedades_carga', 'fecha,legajo,codigo,cantidad', q => q.gte('fecha', desde0).lt('fecha', desde)).then(r => r.map(x => ({ ...x, cod_novedad: x.codigo })), () => []),
+            est.novGuard.map(x => ({ fecha: x.fecha, legajo: x.legajo, cod_novedad: x.codigo, cantidad: x.cantidad })));
+          for (const n of vac) { const cod = String(n.cod_novedad || '').trim().toUpperCase(); if (!/^VAC/.test(cod) || !(Number(n.cantidad) > 1)) continue;
+            for (let i = 1; i < Math.min(Math.round(Number(n.cantidad)), 90); i++) { const k = n.legajo + '|' + sumar(n.fecha, i); if (!est.vacExp.has(k)) est.vacExp.set(k, []); est.vacExp.get(k).push(cod); } }
+        } catch (e) { /* sin novedades importadas */ }
         est.novRrhh = [];   // novedades que RRHH ya tiene en Delta (importadas), con horas y origen: para la solapa «Contra RRHH»
         try { est.novRrhh = await traerTodo(sb, 'rrhh_novedades', 'fecha,legajo,cod_novedad,cantidad,origen', q => q.gte('fecha', desde).lte('fecha', hasta)); } catch (e) { /* sin novedades importadas */ }
         if (!est.perfiles.size) { try { const pf = await traerTodo(sb, 'perfiles', 'id,nombre,email'); est.perfiles = new Map(pf.map(x => [x.id, x.nombre || x.email || ''])); } catch (e) { /* sin acceso a perfiles: se muestra «RRHH» */ } }
@@ -122,7 +133,7 @@
     }
     /** Novedades del archivo de Delta (si se subió) + las cargadas en la app para ese legajo y día. */
     function codigosDe(k) {
-      const g = est.novGuard.filter(n => n.legajo + '|' + n.fecha === k).map(n => n.codigo), a = (est.just.get(k) || []).concat((est.novImp && est.novImp.get(k)) || []);
+      const g = est.novGuard.filter(n => n.legajo + '|' + n.fecha === k).map(n => n.codigo), a = (est.just.get(k) || []).concat((est.novImp && est.novImp.get(k)) || [], (est.vacExp && est.vacExp.get(k)) || []);
       return g.length || a.length ? [...a, ...g] : undefined;
     }
     const codsDe = k => codigosDe(k) || [];
