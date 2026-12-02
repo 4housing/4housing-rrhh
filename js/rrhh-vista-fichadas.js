@@ -594,6 +594,7 @@
             + '<label>Código de la novedad<select id="rs-cod" style="min-width:230px">' + (C ? C.opciones(C.lista('4H'), 'HSJUS', esc) : '') + '</select></label>'
             + '<label>Horas<input type="text" id="rs-horas" inputmode="decimal" style="width:70px" value="' + attr(horasFalta) + '"></label>'
             + '<label>Nota (opcional)<input type="text" id="rs-nota" maxlength="120" size="22"></label>'
+            + '<label style="flex-direction:row;align-items:center;gap:6px;max-width:320px" title="Si RRHH ya cargó y liquidó esta novedad en Delta, cargarla de nuevo la duplicaría: esto solo deja registrado en la app que el día está justificado (o no) y lo muestra en el Calendario"><input type="checkbox" id="rs-ya"> Ya la liquidó RRHH en Delta: solo registrarla, sin generar otra novedad</label>'
             + '<button type="button" class="btn sec" id="rs-nov" title="El código define qué es: HSJUS u otro de licencia = justificada; HSINJ = injustificada. Se carga para Delta y el día queda resuelto">Cargar novedad</button>'
             + novDia + '</div>';
         })() : ''}
@@ -684,15 +685,16 @@
           await marcarResuelto(p, 'completada', mot);
         } else if (b.id === 'rs-nov') {
           const cod = $('rs-cod') && $('rs-cod').value; if (!cod) throw new Error('Elegí el código.');
-          const mot = [motivoPanel(), ($('rs-nota').value || '').trim()].filter(Boolean).join(' — ');
-          if (!mot && cod !== 'HSINJ') throw new Error('Para justificar elegí un motivo (arriba) o escribí una nota.');
+          const mot = [motivoPanel(), ($('rs-nota').value || '').trim()].filter(Boolean).join(' — '), ya = $('rs-ya') && $('rs-ya').checked;
+          const resol = cod === 'HSINJ' ? 'no_justificada' : F.JUSTIFICACION[cod] ? 'justificada' : 'completada';
+          if (ya) { await marcarResuelto(p, resol, (cod + ' ' + ($('rs-horas').value || '') + ' h ya liquidadas por RRHH' + (mot ? ' — ' + mot : '')).slice(0, 200)); recalcular(); return; }
           const emp = ($('rs-emp') && $('rs-emp').value) || '4H';
           const n = N.normalizar({ empresa: emp, fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: $('rs-horas').value, valor: '', observaciones: mot.slice(0, 200), origen: 'fichadas' });
           const errs = N.validar(n); if (errs.length) { alert(errs.join(' ')); return; }
           if (N.duplicada(n, est.novGuard) && !window.confirm('Ya hay una novedad ' + n.codigo + ' ese día para ese legajo. ¿Cargar otra igual?')) return;
           const { data, error } = await sb.from('rrhh_novedades_carga').insert(n).select(); if (error) throw new Error(error.message);
           est.novGuard.push(data[0]);
-          await marcarResuelto(p, cod === 'HSINJ' ? 'no_justificada' : F.JUSTIFICACION[cod] ? 'justificada' : 'completada', mot || null);
+          await marcarResuelto(p, resol, mot || null);
         } else if (b.id === 'fp-agregar') {
           const rid = $('fp-reemplaza') && $('fp-reemplaza').value, hora = $('fp-hora').value, motivo = ($('fp-motivo').value || '').trim(), orig = rid ? est.fichadas.find(f => String(f.id) === String(rid)) : null;
           if (orig) {      // reemplazo: la original queda tachada (anulada, con quién y cuándo) y la nueva queda cargada con su motivo y su autor

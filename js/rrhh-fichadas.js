@@ -332,7 +332,7 @@
       if (cods.some(c => c === 'VACJOR' || c === 'VACM')) return { texto: 'Vac.', clase: 'vac', extras: '', menos: '' };
       if (cods.includes('HSENF')) return { texto: 'Enf.', clase: 'justificada', extras: '', menos: '' };
       if (cods.includes('LICART')) return { texto: 'ART', clase: 'justificada', extras: '', menos: '' };
-      if (!cods.includes('HSINJ') && p.justificacion) return { texto: 'Aus J.', clase: 'justificada', extras: '', menos: '' };
+      if (!cods.includes('HSINJ') && (p.justificacion || p.resolucion === 'justificada')) return { texto: 'Aus J.', clase: 'justificada', extras: '', menos: '' };
       return { texto: 'Aus. Inj.', clase: 'injustificada', extras: '', menos: '' };            // sin novedad (sin aviso) o ya cargada como injustificada
     }
     if (p.n === 1) return { texto: '?', clase: 'unica', extras: '', menos: '' };                  // una sola fichada: falta completar
