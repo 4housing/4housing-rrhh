@@ -215,7 +215,7 @@
       const cols = [
         { k: 'acc', titulo: 'Acción', cls: 'izq', min: 118, fijo: true, sticky: true, texto: () => '', html: f => (puedeEditar && f.tipo === 'extra' && f.parte && !f.fin && !((f.parte.pagado || {})['EXTRA 100%'] > 0) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-co="' + esc(f.id) + '" data-min="' + f.rrhh + '" title="Aprueba para ese día las extras tal como las declaró RRHH">Extras como RRHH</button>' : (puedeEditar ? (tiposConciliados(f.id).includes(f.tipo) ? '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-cdes="' + esc(f.id) + '|' + f.tipo + '" title="Vuelve a mostrar esta diferencia como pendiente">Deshacer</button>' : '<button type="button" class="btn-mini" style="padding:3px 7px;font-size:11.5px" data-cok="' + esc(f.id) + '|' + f.tipo + '" title="Da por buena la decisión de RRHH: la diferencia deja de mostrarse. No cambia el parte ni lo que se paga.">Aceptar lo de RRHH</button>') : (f.parte ? '<span class="nota" style="font-size:11px">tocá la fila</span>' : ''))) },
         { k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', min: 68, fijo: true, sticky: true, texto: f => String(f.legajo), valor: f => f.legajo },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 150, fijo: true, sticky: true, texto: f => f.legajo + ' · ' + nombreCorto(f.persona), valor: f => f.persona, html: f => '<span title="' + attr(f.legajo + ' · ' + f.persona) + '">' + esc(f.legajo + ' · ' + nombreCorto(f.persona)) + '</span>' },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: f => nombreCorto(f.persona), valor: f => f.persona, html: f => '<span title="' + attr(f.legajo + ' · ' + f.persona) + '">' + esc(nombreCorto(f.persona)) + '</span>' },
         { k: 'diaTxt', titulo: 'Día', cls: 'izq', min: 78, fijo: true, texto: f => f.diaTxt, valor: f => f.fecha },
         { k: 'tipoTxt', titulo: 'Qué difiere', cls: 'izq', min: 130, fijo: true, texto: f => CORTO[f.tipo], valor: f => CORTO[f.tipo], html: f => '<span title="' + attr([f.tipoTxt, f.marcas ? 'Marcas del parte: ' + f.marcas : '', f.codigos ? 'Códigos de RRHH ese día: ' + f.codigos : '', f.fin ? 'Sábado, domingo o feriado: la app lo paga en efectivo' : ''].filter(Boolean).join('\n')) + '">' + esc(CORTO[f.tipo]) + '</span>' },
         { k: 'app', titulo: 'App\n(h)', tipo: 'n', min: 60, fijo: true, texto: f => hs(f.app), valor: f => f.app, html: f => '<span title="' + hm(f.app) + '">' + hs(f.app) + '</span>' },
@@ -404,7 +404,8 @@
       const cols = [
         { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.selA.has(p.id) ? 'tildado' : ''), valor: p => (est.selA.has(p.id) ? 0 : 1),
           html: p => '<input type="checkbox" data-sela="' + esc(p.id) + '"' + (est.selA.has(p.id) ? ' checked' : '') + (puedeEditar && p.pendAn ? '' : ' disabled') + ' aria-label="Tildar este día">' },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 150, fijo: true, sticky: true, texto: p => p.legajo + ' · ' + nombreCorto(p.persona), valor: p => p.persona, html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(p.legajo + ' · ' + nombreCorto(p.persona)) + '</span>' },
+        { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, fijo: true, sticky: true, texto: p => String(p.legajo), valor: p => Number(p.legajo) },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona, html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
         { k: 'acc', titulo: '', cls: 'izq', min: 150, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('res', 'Resolver', p.id, 'Abre el día: forzar entrada/salida, o cargar las horas como justificadas o injustificadas')) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
@@ -412,7 +413,7 @@
         { k: 'estadoAn', titulo: 'Estado', cls: 'izq', min: 86, fijo: true, html: p => '<span title="' + attr([p.resolucion ? F.RESOLUCIONES[p.resolucion] : '', (est.dias.get(p.id) || {}).motivo || '', (est.dias.get(p.id) || {}).autorizo ? 'Autorizó ' + (est.dias.get(p.id) || {}).autorizo : ''].filter(Boolean).join(' · ')) + '">' + esc(p.estadoAn) + '</span>' }];
       est.columnas = cols.filter(c => c.titulo);
       est.gridAn = Tabla.crear({ el: $('fi-tabla'), id: 'fichadas-anomalias-v1', compacta: true, columnas: cols, esc, filaAttrs: p => 'data-pk="' + esc(p.id) + '" style="cursor:pointer' + (p.pendAn ? ';background:#fbf6e6' : '') + '"',
-        pie: rows => ['', 'TOTAL · ' + rows.length + ' días', '', '', '', '', ''] });
+        pie: rows => ['', '', 'TOTAL · ' + rows.length + ' días', '', '', '', '', ''] });
       est.gridAn.render(filasAnom()); barraAnom();
       $('fi-nota').innerHTML = '<b>Cómo se resuelve:</b> cada fila es un día con una anomalía. <b>Resolver</b> abre el día (lo mismo se hace desde el Calendario): ahí <b>forzás la entrada y/o la salida</b> a la hora que quieras (viene sugerida la del horario; lo que había queda tachado con quién y cuándo) y escribís el motivo, por ejemplo «En montaje»: las horas cuentan como trabajadas y salen en el .txt. '
         + 'Si no corresponde cargar horas, cargás las que faltan como novedad <b>Justificadas</b> (código HSJUS u otro) o <b>Injustificadas</b> (HSINJ), para Delta. <b>Completar</b> agrega de golpe la fichada que falta con la hora sugerida (podés tildar varios). «Planilla para el supervisor» baja un Excel con las pendientes. Cómo toma Delta las novedades de horas justificadas está pendiente de confirmar con RRHH.';
@@ -493,8 +494,9 @@
       const cols = [
         { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.sel.has(p.id) ? 'tildado' : ''), valor: p => (est.sel.has(p.id) ? 0 : 1),
           html: p => '<input type="checkbox" data-sel="' + esc(p.id) + '"' + (est.sel.has(p.id) ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + ' aria-label="Tildar este día">' },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 150, fijo: true, sticky: true, texto: p => p.legajo + ' · ' + nombreCorto(p.persona), valor: p => p.persona,
-          html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(p.legajo + ' · ' + nombreCorto(p.persona)) + '</span>' },
+        { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, fijo: true, sticky: true, texto: p => String(p.legajo), valor: p => Number(p.legajo) },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona,
+          html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
         { k: 'acc', titulo: '', cls: 'izq', min: 158, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : p.revisado ? btn('des', 'Deshacer', p.id) : btn('ap', 'Aprobar', p.id) + ' ' + btn('par', 'Parcial', p.id, 'Abre el día para escribir cuántos minutos autorizás') + ' ' + btn('no', 'No aprobar', p.id)) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
         { k: 'horas', titulo: 'Fich.', cls: 'izq', min: 82, fijo: true, texto: p => (p.horas || []).join('·'), valor: p => (p.horas || []).join(' ') },
@@ -505,7 +507,7 @@
         { k: 'alerta', titulo: '⚠', cls: 'izq', min: 34, fijo: true, texto: p => p.alerta || 'sin alertas', html: p => (p.alerta ? '<span title="' + attr(p.alerta) + '">⚠</span>' : '') }];
       est.columnas = cols.filter(c => c.titulo);
       est.gridEx = Tabla.crear({ el: $('fi-tabla'), id: 'fichadas-extras-v3', compacta: true, columnas: cols, esc, filaAttrs: p => 'data-pk="' + esc(p.id) + '" style="cursor:pointer' + (p.revisado ? '' : p.alerta ? ';background:#fbf6e6' : ';background:#eef6fb') + '"',
-        pie: rows => ['', 'TOTAL · ' + rows.length, '', '', '', '', horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 50%'] || 0), 0)), horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 100%'] || 0), 0)),
+        pie: rows => ['', '', 'TOTAL · ' + rows.length, '', '', '', '', horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 50%'] || 0), 0)), horasTxt(rows.reduce((n, p) => n + (p.pagado['EXTRA 100%'] || 0), 0)),
           horasTxt(rows.reduce((n, p) => n + (p.revisado ? apMin(p) : 0), 0)), '', ''] });
       est.gridEx.render(filasExtras()); barraExtras();
       $('fi-nota').innerHTML = '<b>Cómo se aprueba:</b> cada fila es un día de una persona con horas extra (en horas; «Calc.» = calculado por la app, «Aprob.» = aprobado, 50 % / 100 %). Pasá el cursor por el nombre para ver el nombre completo y el legajo; ⚠ = tiene otra alerta (ver con el cursor). <b>Aprobar</b> / <b>No aprobar</b> decide ese día. Para varios a la vez: filtrá por persona o por semana (▾ en el título), tildá los días y usá «Aprobar los tildados». '
