@@ -582,14 +582,15 @@
           const novDia = est.novGuard.filter(n => n.legajo === p.legajo && n.fecha === p.fecha).map(n => '<span class="est ok">' + esc(n.codigo + ' ' + Number(n.cantidad || n.valor)) + '</span>').join(' '), pv = (p.previsto || '').split('–'), vig = dia.filter(f => !f.anulada), faltaMin = Math.max(0, (p.esperadoMin || 0) - ((p.pagado || {}).NORMAL || 0));
           const eIni = vig.length && (vig.length > 1 || vig[0].hora < '12:00') ? vig[0].hora : '', eFin = vig.length > 1 ? vig[vig.length - 1].hora : (vig.length === 1 && vig[0].hora >= '12:00' ? vig[0].hora : '');
           const horasFalta = faltaMin ? horasTxt(faltaMin).replace(/,00$/, '') : '';
-          return '<div class="barra" style="margin-top:14px;background:#f3f6ee;padding:10px;border-radius:8px"><b style="align-self:center">Resolver este día</b>'
+          return '<div class="barra" style="margin-top:14px;background:#f3f6ee;padding:10px;border-radius:8px"><b style="flex-basis:100%">Resolver este día — Opción A: corregir el horario <span style="font-weight:400;font-size:12.5px">(las horas pasan a ser trabajadas y salen en el .txt)</span></b>'
             + '<label>Entrada<input type="time" id="rs-ent" value="' + attr(!eIni || p.marcas.includes('tarde') ? (pv[0] || eIni) : eIni) + '"></label><label>Salida<input type="time" id="rs-sal" value="' + attr(!eFin || p.marcas.includes('salida_temprana') ? (pv[1] || eFin) : eFin) + '"></label>'
-            + '<label>Motivo (obligatorio)<select id="rs-motivo" style="min-width:210px">' + optMotivos() + '</select></label><label>Detalle (opcional)<input type="text" id="rs-detalle" maxlength="120" size="22" placeholder="p. ej. obra Montevideo"></label>'
+            + '<label>Motivo (obligatorio para el horario)<select id="rs-motivo" style="min-width:210px">' + optMotivos() + '</select></label><label>Detalle (opcional)<input type="text" id="rs-detalle" maxlength="120" size="22" placeholder="p. ej. obra Montevideo"></label>'
             + '<button type="button" class="btn" id="rs-horario" title="Fuerza la entrada y la salida a estas horas (las que había quedan tachadas con quién y cuándo) y deja el día resuelto. Las horas cuentan como trabajadas y salen en el .txt">Cargar este horario</button>'
-            + '<div style="flex-basis:100%;height:0"></div><span style="align-self:center;font-size:12.5px">Si no corresponde cargar horas, cargá las que faltan como novedad:</span>'
+            + '<div style="flex-basis:100%;height:0"></div><b style="flex-basis:100%;margin-top:6px">Opción B: cargar una novedad <span style="font-weight:400;font-size:12.5px">(no toca las fichadas: vale lo que pongas en Horas, no la Entrada/Salida de arriba; si es injustificada no hace falta motivo)</span></b>'
             + (N ? '<label>Empresa<select id="rs-emp">' + Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('') + '</select></label>' : '')
             + '<label>Código de la novedad<select id="rs-cod" style="min-width:230px">' + (C ? C.opciones(C.lista('4H'), 'HSJUS', esc) : '') + '</select></label>'
             + '<label>Horas<input type="text" id="rs-horas" inputmode="decimal" style="width:70px" value="' + attr(horasFalta) + '"></label>'
+            + '<label>Nota (opcional)<input type="text" id="rs-nota" maxlength="120" size="22"></label>'
             + '<button type="button" class="btn sec" id="rs-nov" title="El código define qué es: HSJUS u otro de licencia = justificada; HSINJ = injustificada. Se carga para Delta y el día queda resuelto">Cargar novedad</button>'
             + novDia + '</div>';
         })() : ''}
@@ -679,15 +680,16 @@
           }
           await marcarResuelto(p, 'completada', mot);
         } else if (b.id === 'rs-nov') {
-          const mot = motivoPanel(); if (!mot) throw new Error('Elegí el motivo.');
           const cod = $('rs-cod') && $('rs-cod').value; if (!cod) throw new Error('Elegí el código.');
+          const mot = [motivoPanel(), ($('rs-nota').value || '').trim()].filter(Boolean).join(' — ');
+          if (!mot && cod !== 'HSINJ') throw new Error('Para justificar elegí un motivo (arriba) o escribí una nota.');
           const emp = ($('rs-emp') && $('rs-emp').value) || '4H';
           const n = N.normalizar({ empresa: emp, fecha: p.fecha, legajo: p.legajo, codigo: cod, cantidad: $('rs-horas').value, valor: '', observaciones: mot.slice(0, 200), origen: 'fichadas' });
           const errs = N.validar(n); if (errs.length) { alert(errs.join(' ')); return; }
           if (N.duplicada(n, est.novGuard) && !window.confirm('Ya hay una novedad ' + n.codigo + ' ese día para ese legajo. ¿Cargar otra igual?')) return;
           const { data, error } = await sb.from('rrhh_novedades_carga').insert(n).select(); if (error) throw new Error(error.message);
           est.novGuard.push(data[0]);
-          await marcarResuelto(p, cod === 'HSINJ' ? 'no_justificada' : F.JUSTIFICACION[cod] ? 'justificada' : 'completada', mot);
+          await marcarResuelto(p, cod === 'HSINJ' ? 'no_justificada' : F.JUSTIFICACION[cod] ? 'justificada' : 'completada', mot || null);
         } else if (b.id === 'fp-agregar') {
           const rid = $('fp-reemplaza') && $('fp-reemplaza').value, hora = $('fp-hora').value, motivo = ($('fp-motivo').value || '').trim(), orig = rid ? est.fichadas.find(f => String(f.id) === String(rid)) : null;
           if (orig) {      // reemplazo: la original queda tachada (anulada, con quién y cuándo) y la nueva queda cargada con su motivo y su autor
