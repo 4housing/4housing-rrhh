@@ -138,6 +138,17 @@
     return null;
   }
   /**
+   * Horas de un feriado de lunes a viernes que se liquidan por recibo («Horas feriado»): las del horario normal de ese día (tramo normal menos el descanso),
+   * trabaje o no. 0 si no es lunes a viernes, si no hay horario o ese día no tiene tramo normal. op: { fecha, horario } → minutos.
+   */
+  function horasFeriadoMin(op) {
+    const dw = diaSemana(op.fecha), h = op.horario;
+    if (!h || dw === 0 || dw === 6) return 0;
+    const base = ((h.dias && h.dias[dw]) || []).find(t => /^NORMAL/i.test(t.tipo)); if (!base) return 0;
+    const desde = hm(base.desde), hasta = hm(base.hasta), desc = h.descanso ? solape(desde, hasta, hm(h.descanso.desde), hm(h.descanso.desde) + (h.descanso.minutos || 60)) : 0;
+    return hasta - desde - desc;
+  }
+  /**
    * Salida para el .txt cuando las extras de un día NO se aprobaron (0 min aprobados): Tango calcula las horas extra desde la salida real, así que la salida
    * que se manda es el FIN del tramo normal. La fichada real queda guardada tal cual; solo cambia lo que se baja en el archivo depurado.
    * Solo días de semana (sábado, domingo y feriado van por otro camino) con al menos dos fichadas. → { hora, real } o null si no hay nada que ajustar.
@@ -215,6 +226,7 @@
       r.normalMin += p.pagado['NORMAL 1'] || 0; r.extra50Min += p.pagado['EXTRA 50%'] || 0; r.extra100Min += p.pagado['EXTRA 100%'] || 0;
       const xd = extrasDia(p), dw = diaSemana(p.fecha), fin = dw === 0 || dw === 6 || (p.marcas || []).includes('feriado');     // lunes a viernes (van por recibo) o sábado, domingo y feriado (efectivo)
       r.sem50Min += xd.sem50; r.sem100Min += xd.sem100; r.efectivoMin += xd.efectivo;
+      { const xc = extrasDia({ ...p, revisado: false }); r.calcSem50100Min = (r.calcSem50100Min || 0) + xc.sem50 + xc.sem100; }     // lo calculado (para el aviso «extras altas»)
       if (p.revisado) { if (!fin) { r.aprob50Min += p.aprob50 || 0; r.aprob100Min += p.aprob100 || 0; } }
       else { if (!fin) r.extraAutorizarMin += (p.pagado['EXTRA 50%'] || 0) + (p.pagado['EXTRA 100%'] || 0); if (p.clase === 'extra') r.extraPorAprobar++; else if (p.clase === 'revisar') r.porRevisar++; }
       if (p.marcas.includes('ausente')) { if (p.justificacion) r.justificados++; else r.ausentesSinAviso++; }
@@ -223,7 +235,7 @@
     }
     return [...m.values()].map(r => {
       const ll = [];
-      if (r.sem50Min + r.sem100Min > lim) ll.push('Extras altas');
+      if (r.sem50Min + r.sem100Min > lim || (r.calcSem50100Min || 0) > lim) ll.push('Extras altas');
       if (r.ausentesSinAviso) ll.push('Ausente sin aviso');
       if (r.tardes >= 3) ll.push('Llegadas tarde reiteradas');
       if (r.fichadasUnicas) ll.push('Fichadas por completar');
@@ -289,10 +301,13 @@
    * Cómo se reparten las extras de un día según cómo se pagan (pedido de administración):
    *  · lunes a viernes sin feriado: extra al 50 % y al 100 % → van por RECIBO de sueldo;
    *  · sábado, domingo o feriado: todas las extras (50 % y 100 %) → se pagan en EFECTIVO, no pasan por el recibo.
+   * Si el día ya está revisado con extras autorizadas (aprob50/aprob100), se cuentan esas y no las calculadas.
    * → { sem50, sem100, efectivo } en minutos.
    */
   function extrasDia(p) {
-    const e50 = (p.pagado && p.pagado['EXTRA 50%']) || 0, e100 = (p.pagado && p.pagado['EXTRA 100%']) || 0, g = diaSemana(p.fecha);
+    let e50 = (p.pagado && p.pagado['EXTRA 50%']) || 0, e100 = (p.pagado && p.pagado['EXTRA 100%']) || 0;
+    const g = diaSemana(p.fecha);
+    if (p.revisado && (p.aprob50 != null || p.aprob100 != null)) { e50 = p.aprob50 || 0; e100 = p.aprob100 || 0; }      // día ya decidido: cuentan las extras AUTORIZADAS, no las calculadas
     return (g === 0 || g === 6 || (p.marcas || []).includes('feriado')) ? { sem50: 0, sem100: 0, efectivo: e50 + e100 } : { sem50: e50, sem100: e100, efectivo: 0 };
   }
   /**
@@ -330,5 +345,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, horasFeriadoMin, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });
