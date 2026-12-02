@@ -211,7 +211,7 @@
   const DE_ANOMALIA = ['fichada_unica', 'tarde', 'salida_temprana', 'ausente'];
   function clasificar(parte, codigos, resolucion) {
     const cod = (codigos || []).find(c => JUSTIFICACION[c]), justificacion = cod ? JUSTIFICACION[cod] : null;
-    const resuelta = resolucion === 'justificada' || resolucion === 'no_justificada';     // alguien ya decidió sobre fichada única, llegada tarde o salida temprana
+    const resuelta = resolucion === 'justificada' || resolucion === 'no_justificada' || resolucion === 'completada';     // alguien ya decidió sobre fichada única, llegada tarde o salida temprana
     const accion = parte.marcas.some(m => ACCION.includes(m) && !(m === 'ausente' && justificacion) && !(resuelta && DE_ANOMALIA.includes(m)));
     const extra = ['EXTRA 50%', 'EXTRA 100%'].some(k => (parte.pagado[k] || 0) > 0);
     return { clase: accion ? 'revisar' : extra ? 'extra' : 'ok', justificacion };

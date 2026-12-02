@@ -379,7 +379,7 @@
     }
     /* ---------------- resolver anomalías: fichada única, llegada tarde y salida temprana (etapa 1: las registra RRHH; el supervisor autoriza por fuera) ---------------- */
     const hoyIso = fechaIso(new Date());
-    const pendAn = x => x.a.items.length > 0 && x.p.resolucion !== 'justificada' && x.p.resolucion !== 'no_justificada';
+    const pendAn = x => x.a.items.length > 0 && !x.p.resolucion;      // cualquier resolución (completada, justificada o rechazada) saca la anomalía de pendientes; «Deshacer» la vuelve a abrir
     const TIPO_AN = { ausente: ['ausente'], fichada_unica: ['fichada_unica'], horario: ['tarde', 'salida_temprana'] };
     const esAus = p => F.anomaliasDe(p).items.some(i => i.tipo === 'ausente');
     const filasAnom = () => est.partes.map(p => ({ p, a: F.anomaliasDe(p) })).filter(x => x.a.items.length || x.p.resolucion)
@@ -407,7 +407,7 @@
       const cols = [
         { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.selA.has(p.id) ? 'tildado' : ''), valor: p => (est.selA.has(p.id) ? 0 : 1),
           html: p => '<input type="checkbox" data-sela="' + esc(p.id) + '"' + (est.selA.has(p.id) ? ' checked' : '') + (puedeEditar && p.pendAn ? '' : ' disabled') + ' aria-label="Tildar este día">' },
-        { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, fijo: true, sticky: true, texto: p => String(p.legajo), valor: p => Number(p.legajo) },
+        { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 54, fijo: true, sticky: true, texto: p => String(p.legajo), valor: p => Number(p.legajo) },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona, html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
         { k: 'acc', titulo: '', cls: 'izq', min: 150, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : !p.pendAn ? btn('des', 'Deshacer', p.id) : (p.completar ? btn('comp', 'Completar', p.id, 'Agregar ' + p.completar.hora + ' (' + p.completar.motivo + ')') : '') + btn('res', 'Resolver', p.id, 'Abre el día: forzar entrada/salida, o cargar las horas como justificadas o injustificadas')) },
         { k: 'fecha', titulo: 'Día', cls: 'izq', min: 70, fijo: true, texto: fechaCorta, valor: p => p.fecha },
@@ -497,7 +497,7 @@
       const cols = [
         { k: 'sel', titulo: '', cls: 'izq', min: 34, fijo: true, sticky: true, texto: p => (est.sel.has(p.id) ? 'tildado' : ''), valor: p => (est.sel.has(p.id) ? 0 : 1),
           html: p => '<input type="checkbox" data-sel="' + esc(p.id) + '"' + (est.sel.has(p.id) ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + ' aria-label="Tildar este día">' },
-        { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, fijo: true, sticky: true, texto: p => String(p.legajo), valor: p => Number(p.legajo) },
+        { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 54, fijo: true, sticky: true, texto: p => String(p.legajo), valor: p => Number(p.legajo) },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 112, fijo: true, sticky: true, texto: p => nombreCorto(p.persona), valor: p => p.persona,
           html: p => '<span title="' + attr(p.legajo + ' · ' + p.persona) + '">' + esc(nombreCorto(p.persona)) + '</span>' },
         { k: 'acc', titulo: '', cls: 'izq', min: 158, fijo: true, texto: () => '', html: p => (!puedeEditar ? '' : p.revisado ? btn('des', 'Deshacer', p.id) : btn('ap', 'Aprobar', p.id) + ' ' + btn('par', 'Parcial', p.id, 'Abre el día para escribir cuántos minutos autorizás') + ' ' + btn('no', 'No aprobar', p.id)) },
