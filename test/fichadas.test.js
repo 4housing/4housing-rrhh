@@ -321,3 +321,12 @@ test('calcularDia: un feriado sin definición en el horario no se cuenta como d�
   assert.equal(r.pagado['NORMAL 1'] || 0, 0);
   assert.ok(r.marcas.includes('revisar_feriado'));
 });
+
+test('armarPartes: antes del alta y después del egreso no se espera que fichee (no hay «ausente»)', () => {
+  const legajos = new Map([[1, { horario: 'H', unidad: 30, alta: '2030-03-06' }], [2, { horario: 'H', unidad: 30, egreso: '2030-03-05' }], [3, { horario: 'H', unidad: 30 }]]);
+  const r = F.armarPartes({ fichadas: [], legajos, horarios: new Map([['H', HOR]]), feriados: new Set(), desde: '2030-03-04', hasta: '2030-03-08' });   // lun 04 a vie 08
+  const dias = l => r.filter(p => p.legajo === l).map(p => p.fecha);
+  assert.deepEqual(dias(1), ['2030-03-06', '2030-03-07', '2030-03-08']);     // desde el alta
+  assert.deepEqual(dias(2), ['2030-03-04', '2030-03-05']);                   // hasta el egreso
+  assert.equal(dias(3).length, 5);                                           // sin fechas: como siempre
+});
