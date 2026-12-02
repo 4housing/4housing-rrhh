@@ -1,0 +1,59 @@
+/* ==========================================================================
+   RRHH · escalas por categoría mes a mes con IPC y cierre mensual. Lógica pura, sin DOM.
+   · indiceIpc(filas)                 — filas de compras_idx_ipc { periodo: 202610, nacional: 12785.93 } → Map('AAAA-MM' → nivel del índice).
+   · variacion(idx, periodo)          — % del mes contra el anterior: nivel[m] / nivel[m-1] − 1.
+   · acumulado(idx, desde, hasta)     — % acumulado entre dos meses del índice: nivel[hasta] / nivel[desde] − 1 (compuesto: no se suma).
+   · ventanaIpc(idx, ultimoCierre)    — desde (el último mes de IPC ya aplicado; sin cierre previo, 3 meses antes) y hasta (el último publicado).
+   (Redondear y proponer los valores nuevos: RRHHEscalasHist.proponerMes / redondear, que ya existían: acá no se duplican.)
+   · matriz(filas, grupo, periodos, campo) — categorías en filas y meses en columnas, con la variación de cada mes contra el anterior.
+   · siguiente(periodo), periodoDeIpc(n), ipcDePeriodo(p).
+   Los valores de sueldos NO van en el código ni en los tests (son datos reales): los tests usan números inventados.
+   ========================================================================== */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHEscalasGrilla = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+  const pad = n => String(n).padStart(2, '0');
+  const periodoDeIpc = n => { if (typeof n === 'string' && /^\d{4}-\d{2}$/.test(n.trim())) n = n.trim().replace('-', ''); const s = String(Math.trunc(Number(n))); return /^\d{6}$/.test(s) && +s.slice(4) >= 1 && +s.slice(4) <= 12 ? s.slice(0, 4) + '-' + s.slice(4) : null; };
+  const ipcDePeriodo = p => Number(String(p).replace('-', ''));
+  const anterior = p => { const [y, m] = p.split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + pad(m - 1); };
+  const siguiente = p => { const [y, m] = p.split('-').map(Number); return m === 12 ? (y + 1) + '-01' : y + '-' + pad(m + 1); };
+
+  function indiceIpc(filas) {
+    const m = new Map();
+    for (const f of filas || []) { const p = periodoDeIpc(f.periodo), v = Number(f.nacional); if (p && Number.isFinite(v) && v > 0) m.set(p, v); }
+    return m;
+  }
+  function variacion(idx, periodo) {
+    const a = idx.get(periodo), b = idx.get(anterior(periodo));
+    return a && b ? a / b - 1 : null;
+  }
+  function acumulado(idx, desde, hasta) {
+    const a = idx.get(desde), b = idx.get(hasta);
+    return a && b ? b / a - 1 : null;
+  }
+  /** ultimoCierre: { ipc_hasta: 202607 } o null. → { desde, hasta, periodos } (desde < hasta, ambos del índice) o { desde: null }. */
+  function ventanaIpc(idx, ultimoCierre) {
+    const periodos = [...idx.keys()].sort(); if (periodos.length < 2) return { desde: null, hasta: null, periodos };
+    const hasta = periodos[periodos.length - 1];
+    let desde = ultimoCierre && ultimoCierre.ipc_hasta ? periodoDeIpc(ultimoCierre.ipc_hasta) : null;
+    if (desde && desde >= hasta) return { desde: hasta, hasta, periodos, alDia: true };         // el último cierre ya usó el último IPC publicado: no hay IPC nuevo
+    if (!desde || !idx.has(desde) || desde >= hasta) { const t = anterior(anterior(anterior(hasta))); desde = idx.has(t) ? t : periodos[0]; }   // sin cierre previo: 3 meses antes del último (trimestral, como se venía haciendo)
+    if (desde >= hasta) desde = periodos[periodos.length - 2];
+    return { desde, hasta, periodos };
+  }
+  /** → { categorias:[…] (de menor a mayor valor del último mes), periodos:[…], celda(cat, per) → { valor, pct } } */
+  function matriz(filas, grupo, periodos, campo) {
+    const f = (filas || []).filter(x => x.grupo === grupo), por = new Map();
+    for (const x of f) por.set(x.categoria + '|' + x.periodo, x[campo] == null ? null : Number(x[campo]));
+    const todos = [...new Set(f.map(x => x.periodo))].sort(), pers = periodos && periodos.length ? periodos : todos, ult = todos[todos.length - 1];
+    const cats = [...new Set(f.map(x => x.categoria))].sort((a, b) => ((por.get(a + '|' + ult) || 0) - (por.get(b + '|' + ult) || 0)) || a.localeCompare(b));
+    const celda = (cat, per) => {
+      const v = por.get(cat + '|' + per); if (v == null) return { valor: null, pct: null };
+      const prev = por.get(cat + '|' + anterior(per));
+      return { valor: v, pct: prev ? v / prev - 1 : null };
+    };
+    return { categorias: cats, periodos: pers, celda };
+  }
+  return { periodoDeIpc, ipcDePeriodo, anterior, siguiente, indiceIpc, variacion, acumulado, ventanaIpc, matriz };
+});
