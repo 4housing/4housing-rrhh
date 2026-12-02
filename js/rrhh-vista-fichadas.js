@@ -591,12 +591,14 @@
             + '<button type="button" class="btn" id="rs-horario" title="Fuerza la entrada y la salida a estas horas (las que había quedan tachadas con quién y cuándo) y deja el día resuelto. Las horas cuentan como trabajadas y salen en el .txt">Cargar este horario</button>'
             + '<div style="flex-basis:100%;height:0"></div><b style="flex-basis:100%;margin-top:6px">Opción B: cargar una novedad <span style="font-weight:400;font-size:12.5px">(no toca las fichadas: vale lo que pongas en Horas, no la Entrada/Salida de arriba; si es injustificada no hace falta motivo)</span></b>'
             + (N ? '<label>Empresa<select id="rs-emp">' + Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('') + '</select></label>' : '')
-            + '<label>Código de la novedad<select id="rs-cod" style="min-width:230px">' + (C ? C.opciones(C.lista('4H'), 'HSJUS', esc) : '') + '</select></label>'
+            + '<label>Código de la novedad<select id="rs-cod" style="min-width:150px;max-width:230px">' + (C ? C.opciones(C.lista('4H'), 'HSJUS', esc) : '') + '</select></label>'
             + '<label>Horas<input type="text" id="rs-horas" inputmode="decimal" style="width:70px" value="' + attr(horasFalta) + '"></label>'
-            + '<label>Nota (opcional)<input type="text" id="rs-nota" maxlength="120" size="22"></label>'
-            + '<label style="flex-direction:row;align-items:center;gap:6px;max-width:320px" title="Si RRHH ya cargó y liquidó esta novedad en Delta, cargarla de nuevo la duplicaría: esto solo deja registrado en la app que el día está justificado (o no) y lo muestra en el Calendario"><input type="checkbox" id="rs-ya"> Ya la liquidó RRHH en Delta: solo registrarla, sin generar otra novedad</label>'
+            + '<label>Nota (opcional)<input type="text" id="rs-nota" maxlength="120" size="16"></label>'
             + '<button type="button" class="btn sec" id="rs-nov" title="El código define qué es: HSJUS u otro de licencia = justificada; HSINJ = injustificada. Se carga para Delta y el día queda resuelto">Cargar novedad</button>'
-            + novDia + '</div>';
+            + novDia
+            + '<div style="flex-basis:100%;height:0"></div>'
+            + '<label style="flex-direction:row;align-items:center;gap:6px;font-size:12.5px" title="Si RRHH ya cargó y liquidó esta novedad en Delta, cargarla de nuevo la duplicaría: esto solo deja registrado en la app que el día está justificado (o no) y lo muestra en el Calendario"><input type="checkbox" id="rs-ya"> Ya la liquidó RRHH en Delta: solo registrarla, sin generar otra novedad</label>'
+            + '</div>';
         })() : ''}
         <div class="barra" style="margin-top:14px"><label>Extra 50 % autorizada (min)<input type="number" min="0" step="1" id="fp-a50" value="${a50}"${ed}></label><label>Extra 100 % autorizada (min)<input type="number" min="0" step="1" id="fp-a100" value="${a100}"${ed}></label>
           <label>Nota<input type="text" id="fp-nota" size="34" value="${esc((est.dias.get(p.id) || {}).nota || '')}"${ed}></label>${puedeEditar ? '<button type="button" class="btn" id="fp-revisar" title="Guarda lo que autorizaste (0 = nada, o una parte). El .txt lleva solo lo autorizado: mirá la columna «Hora en el .txt»; la fichada real no se toca">Guardar extras autorizadas</button>' : ''}</div>
