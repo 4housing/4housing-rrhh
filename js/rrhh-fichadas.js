@@ -226,6 +226,7 @@
       r.normalMin += p.pagado['NORMAL 1'] || 0; r.extra50Min += p.pagado['EXTRA 50%'] || 0; r.extra100Min += p.pagado['EXTRA 100%'] || 0;
       const xd = extrasDia(p), dw = diaSemana(p.fecha), fin = dw === 0 || dw === 6 || (p.marcas || []).includes('feriado');     // lunes a viernes (van por recibo) o sábado, domingo y feriado (efectivo)
       r.sem50Min += xd.sem50; r.sem100Min += xd.sem100; r.efectivoMin += xd.efectivo;
+      { const xc = extrasDia({ ...p, revisado: false }); r.calcSem50100Min = (r.calcSem50100Min || 0) + xc.sem50 + xc.sem100; }     // lo calculado (para el aviso «extras altas»)
       if (p.revisado) { if (!fin) { r.aprob50Min += p.aprob50 || 0; r.aprob100Min += p.aprob100 || 0; } }
       else { if (!fin) r.extraAutorizarMin += (p.pagado['EXTRA 50%'] || 0) + (p.pagado['EXTRA 100%'] || 0); if (p.clase === 'extra') r.extraPorAprobar++; else if (p.clase === 'revisar') r.porRevisar++; }
       if (p.marcas.includes('ausente')) { if (p.justificacion) r.justificados++; else r.ausentesSinAviso++; }
@@ -234,7 +235,7 @@
     }
     return [...m.values()].map(r => {
       const ll = [];
-      if (r.sem50Min + r.sem100Min > lim) ll.push('Extras altas');
+      if (r.sem50Min + r.sem100Min > lim || (r.calcSem50100Min || 0) > lim) ll.push('Extras altas');
       if (r.ausentesSinAviso) ll.push('Ausente sin aviso');
       if (r.tardes >= 3) ll.push('Llegadas tarde reiteradas');
       if (r.fichadasUnicas) ll.push('Fichadas por completar');
@@ -300,10 +301,13 @@
    * Cómo se reparten las extras de un día según cómo se pagan (pedido de administración):
    *  · lunes a viernes sin feriado: extra al 50 % y al 100 % → van por RECIBO de sueldo;
    *  · sábado, domingo o feriado: todas las extras (50 % y 100 %) → se pagan en EFECTIVO, no pasan por el recibo.
+   * Si el día ya está revisado con extras autorizadas (aprob50/aprob100), se cuentan esas y no las calculadas.
    * → { sem50, sem100, efectivo } en minutos.
    */
   function extrasDia(p) {
-    const e50 = (p.pagado && p.pagado['EXTRA 50%']) || 0, e100 = (p.pagado && p.pagado['EXTRA 100%']) || 0, g = diaSemana(p.fecha);
+    let e50 = (p.pagado && p.pagado['EXTRA 50%']) || 0, e100 = (p.pagado && p.pagado['EXTRA 100%']) || 0;
+    const g = diaSemana(p.fecha);
+    if (p.revisado && (p.aprob50 != null || p.aprob100 != null)) { e50 = p.aprob50 || 0; e100 = p.aprob100 || 0; }      // día ya decidido: cuentan las extras AUTORIZADAS, no las calculadas
     return (g === 0 || g === 6 || (p.marcas || []).includes('feriado')) ? { sem50: 0, sem100: 0, efectivo: e50 + e100 } : { sem50: e50, sem100: e100, efectivo: 0 };
   }
   /**

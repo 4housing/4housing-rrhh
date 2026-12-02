@@ -291,3 +291,11 @@ test('horasFeriadoMin: horas del horario normal de un feriado de lunes a viernes
   assert.equal(F.horasFeriadoMin({ fecha: DOM, horario: HOR }), 0);
   assert.equal(F.horasFeriadoMin({ fecha: LUN, horario: null }), 0);               // sin horario
 });
+
+test('extrasDia: un día revisado cuenta las extras autorizadas, no las calculadas', () => {
+  const base = { pagado: { 'EXTRA 50%': 150 }, marcas: [], fecha: '2030-03-04' };
+  assert.deepStrictEqual(F.extrasDia({ ...base, revisado: true, aprob50: 0, aprob100: 0 }), { sem50: 0, sem100: 0, efectivo: 0 });    // no autorizadas
+  assert.deepStrictEqual(F.extrasDia({ ...base, revisado: true, aprob50: 90, aprob100: 0 }), { sem50: 90, sem100: 0, efectivo: 0 });  // parcial
+  assert.deepStrictEqual(F.extrasDia({ ...base, revisado: false, aprob50: 0 }), { sem50: 150, sem100: 0, efectivo: 0 });             // pendiente: lo calculado
+  assert.deepStrictEqual(F.extrasDia({ ...base, revisado: true }), { sem50: 150, sem100: 0, efectivo: 0 });                         // revisado sin autorización cargada
+});
