@@ -29,6 +29,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_23_concepto_familia.sql` | «Costo por concepto»: la familia que administración asigna a cada concepto (si no quiere la de por defecto). Sin importes ni datos personales. |
 | `rrhh_24_carga_familias.sql` | «Costo por concepto»: carga inicial de la familia de cada concepto, validada por administración (solo números de concepto y nombres de familia). |
 | `rrhh_25_motivos.sql` | Catálogo de motivos (`rrhh_motivos`) para resolver anomalías y corregir fichadas; se administra desde el botón «Motivos» de Fichadas. Sin datos personales. Sin correrlo, la pantalla usa una lista de arranque. |
+| `rrhh_26_feriado_nqn.sql` | Feriado que no rige en Neuquén: agrega 2026-11-11 a `noFeriados` del horario HOR_NQN (el 11/11 fue feriado de CABA y Buenos Aires). Sin datos personales. |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.

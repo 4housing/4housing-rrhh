@@ -65,7 +65,7 @@
     const res = { horas, entrada: horas[0] || null, salida: horas.length > 1 ? horas[horas.length - 1] : null, n: horas.length, esperadoMin: 0, pagado: {}, sinHoraMin: 0, marcas: [], sugerencias: [] };
     if (op.feriado) res.marcas.push('feriado');
     if (!h) { if (horas.length) res.marcas.push('sin_horario'); return res; }
-    const tramos = ((op.feriado && h.feriados) ? h.feriados[dow] : h.dias[dow]) || [];
+    const tramos = (op.feriado ? (h.feriados && h.feriados[dow]) : h.dias[dow]) || [];     // feriado sin definición en el horario: no hay tramo normal (no se cuenta como día común)
     const normales = tramos.filter(t => /^NORMAL/i.test(t.tipo)), extras = tramos.filter(t => !/^NORMAL/i.test(t.tipo));
     const base = normales[0] || null;
     const desc = h.descanso ? [hm(h.descanso.desde), hm(h.descanso.desde) + (h.descanso.minutos || 60)] : null;
@@ -87,7 +87,7 @@
     const e = hm(res.entrada), s = hm(res.salida), pag = res.pagado;
     const sumar = (tipo, min) => { if (min > 0) pag[tipo] = (pag[tipo] || 0) + min; };
 
-    if (!tramos.length) { res.marcas.push('dia_sin_horario'); res.sinHoraMin = s - e; return res; }
+    if (!tramos.length) { res.marcas.push(op.feriado ? 'revisar_feriado' : 'dia_sin_horario'); res.sinHoraMin = s - e; return res; }     // feriado trabajado sin definición: queda para revisar, como los demás
     // fuera de horario: antes del primer tramo y después del último (no se paga)
     const ini = Math.min(...tramos.map(t => hm(t.desde))), fin = Math.max(...tramos.map(t => hm(t.hasta)));
     res.sinHoraMin = Math.max(0, ini - e) + Math.max(0, s - fin);
@@ -110,7 +110,7 @@
       sumar(t.tipo, min);
       if (min > 0 && /^EXTRA/i.test(t.tipo)) res.marcas.push('extra');
     }
-    if (op.feriado && Object.keys(pag).length) res.marcas.push('revisar_feriado');
+    if (op.feriado && (Object.keys(pag).length || horas.length)) res.marcas.push('revisar_feriado');
     if (!op.feriado && !base && Object.keys(pag).length) res.marcas.push('fin_de_semana');
     res.marcas = [...new Set(res.marcas)];
     return res;
@@ -141,6 +141,10 @@
    * Horas de un feriado de lunes a viernes que se liquidan por recibo («Horas feriado»): las del horario normal de ese día (tramo normal menos el descanso),
    * trabaje o no. 0 si no es lunes a viernes, si no hay horario o ese día no tiene tramo normal. op: { fecha, horario } → minutos.
    */
+  /** ¿Es feriado para este horario? Los feriados de la tabla valen para todos salvo las fechas que el horario declara en `noFeriados` (p. ej. un feriado de CABA/Buenos Aires que no rige en Neuquén). */
+  function esFeriado(feriados, horario, fecha) {
+    return !!(feriados && feriados.has(fecha)) && !(horario && Array.isArray(horario.noFeriados) && horario.noFeriados.includes(fecha));
+  }
   function horasFeriadoMin(op) {
     const dw = diaSemana(op.fecha), h = op.horario;
     if (!h || dw === 0 || dw === 6) return 0;
@@ -186,7 +190,7 @@
       const horario = cfg.horario ? o.horarios.get(cfg.horario) : null;
       for (const fecha of fechas) {
         const horas = porDia.get(legajo + '|' + fecha) || [];
-        const feriado = !!(o.feriados && o.feriados.has(fecha));
+        const feriado = esFeriado(o.feriados, horario, fecha);
         const dow = diaSemana(fecha);
         if (!horas.length) {
           const hay = horario && (((feriado && horario.feriados ? horario.feriados[dow] : horario.dias[dow]) || []).some(t => /^NORMAL/i.test(t.tipo)));
@@ -345,5 +349,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, horasFeriadoMin, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, horasFeriadoMin, esFeriado, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });

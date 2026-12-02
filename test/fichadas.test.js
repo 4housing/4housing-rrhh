@@ -306,3 +306,18 @@ test('clasificar: una anomalía con resolución «completada» (p. ej. media jor
   assert.equal(F.clasificar(p, [], 'completada').clase, 'ok');
   assert.equal(F.clasificar(p, [], 'justificada').clase, 'ok');
 });
+
+test('esFeriado: un horario puede declarar feriados que no le rigen (noFeriados)', () => {
+  const fer = new Set(['2030-03-04', '2030-03-06']);
+  assert.equal(F.esFeriado(fer, { noFeriados: ['2030-03-06'] }, '2030-03-04'), true);
+  assert.equal(F.esFeriado(fer, { noFeriados: ['2030-03-06'] }, '2030-03-06'), false);     // no rige en ese horario
+  assert.equal(F.esFeriado(fer, null, '2030-03-06'), true);
+  assert.equal(F.esFeriado(fer, {}, '2030-03-05'), false);
+});
+
+test('calcularDia: un feriado sin definición en el horario no se cuenta como día normal (queda para revisar)', () => {
+  const sinFer = { dias: HOR.dias, descanso: HOR.descanso };       // sin `feriados`
+  const r = F.calcularDia({ fecha: LUN, horas: ['08:00', '17:00'], horario: sinFer, unidad: 30, feriado: true });
+  assert.equal(r.pagado['NORMAL 1'] || 0, 0);
+  assert.ok(r.marcas.includes('revisar_feriado'));
+});

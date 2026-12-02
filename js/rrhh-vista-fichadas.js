@@ -123,6 +123,9 @@
       const g = est.novGuard.filter(n => n.legajo + '|' + n.fecha === k).map(n => n.codigo), a = (est.just.get(k) || []).concat((est.novImp && est.novImp.get(k)) || []);
       return g.length || a.length ? [...a, ...g] : undefined;
     }
+    const codsDe = k => codigosDe(k) || [];
+    /** ¿Es feriado para esa persona? (hay feriados que no rigen en todos los horarios: ver `noFeriados` en la definición del horario) */
+    const esFer = (legajo, fecha) => { const cfg = est.legajos.get(legajo) || {}; return F.esFeriado(est.feriados, cfg.horario ? est.horarios.get(cfg.horario) : null, fecha); };
     function recalcular() {
       const [desde, hasta] = rango();
       const efectivas = est.fichadas.filter(f => !f.anulada);
@@ -135,7 +138,7 @@
         let cambios = { modificado: false, lineas: [] }, antesHoras = [];
         if (dia.some(f => f.origen === 'manual' || f.anulada) || (rev && (rev.extra50_aprobada_min != null || rev.extra100_aprobada_min != null || rev.resolucion === 'justificada' || rev.resolucion === 'no_justificada'))) {
           const cfg = legajos.get(p.legajo) || {};
-          const antes = F.calcularDia({ fecha: p.fecha, horas: dia.filter(f => f.origen === 'tango').map(f => f.hora), horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) });
+          const antes = F.calcularDia({ fecha: p.fecha, horas: dia.filter(f => f.origen === 'tango').map(f => f.hora), horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: esFer(p.legajo, p.fecha) });
           antesHoras = antes.horas;
           cambios = F.describirCambios({ fichadasDia: dia, antes, ahora: p, aprobacion: rev, resolucion: rev, quien: uid => est.perfiles.get(uid) || 'RRHH', cuando });
         }
@@ -260,7 +263,12 @@
     function matrizCalendario() {
       const fechas = fechasDelPeriodo(), porId = new Map(est.partes.map(p => [p.id, p])), legajos = [...new Set(est.partes.map(p => p.legajo))].sort((a, b) => a - b);
       const res = new Map(est.resumen.map(r => [r.legajo, r]));
-      const feriadoDe = l => { const cfg = est.legajos.get(l) || {}, h = cfg.horario ? est.horarios.get(cfg.horario) : null; return fechas.filter(f => est.feriados.has(f)).reduce((n, f) => n + F.horasFeriadoMin({ fecha: f, horario: h }), 0); };
+      // Horas de feriado por recibo: el feriado que rige para esa persona, salvo (a) el día que está de licencia o vacaciones y (b) un feriado dentro de una licencia por ART
+      // (licencia por ART el día hábil anterior y el siguiente): ahí el recibo paga todo como ART, no «Horas feriado».
+      const habil = (f, dir) => { const d = new Date(f + 'T12:00:00'); do d.setDate(d.getDate() + dir); while (d.getDay() === 0 || d.getDay() === 6 || est.feriados.has(d.toISOString().slice(0, 10))); return d.toISOString().slice(0, 10); };
+      const feriadoDe = l => { const cfg = est.legajos.get(l) || {}, h = cfg.horario ? est.horarios.get(cfg.horario) : null;
+        return fechas.filter(f => F.esFeriado(est.feriados, h, f) && !codsDe(l + '|' + f).some(c => F.JUSTIFICACION[c]) && !(codsDe(l + '|' + habil(f, -1)).includes('LICART') && codsDe(l + '|' + habil(f, 1)).includes('LICART')))
+          .reduce((n, f) => n + F.horasFeriadoMin({ fecha: f, horario: h }), 0); };
       return { fechas, filas: legajos.map(l => ({ legajo: l, persona: est.nombres.get(l) || '(sin padrón)', resumen: res.get(l), celdas: fechas.map(f => { const p = porId.get(l + '|' + f); return p ? { p, c: F.celdaCalendario(p) } : null; }),
         ...est.partes.filter(p => p.legajo === l).reduce((a, p) => { const x = F.extrasDia(p), z = F.ausentismoDia(p); a.sem50 += x.sem50; a.sem100 += x.sem100; a.efectivo += x.efectivo; a.ausInj += z.inj; a.ausJust += z.just; return a; }, { sem50: 0, sem100: 0, efectivo: 0, ausInj: 0, ausJust: 0, fer: feriadoDe(l) }) })) };
     }
@@ -753,7 +761,7 @@
     /** Qué salida lleva el .txt de un día cuando no coincide con la real: extras no aprobadas (0) → fin del horario normal; aprobadas en parte → la salida que deja justo esos minutos. null = va la real. */
     function txtDe(p) {
       if (!p || p.aprob50 == null || p.aprob100) return null;
-      const cfg = est.legajos.get(p.legajo) || {}, op = { fecha: p.fecha, horas: p.horas, horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: est.feriados.has(p.fecha) };
+      const cfg = est.legajos.get(p.legajo) || {}, op = { fecha: p.fecha, horas: p.horas, horario: cfg.horario ? est.horarios.get(cfg.horario) : null, unidad: cfg.unidad || 30, feriado: esFer(p.legajo, p.fecha) };
       return p.aprob50 === 0 ? F.salidaSinExtras(op) : F.salidaParaExtras(op, p.aprob50);
     }
     function salidasAjustadas() {
