@@ -276,11 +276,10 @@
     function matrizCalendario() {
       const fechas = fechasDelPeriodo(), porId = new Map(est.partes.map(p => [p.id, p])), legajos = [...new Set(est.partes.map(p => p.legajo))].sort((a, b) => a - b);
       const res = new Map(est.resumen.map(r => [r.legajo, r]));
-      // Horas de feriado por recibo: el feriado que rige para esa persona, salvo (a) el día que está de licencia o vacaciones y (b) un feriado dentro de una licencia por ART
-      // (licencia por ART el día hábil anterior y el siguiente): ahí el recibo paga todo como ART, no «Horas feriado».
-      const habil = (f, dir) => { const d = new Date(f + 'T12:00:00'); do d.setDate(d.getDate() + dir); while (d.getDay() === 0 || d.getDay() === 6 || est.feriados.has(d.toISOString().slice(0, 10))); return d.toISOString().slice(0, 10); };
-      const feriadoDe = l => { const cfg = est.legajos.get(l) || {}, h = cfg.horario ? est.horarios.get(cfg.horario) : null;
-        return fechas.filter(f => F.esFeriado(est.feriados, h, f) && !codsDe(l + '|' + f).some(c => F.JUSTIFICACION[c]) && !(codsDe(l + '|' + habil(f, -1)).includes('LICART') && codsDe(l + '|' + habil(f, 1)).includes('LICART')))
+      // Horas de feriado por recibo: el feriado que rige para esa persona, salvo el día que está de licencia o vacaciones y los feriados anteriores al alta o posteriores al egreso.
+      // (Con ART no descuento nada: en octubre el recibo pagó la licencia por ART y el feriado aparte; en noviembre no. Con los datos que tengo no hay una regla única.)
+      const feriadoDe = l => { const cfg = est.legajos.get(l) || {}, h = cfg.horario ? est.horarios.get(cfg.horario) : null, v = (est.vigencia && est.vigencia.get(l)) || {};
+        return fechas.filter(f => F.esFeriado(est.feriados, h, f) && !(v.alta && f < v.alta) && !(v.egreso && f > v.egreso) && !codsDe(l + '|' + f).some(c => F.JUSTIFICACION[c]))
           .reduce((n, f) => n + F.horasFeriadoMin({ fecha: f, horario: h }), 0); };
       return { fechas, filas: legajos.map(l => ({ legajo: l, persona: est.nombres.get(l) || '(sin padrón)', resumen: res.get(l), celdas: fechas.map(f => { const p = porId.get(l + '|' + f); return p ? { p, c: F.celdaCalendario(p) } : null; }),
         ...est.partes.filter(p => p.legajo === l).reduce((a, p) => { const x = F.extrasDia(p), z = F.ausentismoDia(p); a.sem50 += x.sem50; a.sem100 += x.sem100; a.efectivo += x.efectivo; a.ausInj += z.inj; a.ausJust += z.just; return a; }, { sem50: 0, sem100: 0, efectivo: 0, ausInj: 0, ausJust: 0, fer: feriadoDe(l) }) })) };
