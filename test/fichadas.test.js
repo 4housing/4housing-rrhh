@@ -284,3 +284,10 @@ test('salidaParaExtras: aprobación parcial → la salida que deja justo esas ex
   assert.equal(F.salidaParaExtras({ ...op, fecha: SAB }, 30), null);       // fin de semana: no
   assert.equal(F.salidaParaExtras({ ...op, horas: ['08:00'] }, 30), null);
 });
+
+test('horasFeriadoMin: horas del horario normal de un feriado de lunes a viernes (datos sintéticos)', () => {
+  assert.equal(F.horasFeriadoMin({ fecha: LUN, horario: HOR }), 8 * 60);          // 08–17 menos 1 h de descanso
+  assert.equal(F.horasFeriadoMin({ fecha: SAB, horario: HOR }), 0);                // sábado: no
+  assert.equal(F.horasFeriadoMin({ fecha: DOM, horario: HOR }), 0);
+  assert.equal(F.horasFeriadoMin({ fecha: LUN, horario: null }), 0);               // sin horario
+});

@@ -138,6 +138,17 @@
     return null;
   }
   /**
+   * Horas de un feriado de lunes a viernes que se liquidan por recibo («Horas feriado»): las del horario normal de ese día (tramo normal menos el descanso),
+   * trabaje o no. 0 si no es lunes a viernes, si no hay horario o ese día no tiene tramo normal. op: { fecha, horario } → minutos.
+   */
+  function horasFeriadoMin(op) {
+    const dw = diaSemana(op.fecha), h = op.horario;
+    if (!h || dw === 0 || dw === 6) return 0;
+    const base = ((h.dias && h.dias[dw]) || []).find(t => /^NORMAL/i.test(t.tipo)); if (!base) return 0;
+    const desde = hm(base.desde), hasta = hm(base.hasta), desc = h.descanso ? solape(desde, hasta, hm(h.descanso.desde), hm(h.descanso.desde) + (h.descanso.minutos || 60)) : 0;
+    return hasta - desde - desc;
+  }
+  /**
    * Salida para el .txt cuando las extras de un día NO se aprobaron (0 min aprobados): Tango calcula las horas extra desde la salida real, así que la salida
    * que se manda es el FIN del tramo normal. La fichada real queda guardada tal cual; solo cambia lo que se baja en el archivo depurado.
    * Solo días de semana (sábado, domingo y feriado van por otro camino) con al menos dos fichadas. → { hora, real } o null si no hay nada que ajustar.
@@ -330,5 +341,5 @@
     return { texto: feriado ? 'Fer.' : normal ? horasCal(normal) : '', clase: feriado ? 'fer' : (normal || extras ? 'ok' : 'vacio'), extras, menos, marcas, detalle };
   }
 
-  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
+  return { leerTxt, armarTxt, calcularDia, salidaSinExtras, salidaParaExtras, horasFeriadoMin, armarPartes, clasificar, resumenPersonas, describirCambios, celdaCalendario, extrasDia, ausentismoDia, anomaliasDe, RESOLUCIONES, JUSTIFICACION, EXTRAS_ALTAS_MIN, codigoFichador, legajoDe, hm, fmt, redondear, diaSemana, NOMBRE_DIA };
 });
