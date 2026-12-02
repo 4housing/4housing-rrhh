@@ -93,7 +93,7 @@
     const rango = () => rangoDe($('fi-mes').value || mesHoy, $('fi-q').value);
     const MOTIVOS_BASE = ['Estudios médicos 4H (pedidos por la empresa)', 'En montaje', 'Olvidó fichar', 'Falla del reloj', 'Turno médico personal', 'Trámite personal autorizado'];
     est.motivos = MOTIVOS_BASE.map((n, i) => ({ id: 'b' + i, nombre: n, activo: true })); est.motivosDb = false;
-    const optMotivos = () => '<option value="">— Elegí el motivo —</option>' + est.motivos.filter(m => m.activo).map(m => '<option>' + esc(m.nombre) + '</option>').join('') + '<option value="__otro">Otro (escribilo en el detalle)</option>';
+    const optMotivos = () => '<option value="">— Elegí el motivo —</option>' + est.motivos.filter(m => m.activo !== false).map(m => '<option>' + esc(m.nombre) + '</option>').join('') + '<option value="__otro">Otro (escribilo en el detalle)</option>' + (puedeEditar && est.motivosDb ? '<option value="__nuevo">➕ Agregar un motivo nuevo a la lista…</option>' : '');
     async function cargar() {
       $('fi-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       const [desde, hasta] = rango();
@@ -649,6 +649,17 @@
         }
         abrirMotivos();
       } catch (e) { alert('No se pudo guardar: ' + e.message); }
+    });
+    $('fi-panel').addEventListener('change', async ev => {
+      if (ev.target.id !== 'rs-motivo' || ev.target.value !== '__nuevo') return;
+      const sel = ev.target, n = (window.prompt('Nombre del motivo nuevo (queda en la lista para todos):') || '').trim().replace(/\s+/g, ' ');
+      if (n.length < 2) { sel.value = ''; return; }
+      try {
+        let m = est.motivos.find(x => x.nombre.toLowerCase() === n.toLowerCase());
+        if (!m) { const { data, error } = await sb.from('rrhh_motivos').insert({ nombre: n }).select(); if (error) throw new Error(error.message); m = data[0]; est.motivos.push(m); est.motivos.sort((a, c) => a.nombre.localeCompare(c.nombre)); }
+        else if (!m.activo) { const { data, error } = await sb.from('rrhh_motivos').update({ activo: true }).eq('id', m.id).select(); if (error) throw new Error(error.message); Object.assign(m, data[0]); }
+        sel.innerHTML = optMotivos(); sel.value = m.nombre;
+      } catch (e) { alert('No se pudo guardar el motivo: ' + e.message); sel.value = ''; }
     });
     $('fi-panel').addEventListener('change', ev => { if (ev.target.id === 'rs-emp') { const c = $('rs-cod'); if (c) c.innerHTML = C.opciones(C.lista(ev.target.value), '', esc); } });
     $('fi-panel').addEventListener('click', async ev => {
