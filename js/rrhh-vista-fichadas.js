@@ -106,6 +106,8 @@
         est.legajos = new Map(leg.map(l => [l.legajo, { horario: l.horario, unidad: l.unidad, habilitado: l.habilitado }]));
         est.feriados = new Set(fer.map(f => f.fecha));
         est.nombres = new Map(emp.map(e => [e.legajo, e.nombre]));
+        est.vigencia = new Map();     // alta (última alta) y egreso de la pantalla Legajos: antes del alta o después del egreso no se espera que ficheé
+        try { (await traerTodo(sb, 'rrhh_empleados', 'legajo,ultima_alta,alta_tango,fecha_egreso')).forEach(e => est.vigencia.set(e.legajo, { alta: e.ultima_alta || e.alta_tango || null, egreso: e.fecha_egreso || null })); } catch (e) { /* sin las columnas de altas (rrhh_10): no se usa */ }
         est.fichadas = fich; est.dias = new Map(dias.map(d => [d.legajo + '|' + d.fecha, d]));
         try { const m = await traerTodo(sb, 'rrhh_motivos', '*'); if (m.length) { est.motivos = m.sort((a, b) => a.nombre.localeCompare(b.nombre)); est.motivosDb = true; } } catch (e) { /* sin tabla: lista de arranque */ }
         est.novGuard = [];     // novedades cargadas en la app (sql/rrhh_07_novedades.sql): también justifican la ausencia; si la tabla todavía no existe, se sigue sin ellas
@@ -129,7 +131,7 @@
     function recalcular() {
       const [desde, hasta] = rango();
       const efectivas = est.fichadas.filter(f => !f.anulada);
-      const legajos = new Map(est.legajos);
+      const legajos = new Map([...est.legajos].map(([k, v]) => [k, { ...v, ...(est.vigencia && est.vigencia.get(k) || {}) }]));
       for (const f of efectivas) if (!legajos.has(f.legajo)) legajos.set(f.legajo, { horario: null, unidad: 30, habilitado: true });   // con fichadas pero sin configurar: se ve como «sin horario»
       est.partes = F.armarPartes({ fichadas: efectivas, legajos, horarios: est.horarios, feriados: est.feriados, desde, hasta }).map(p => {
         const rev = est.dias.get(p.legajo + '|' + p.fecha), codigos = codigosDe(p.legajo + '|' + p.fecha), c = F.clasificar(p, codigos, rev ? rev.resolucion : null);
