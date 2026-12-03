@@ -84,3 +84,11 @@ test('grupo Operario NQN: es un grupo válido y la persona lo toma de su combina
   assert.deepEqual(C.validarCategoria({ codigo: 'X', descripcion: 'Categoria de prueba', en_recibo: true, en_efectivo: true, grupo: 'operario_nqn' }), []);
   assert.equal(C.grupoDe({ categoria_recibo: 'MOF', categoria_efectivo: 'MOFN' }, [], [{ recibo: 'MOF', efectivo: 'MOFN', grupo: 'operario_nqn', activa: true }]), 'operario_nqn');
 });
+
+test('grupoDe: el grupo asignado a mano a la persona manda sobre el de su categoría', () => {
+  const CAT = [{ codigo: 'MOF', descripcion: 'Medio oficial', grupo: 'operario' }];
+  assert.equal(C.grupoDe({ categoria_recibo: 'MOF' }, CAT), 'operario');
+  assert.equal(C.grupoDe({ categoria_recibo: 'MOF', grupo: 'operario_nqn' }, CAT), 'operario_nqn');
+  assert.equal(C.grupoDe({ categoria_recibo: 'MOF', grupo: '' }, CAT), 'operario');           // vacío = según categoría
+  assert.equal(C.grupoDe({ categoria_recibo: 'MOF', grupo: 'inventado' }, CAT), 'operario');   // un valor que no existe se ignora
+});

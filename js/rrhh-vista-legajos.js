@@ -50,6 +50,7 @@
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
         est.filas = await traerTodo(sb, 'rrhh_empleados', '*', ['legajo']); est.cats = await PE.cargarCategorias(sb);   // el grupo sale de la categoría, igual que en la pantalla Categorías
         est.hayColumnas = est.filas.length ? 'alta_original' in est.filas[0] : true;
+        est.hayGrupo = est.filas.length ? 'grupo' in est.filas[0] : true;
       } catch (e) { $('lg-tabla').innerHTML = '<div class="empty">No pude cargar los legajos: ' + esc(e.message) + '</div>'; return; }
       pintar();
     }
@@ -86,8 +87,10 @@
       $('lg-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>${esc(e.nombre)} · legajo ${e.legajo}</h3><button type="button" class="btn sec" id="lg-cerrar">Cerrar</button></div><div class="card-b">
         <div class="barra"><label>Alta original (la más antigua, con antigüedad reconocida)<input type="date" id="lg-ao" value="${e.alta_original || ''}"></label>
         <label>Última alta<input type="date" id="lg-ua" value="${e.ultima_alta || ''}"></label>
-        <label>Egreso<input type="date" id="lg-eg" value="${e.fecha_egreso || ''}"></label><button type="button" class="btn" id="lg-guardar">Guardar</button></div>
-        <p class="nota" style="margin-bottom:0">Tango informa como ingreso: <b>${esc(dmy(e.alta_tango) || 'sin dato')}</b>. Si dejás la alta original vacía, se usa la última alta. Queda registrado quién y cuándo ajustó las altas.</p><div class="est" id="lg-msg" style="margin-top:8px"></div></div></div>`;
+        <label>Egreso<input type="date" id="lg-eg" value="${e.fecha_egreso || ''}"></label>
+        ${est.hayGrupo ? '<label>Grupo<select id="lg-gr"><option value="">(según su categoría: ' + esc(PE.grupoTxt(PE.grupoDe({ ...e, grupo: null }, est.cats)) || 'sin categoría') + ')</option>' + Object.entries(PE.GRUPOS).map(([k, v]) => '<option value="' + k + '"' + (e.grupo === k ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select></label>' : ''}
+        <button type="button" class="btn" id="lg-guardar">Guardar</button></div>
+        <p class="nota" style="margin-bottom:0">Tango informa como ingreso: <b>${esc(dmy(e.alta_tango) || 'sin dato')}</b>. Si dejás la alta original vacía, se usa la última alta. Queda registrado quién y cuándo ajustó las altas. El <b>grupo</b> se define acá, a mano, y es el que ven todas las solapas; si lo dejás en «según su categoría» se deduce del Catálogo de Categorías.${est.hayGrupo ? '' : ' <b>Falta correr sql/rrhh_33_empleado_grupo.sql en Supabase para poder asignar el grupo.</b>'}</p><div class="est" id="lg-msg" style="margin-top:8px"></div></div></div>`;
       $('lg-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     $('lg-tabla').addEventListener('click', ev => { const b = ev.target.closest('button[data-ed]'); if (b) abrir(b.dataset.ed); });
@@ -101,7 +104,7 @@
       if (eg && ua && eg < ua) return falla('El egreso no puede ser anterior a la última alta.');
       b.disabled = true;
       try {
-        const { data, error } = await sb.from('rrhh_empleados').update({ alta_original: ao, ultima_alta: ua, fecha_egreso: eg, alta_ajustada_por: est.uid, alta_ajustada_en: new Date().toISOString() }).eq('legajo', est.abierto).select();
+        const { data, error } = await sb.from('rrhh_empleados').update({ alta_original: ao, ultima_alta: ua, fecha_egreso: eg, alta_ajustada_por: est.uid, alta_ajustada_en: new Date().toISOString(), ...(est.hayGrupo && $('lg-gr') ? { grupo: $('lg-gr').value || null } : {}) }).eq('legajo', est.abierto).select();
         if (error) throw new Error(error.message);
         const i = est.filas.findIndex(x => x.legajo === est.abierto); if (i >= 0 && data[0]) est.filas[i] = data[0];
         est.abierto = null; $('lg-panel').innerHTML = ''; pintar();
