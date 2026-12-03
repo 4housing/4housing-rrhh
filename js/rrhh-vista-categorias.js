@@ -86,6 +86,17 @@
     const opciones = (sel, sistema) => '<option value="">— sin categoría —</option>' + est.catalogo.filter(c => c.activa || c.codigo === sel).sort((a, b) => (b[sistema] ? 1 : 0) - (a[sistema] ? 1 : 0) || a.codigo.localeCompare(b.codigo))
       .map(c => '<option value="' + attr(c.codigo) + '"' + (c.codigo === sel ? ' selected' : '') + '>' + esc(c.codigo + ' — ' + c.descripcion + (c[sistema] ? '' : ' (no es de este sistema)')) + '</option>').join('')
       + (sel && !est.catalogo.some(c => c.codigo === sel) ? '<option value="' + attr(sel) + '" selected>' + esc(sel + ' (no está en el catálogo)') + '</option>' : '');
+    /** Si la combinación de la persona todavía no está en el mix vigente, la agrega (activa). Devuelve un texto para avisar, o ''. */
+    async function asegurarMix(p) {
+      const rec = Cat.codigo(p.categoria_recibo), efe = Cat.codigo(p.categoria_efectivo);
+      if (!est.hayMix || (!rec && !efe) || est.mix.some(x => x.recibo === rec && x.efectivo === efe)) return '';
+      const par = { categoria_recibo: rec, categoria_efectivo: efe };
+      try {
+        const { data, error } = await sb.from('rrhh_categoria_mix').insert({ recibo: rec, efectivo: efe, grupo: Cat.grupoDe(par, cat(), []) || null, familia: Cat.familiaDe(par, cat(), []) || null, activa: true, actualizado_en: new Date().toISOString(), actualizado_por: est.uid }).select();
+        if (error) throw new Error(error.message);
+        est.mix.push(data[0]); return 'Se agregó al Catálogo la combinación nueva <b>' + esc(desc(rec) + ' + ' + desc(efe)) + '</b> (revisá su grupo y familia).';
+      } catch (e) { return 'No pude agregar la combinación al Catálogo: ' + esc(e.message); }
+    }
     function abrirPersona(leg) {
       const p = est.personas.find(x => x.legajo === Number(leg)); if (!p) return;
       const r = Cat.codigo(p.categoria_recibo), e = Cat.codigo(p.categoria_efectivo);
@@ -101,7 +112,8 @@
         const { data, error } = await sb.from('rrhh_empleados').update({ categoria_recibo: $('ct-rec').value || null, categoria_efectivo: $('ct-efe').value || null }).eq('legajo', Number(leg)).select();
         if (error) throw new Error(error.message);
         const i = est.personas.findIndex(x => x.legajo === Number(leg)); if (i >= 0 && data[0]) est.personas[i] = data[0];
-        pintar();
+        const aviso = data[0] ? await asegurarMix(data[0]) : '';
+        pintar(); if (aviso) msg(aviso, 'ok');
       } catch (e) { m.className = 'est mal'; m.textContent = 'No se pudo guardar: ' + e.message; }
     }
 
@@ -145,7 +157,9 @@
           if (error) throw new Error('legajo ' + x.legajo + ': ' + error.message);
           const i = est.personas.findIndex(p => p.legajo === x.legajo); if (i >= 0 && data[0]) est.personas[i] = data[0]; n++;
         }
-        est.leido = null; pintar(); msg('Se aplicaron <b>' + n + '</b> cambios de categoría.', 'ok');
+        est.leido = null; let nuevas = 0;
+        for (const leg of new Set(lista.map(x => x.legajo))) { const pp = est.personas.find(q => q.legajo === leg), antes = est.mix.length; if (pp) await asegurarMix(pp); if (est.mix.length > antes) nuevas++; }
+        pintar(); msg('Se aplicaron <b>' + n + '</b> cambios de categoría.' + (nuevas ? ' Se agregaron <b>' + nuevas + '</b> combinaciones nuevas al Catálogo.' : ''), 'ok');
       } catch (e) { a.className = 'est mal'; a.textContent = 'Se aplicaron ' + n + ' y falló: ' + e.message; }
     }
 
@@ -156,8 +170,10 @@
       $('ct-solomix').value = est.soloMix;
       const GR = Cat.GRUPOS;
       const cols = [
-        { k: 'rec', titulo: 'Categoría\nrecibo', cls: 'izq', sticky: true, min: 170, fijo: true, texto: x => desc(x.recibo), html: x => '<span title="' + attr(x.recibo || 'No aplica') + '">' + esc(desc(x.recibo)) + '</span>' },
-        { k: 'efe', titulo: 'Categoría\nefectivo', cls: 'izq', min: 170, fijo: true, texto: x => desc(x.efectivo), html: x => '<span title="' + attr(x.efectivo || 'No aplica') + '">' + esc(desc(x.efectivo)) + '</span>' },
+        { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', sticky: true, min: 190, fijo: true, texto: x => desc(x.recibo) },
+        { k: 'crec', titulo: 'Código\nrecibo', cls: 'izq', min: 62, fijo: true, texto: x => x.recibo },
+        { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.efectivo) },
+        { k: 'cefe', titulo: 'Código\nefectivo', cls: 'izq', min: 72, fijo: true, texto: x => x.efectivo },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: x => GR[x.grupo] || '' },
         { k: 'familia', titulo: 'Familia', cls: 'izq', min: 120, fijo: true, texto: x => x.familia || '' },
         { k: 'activa', titulo: 'Activo', cls: 'izq', min: 52, fijo: true, texto: x => (x.activa ? 'Sí' : 'No') },
@@ -165,10 +181,10 @@
         { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: x => (puedeEditar && est.hayMix ? '<button type="button" class="btn-mini" data-mix="' + x.id + '">Editar</button>' : '') }];
       est.cols = cols;
       const filas = est.mix.map(x => ({ ...x, personas: conteoMix(x) })).filter(x => est.soloMix === 'todas' || x.activa);
-      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-mix-v1', compacta: true, columnas: cols, esc, filaAttrs: x => (!x.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', String(rows.reduce((n, x) => n + x.personas, 0)), ''] });
+      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-mix-v1', compacta: true, columnas: cols, esc, filaAttrs: x => (!x.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', '', '', String(rows.reduce((n, x) => n + x.personas, 0)), ''] });
       est.grid.render(filas);
       $('ct-nota').innerHTML = '<b>Cómo leerlo:</b> cada fila es una combinación posible de categoría de <b>recibo</b> y de <b>efectivo</b>; de ahí toma cada persona su grupo y su familia. <b>Activo = Sí</b> es una combinación que se puede usar. «No aplica» = la persona no tiene categoría en ese sistema. '
-        + 'Una combinación <b>no se borra</b>: se desactiva. El grupo y la familia de las combinaciones iniciales son una propuesta editable.';
+        + 'Si al editar una persona (o al leer Tango) aparece una combinación que no está, <b>se agrega sola</b> acá. Una combinación <b>no se borra</b>: se desactiva. El grupo y la familia de las combinaciones iniciales son una propuesta editable.';
     }
     function abrirMix(id) {
       const x = id ? est.mix.find(k => String(k.id) === String(id)) : { id: '', recibo: '', efectivo: '', grupo: '', familia: '', activa: true }; if (!x) return;
