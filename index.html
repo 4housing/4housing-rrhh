@@ -120,6 +120,13 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 .tbl.fija th:not(.izq):not(.g) .th-in{justify-content:flex-end;}
 .tbl.fija .th-t{cursor:pointer;overflow:visible;white-space:normal;line-height:1.15;user-select:none;}   /* el título se parte en dos líneas antes de cortarse con «…» */
 .tbl.fija .th-t.dos{white-space:pre-line;line-height:1.15;overflow:visible;}
+.es-centro .tbl.fija thead th .th-in{justify-content:center;}   /* escalas: títulos centrados */
+.es-centro .tbl.fija thead th{text-align:center;}
+.tbl.fija thead th.g.mesa{background:#d9e3c9;color:var(--olive-ink);font-size:13px;letter-spacing:.04em;border-left:2px solid var(--olive-deep);}   /* un cartel de color por mes */
+.tbl.fija thead th.g.mesb{background:#e9dfc4;color:var(--olive-ink);font-size:13px;letter-spacing:.04em;border-left:2px solid #b59a52;}
+.tbl.fija td.mesb,.tbl.fija thead th.mesb:not(.g){background:#faf6ea;}
+.tbl.fija td.mesa,.tbl.fija thead th.mesa:not(.g){background:#fff;}
+.tbl.fija td.mini,.tbl.fija thead th.mini{border-left:2px solid var(--line-strong);}
 .tbl.fija .th-ord{font-size:9px;color:var(--olive-deep);}
 .tbl.fija .th-ord:empty{display:none;}   /* sin orden aplicado no ocupa lugar: más ancho para el título */
 .tbl.fija .th-fil{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px;padding:2px 3px;border-radius:5px;line-height:1;}
@@ -179,11 +186,11 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
       <div class="nav-group-lbl">Preparar el mes</div>
       <button class="navbtn" type="button" data-vista="legajos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M16 6.5h5M16 10h5M16 13.5h3"/></svg>Legajos</button>
       <button class="navbtn" type="button" data-vista="categorias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="1.6"/></svg>Categorías</button>
+      <button class="navbtn" type="button" data-vista="escalas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Escalas salariales</span></button>
+      <button class="navbtn" type="button" data-vista="escalasind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Escalas individuales</span></button>
       <button class="navbtn" type="button" data-vista="fichadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>Fichadas</span></button>
       <button class="navbtn" type="button" data-vista="vacaciones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Vacaciones</button>
       <button class="navbtn" type="button" data-vista="novedades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>Novedades</button>
-      <button class="navbtn" type="button" data-vista="escalas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Escalas salariales</span></button>
-      <button class="navbtn" type="button" data-vista="escalasind"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Escalas individuales</span></button>
       <button class="navbtn" type="button" data-vista="copar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Copar operarios</span></button>
       <button class="navbtn" type="button" data-vista="bonoproy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg><span>Bonos de proyecto</span></button>
       <div class="nav-group-lbl">Controlar</div>

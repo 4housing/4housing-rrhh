@@ -27,20 +27,20 @@
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Bono: B, Plan: P, Tabla, titulo } = ctx, H = ctx.Hist || root.RRHHEscalasHist, PR = ctx.Proyectos || root.RRHHProyectos, modo = ctx.modo || 'bonos';
-    if (modo === 'escalas') titulo('Escalas salariales', 'Valor de cada categoría mes a mes: sueldo, copar, valor hora, adicional y presentismo'); else titulo('Bonos de proyecto', 'Precálculo del bono y el costo de un montaje');
+    if (modo === 'escalas') titulo('Escalas individuales', 'Excepciones: personas que cobran distinto de la escala de su categoría'); else titulo('Bonos de proyecto', 'Precálculo del bono y el costo de un montaje');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de proyecto hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos');
-    const est = { tab: modo === 'escalas' ? 'cat' : 'pre', proy: { lista: [], error: null }, empleados: [], nombres: new Map(), escalas: new Map(), escCat: [], emp: new Map(), lecCat: null, catTango: [], leCat: null, adic: [], leAac: null, bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
+    const est = { tab: modo === 'escalas' ? 'esc' : 'pre', verTodas: false, proy: { lista: [], error: null }, empleados: [], nombres: new Map(), escalas: new Map(), escCat: [], emp: new Map(), lecCat: null, catTango: [], leCat: null, adic: [], leAac: null, bonos: [], personas: [], feriados: new Set(), sel: null, grid: null };
     const $ = id => document.getElementById(id);
     $main.innerHTML = `
-      <div class="barra">${modo === 'escalas' ? '<button type="button" class="btn" data-tab="cat">Valores por categoría</button> <button type="button" class="btn sec" data-tab="esc">Escalas individuales</button>' : '<button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="eva">Evaluación</button>'}</div>
+      <div class="barra">${modo === 'escalas' ? '' : '<button type="button" class="btn" data-tab="pre">Precálculos</button> <button type="button" class="btn sec" data-tab="eva">Evaluación</button>'}</div>
       <div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-form"></div><div id="bp-res"></div><div id="bp-tabla"></div>`;
     const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
 
     async function cargar() {
       try {
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
-        const [emp, esca, bonos, pers, fer] = await Promise.all([traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo,categoria,categoria_escala', ['legajo']).catch(() => traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo', ['legajo'])), traerTodo(sb, 'rrhh_escalas', '*', ['legajo']),
+        const [emp, esca, bonos, pers, fer] = await Promise.all([traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo,categoria,categoria_escala,categoria_recibo', ['legajo']).catch(() => traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo,categoria,categoria_escala', ['legajo'])).catch(() => traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento,activo', ['legajo'])), traerTodo(sb, 'rrhh_escalas', '*', ['legajo']),
           traerTodo(sb, 'rrhh_bonoproy', '*', ['creado_en']), traerTodo(sb, 'rrhh_bonoproy_persona', '*', ['bono_id', 'legajo']), traerTodo(sb, 'rrhh_feriados', 'fecha', ['fecha']).catch(() => [])]);
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', '*', ['grupo', 'categoria', 'periodo']).catch(() => []); if (PR && !est.proyCargado) { est.proy = await PR.cargar(sb); est.proyCargado = true; }
         est.catTango = await traerTodo(sb, 'rrhh_categorias_tango', '*', ['empresa', 'codigo']).catch(() => []); est.adic = await traerTodo(sb, 'rrhh_adicional_hora', '*', ['categoria', 'periodo']).catch(() => []); est.emp = new Map(emp.map(e => [e.legajo, e]));
@@ -55,7 +55,11 @@
     /** Escala de una persona: la individual (rrhh_escalas) si existe; si no, la de su categoría vigente en el mes de la llegada. */
     function escalaDe(legajo, llegada) {
       const ind = est.escalas.get(legajo); if (ind) return { e: ind, fuente: 'individual' };
-      const emp = est.emp.get(legajo), cat = emp && emp.categoria_escala; if (!cat || !H) return null; const per = String(llegada).slice(0, 7);
+      return escalaCat(legajo, llegada);
+    }
+    /** Solo la escala de la categoría (ignora la individual). La categoría es la de la escala; si no tiene, la de recibo. */
+    function escalaCat(legajo, llegada) {
+      const emp = est.emp.get(legajo), cat = emp && (emp.categoria_escala || emp.categoria_recibo); if (!cat || !H) return null; const per = String(llegada).slice(0, 7);
       const a = H.vigente(est.escCat, 'administrativo', cat, per);
       if (a) return { e: { grupo: 'administrativo', bruto: Number(a.sueldo_recibo) / B.PARAMS.neto, copar: Number(a.copar) || 0 }, fuente: 'categoría ' + cat + ' (' + a.periodo + ')' };
       const o = H.vigente(est.escCat, 'operario', cat, per);
@@ -354,26 +358,44 @@
     /* ---------------- escalas individuales ---------------- */
     function pintarEsc() {
       const opts = est.empleados.filter(e => e.activo !== false).map(e => '<option value="' + e.legajo + '">' + esc(e.legajo + ' · ' + e.nombre) + '</option>').join('');
-      $('bp-form').innerHTML = puedeEditar ? `<div class="card"><div class="card-h"><h3>Cargar o corregir una escala</h3></div><div class="card-b"><div class="barra">
+      $('bp-form').innerHTML = (puedeEditar ? `<div class="card" id="e-card"><div class="card-h"><h3>Cargar o corregir la escala de una persona</h3></div><div class="card-b">
+          <p class="nota" style="margin-top:0">Normalmente cada persona cobra según <b>la escala de su categoría</b> (pantalla Escalas). Acá se cargan solo las <b>excepciones</b>: si una persona tiene una escala individual, para el bono de proyecto se usa esa y no la de su categoría. Para volver a la de la categoría, usá la ✕ de su fila.</p>
+          <div class="barra">
           <label>Persona<select id="e-leg"><option value="">— elegir —</option>${opts}</select></label>
           <label>Grupo<select id="e-grupo"><option value="administrativo">Administrativo</option><option value="operario">Operario</option></select></label>
           <label class="e-adm">Bruto mensual<input id="e-bruto" size="10"></label><label class="e-adm">Coparticipación<input id="e-copar" size="9"></label>
           <label class="e-op" style="display:none">Jornal (hora)<input id="e-jornal" size="9"></label><label class="e-op" style="display:none">Adicional (hora)<input id="e-adic" size="9"></label>
           <button type="button" class="btn" id="e-ok">Guardar</button></div>
+          <div class="est" id="e-hint" style="margin-top:6px" hidden></div>
           <div class="barra" style="margin-top:6px"><label>O desde Excel (columnas: Legajo, Grupo, Bruto, Copar, Jornal, Adicional)<input type="file" id="e-file" accept=".xlsx,.xls"></label> <a href="#" id="e-modelo" class="btn-mini">Descargar modelo</a></div></div></div>`
-        : '<div class="est av">Tu usuario puede ver las escalas pero no cargarlas.</div>';
-      $('bp-res').innerHTML = '';
-      const filas = [...est.escalas.values()].map(e => ({ ...e, persona: est.nombres.get(e.legajo) || '(sin padrón)' }));
+        : '<div class="est av">Tu usuario puede ver las escalas pero no cargarlas.</div>');
+      const per = new Date().toISOString().slice(0, 7), peso = n => (n == null || !isFinite(n) ? '' : '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+      // una fila por persona: la escala de su categoría al lado de la individual, para ver de un vistazo cuál se usa y cuánto difieren
+      const filas = est.empleados.filter(e => est.verTodas ? e.activo !== false || est.escalas.has(e.legajo) : est.escalas.has(e.legajo)).map(e => {
+        const ind = est.escalas.get(e.legajo) || null, c = escalaCat(e.legajo, per), ce = c && c.e, grupo = ind ? ind.grupo : (ce ? ce.grupo : '');
+        const v1 = x => x ? (x.grupo === 'operario' ? Number(x.jornal) : Number(x.bruto)) : null, v2 = x => x ? (x.grupo === 'operario' ? Number(x.adicional) : Number(x.copar)) : null;
+        const ci = ind ? v1(ind) : null, cc = ce ? v1(ce) : null;
+        return { legajo: e.legajo, persona: e.nombre || '(sin padrón)', cat: e.categoria_escala || e.categoria_recibo || '', activo: e.activo !== false, grupo, aplica: ind ? 'Individual' : (ce ? 'Categoría' : 'Sin escala'), c1: cc, c2: ce ? v2(ce) : null, i1: ci, i2: ind ? v2(ind) : null, dif: ci != null && cc ? ci / cc - 1 : null, actualizado_en: ind ? ind.actualizado_en : null, tiene: !!ind };
+      });
+      const sinNada = est.empleados.filter(e => e.activo !== false && !est.escalas.has(e.legajo) && !escalaCat(e.legajo, per)).length;
+      $('bp-res').innerHTML = '<div class="barra"><label>Mostrar<select id="e-ver"><option value="0"' + (est.verTodas ? '' : ' selected') + '>Solo personas con escala individual</option><option value="1"' + (est.verTodas ? ' selected' : '') + '>Todas las personas activas</option></select></label></div>'
+        + '<div class="nota" style="margin:2px 0 8px"><b>Cómo leerlo:</b> «Escala de su categoría» es lo que le corresponde por su categoría de recibo (mes ' + per.replace('-', '') + ': bruto o jornal, y copar o adicional por hora). «Escala individual» es la excepción cargada para esa persona. <b>Aplica</b> dice cuál se usa. «Dif.» es cuánto se aparta la individual de la de su categoría.'
+        + (sinNada ? ' <b>' + sinNada + '</b> personas activas no tienen ni categoría con escala ni escala individual.' : '') + '</div>';
+      const num2 = (k, t, g, a, cls) => ({ k, titulo: t, tipo: 'n', grupo: g, grupoCls: a, cls: cls || a, min: 92, fijo: true, texto: f => peso(f[k]), valor: f => (f[k] == null ? null : f[k]) });
       const cols = [
-        { k: 'leg', titulo: 'Legajo', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 110, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
-        { k: 'g', titulo: 'Grupo', cls: 'izq', min: 60, texto: f => (f.grupo === 'operario' ? 'Operario' : 'Adm.') },
-        { k: 'br', titulo: 'Bruto', tipo: 'n', min: 80, texto: f => ars(f.bruto), valor: f => Number(f.bruto) || 0 }, { k: 'co', titulo: 'Copar', tipo: 'n', min: 70, texto: f => ars(f.copar), valor: f => Number(f.copar) || 0 },
-        { k: 'jo', titulo: 'Jornal', tipo: 'n', min: 60, texto: f => ars(f.jornal), valor: f => Number(f.jornal) || 0 }, { k: 'ad', titulo: 'Adicional', tipo: 'n', min: 60, texto: f => ars(f.adicional), valor: f => Number(f.adicional) || 0 },
-        { k: 'vd', titulo: 'Actualiz.', cls: 'izq', min: 70, texto: f => dmy(f.actualizado_en).slice(0, 5) + '/' + String(f.actualizado_en || '').slice(2, 4), valor: f => f.actualizado_en },
-        { k: 'acc', titulo: '', cls: 'izq', min: 62, texto: () => '', html: f => (puedeEditar ? '<button type="button" class="btn-mini" data-edit="' + f.legajo + '">Editar</button>' : '') }];
-      // los botones de acción van al principio de la fila
-      cols.unshift(cols.pop()); cols.forEach(c => { c.fijo = true; });
-      est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-esc-v1', columnas: cols, esc, compacta: true, fijo: true, pie: rows => ['', 'TOTAL', rows.length + ' escalas', '', '', '', '', '', ''] });
+        { k: 'acc', titulo: '', cls: 'izq', min: 96, texto: () => '', html: f => (puedeEditar ? '<button type="button" class="btn-mini" data-edit="' + f.legajo + '">' + (f.tiene ? 'Editar' : 'Cargar') + '</button>' + (f.tiene ? ' <button type="button" class="btn-mini" data-quitar="' + f.legajo + '" title="Quitar la escala individual: vuelve a usarse la de su categoría" aria-label="Quitar escala individual">✕</button>' : '') : '') },
+        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 118, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
+        { k: 'cat', titulo: 'Categoría\n(recibo)', cls: 'izq', min: 82, texto: f => f.cat, valor: f => f.cat },
+        { k: 'g', titulo: 'Grupo', cls: 'izq', min: 74, texto: f => (f.grupo === 'operario' ? 'Operario' : f.grupo ? 'Administrativo' : ''), valor: f => f.grupo },
+        { k: 'aplica', titulo: 'Aplica', cls: 'izq', min: 82, texto: f => f.aplica, valor: f => f.aplica },
+        num2('c1', 'Bruto o\njornal', 'Escala de su categoría', 'mesa'), num2('c2', 'Copar o\nadicional', 'Escala de su categoría', 'mesa', 'mesa'),
+        num2('i1', 'Bruto o\njornal', 'Escala individual', 'mesb'), num2('i2', 'Copar o\nadicional', 'Escala individual', 'mesb', 'mesb'),
+        { k: 'dif', titulo: 'Dif.', tipo: 'n', min: 62, fijo: true, texto: f => (f.dif == null ? '' : (f.dif >= 0 ? '+' : '') + (f.dif * 100).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%'), valor: f => f.dif },
+        { k: 'vd', titulo: 'Actualiz.', cls: 'izq', min: 74, texto: f => (f.actualizado_en ? dmy(f.actualizado_en).slice(0, 5) + '/' + String(f.actualizado_en).slice(2, 4) : ''), valor: f => f.actualizado_en || '' }];
+      cols.forEach(c => { c.fijo = true; });
+      $('bp-tabla').classList.add('es-centro');
+      est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-esc-v2', columnas: cols, esc, compacta: true, fijo: true, pie: rows => ['', 'TOTAL', rows.length + ' personas'].concat(cols.slice(3).map(() => '')), vacio: est.verTodas ? 'No hay personas.' : 'Todavía no hay escalas individuales: cada persona usa la escala de su categoría. Cargá una excepción con el formulario de arriba.' });
       est.grid.render(filas);
     }
 
@@ -444,7 +466,8 @@
     $main.onclick = async ev => {
       const t = ev.target.closest('[data-tab],button,a'); if (!t || !$main.contains(t)) return;
       if (t.dataset.tab) { est.tab = t.dataset.tab; est.nuevo = false; msg(''); return pintar(); }
-      if (t.dataset.edit) { const e = est.escalas.get(Number(t.dataset.edit)); if (!e) return; $('e-leg').value = e.legajo; $('e-grupo').value = e.grupo; $('e-grupo').dispatchEvent(new Event('change'));
+      if (t.dataset.quitar) { const l = Number(t.dataset.quitar); if (!puedeEditar || !confirm('¿Quitar la escala individual de ' + (est.nombres.get(l) || l) + '? Va a volver a usarse la escala de su categoría.')) return; const { error } = await sb.from('rrhh_escalas').delete().eq('legajo', l); if (error) return msg('No pude quitarla: ' + error.message, 'er'); await cargar(); return msg('Escala individual quitada: se usa la de su categoría.', 'ok'); }
+      if (t.dataset.edit) { const l = Number(t.dataset.edit), e = est.escalas.get(l) || { legajo: l, grupo: (escalaCat(l, new Date().toISOString().slice(0, 7)) || { e: {} }).e.grupo || 'administrativo' }; $('e-leg').value = e.legajo; $('e-grupo').value = e.grupo; $('e-grupo').dispatchEvent(new Event('change', { bubbles: true })); $('e-leg').dispatchEvent(new Event('change', { bubbles: true })); const card = $('e-card'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
         $('e-bruto').value = e.bruto == null ? '' : e.bruto; $('e-copar').value = e.copar == null ? '' : e.copar; $('e-jornal').value = e.jornal == null ? '' : e.jornal; $('e-adic').value = e.adicional == null ? '' : e.adicional; return; }
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
       if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
@@ -462,6 +485,15 @@
         return guardarEval(Number(l), { ['eval_' + k]: v });
       }
       if (t.dataset && t.dataset.evaobs && puedeEditar) return guardarEval(Number(t.dataset.evaobs), { eval_obs: t.value.trim() || null });
+      if (t.id === 'e-ver') { est.verTodas = t.value === '1'; return pintarEsc(); }
+      if (t.id === 'e-leg') {   // al elegir una persona se muestra qué escala le corresponde por su categoría
+        const h = $('e-hint'), l = Number(t.value), c = l ? escalaCat(l, new Date().toISOString().slice(0, 7)) : null, w = n => (n == null || !isFinite(n) ? '—' : '$' + n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+        if (!h) return; if (!l) { h.hidden = true; return; } const emp = est.emp.get(l), cat = emp && (emp.categoria_escala || emp.categoria_recibo);
+        h.hidden = false; h.className = 'est' + (c ? '' : ' av');
+        h.textContent = c ? 'Su categoría ' + cat + ' (' + c.fuente + '): ' + (c.e.grupo === 'operario' ? 'jornal ' + w(c.e.jornal) + ' · adicional ' + w(c.e.adicional) : 'bruto ' + w(c.e.bruto) + ' · copar ' + w(c.e.copar)) + '.' + (est.escalas.has(l) ? ' Hoy se usa la individual cargada abajo.' : ' Hoy se usa esa escala.')
+          : (cat ? 'Su categoría ' + cat + ' no tiene escala cargada en la pantalla Escalas.' : 'Esta persona no tiene categoría asignada (se asigna en Categorías).') + (est.escalas.has(l) ? ' Hoy se usa la individual.' : ' Sin escala individual no se puede calcular su bono.');
+        return;
+      }
       if (t.id === 'e-grupo') { const op = t.value === 'operario'; document.querySelectorAll('.e-adm').forEach(e => { e.style.display = op ? 'none' : ''; }); document.querySelectorAll('.e-op').forEach(e => { e.style.display = op ? '' : 'none'; }); return; }
       if (t.id === 'e-file' && t.files[0]) return escalasDeExcel(t.files[0]);
       if (t.id === 'c-file' && t.files[0]) return leerSueldos(t.files[0]);
