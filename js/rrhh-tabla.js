@@ -125,7 +125,13 @@
       cx.font = fuente; return Math.ceil(cx.measureText(texto).width) + extra;
     }
     function autoAncho(c, filas) {
-      if (c.fijo) return c.min || ANCHO_MIN;                 // columnas de botones, casillas o íconos: ancho fijo, no se miden por su texto
+      if (c.fijo) {                                            // ancho fijo (el min), pero el título tiene que verse completo: nunca menos que su palabra más larga + los íconos de ordenar y filtrar
+        if (!c.titulo) return c.min || ANCHO_MIN;                // columnas de botones, casillas o íconos sin título: no se miden
+        const th0 = $el.querySelector('th[data-k="' + c.k + '"]'), ch0 = th0 ? getComputedStyle(th0) : null;
+        const neg0 = '700 ' + ((ch0 && ch0.fontSize) || '12px') + ' ' + ((ch0 && ch0.fontFamily) || 'sans-serif');
+        const pal = Math.max(...lineasTitulo(c.titulo).flatMap(l => l.split(' ')).map(t => medir(t, neg0, 38)));
+        return Math.max(c.min || ANCHO_MIN, pal);
+      }
       const th = $el.querySelector('th[data-k="' + c.k + '"]'), td = $el.querySelector('tbody td');
       const cs = td ? getComputedStyle(td) : null, ch = th ? getComputedStyle(th) : null;
       const fam = (cs && cs.fontFamily) || 'sans-serif', tam = (cs && cs.fontSize) || '12.5px';
