@@ -24,11 +24,11 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Hist: H, Grilla: G, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Hist: H, Grilla: G, Excel: EX, Tabla, titulo } = ctx;
     titulo('Escalas salariales', 'Evolución mes a mes por categoría, IPC de Compras y actualización con cierre mensual');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver las escalas hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos');
-    const est = { grupo: 'operario', campo: 'valor_hora', meses: 4, desc: new Map(), escCat: [], adic: [], cierres: [], hayCierre: true, idx: new Map(), ipcOk: true, grid: null, cols: null, prop: null };
+    const est = { grupo: 'operario', campo: 'valor_hora', meses: 4, desc: new Map(), coefs: {}, leido: null, cmp: [], verIguales: false, escCat: [], adic: [], cierres: [], hayCierre: true, idx: new Map(), ipcOk: true, grid: null, cols: null, prop: null };
     const $ = id => document.getElementById(id);
     const attr = t => esc(t).replace(/"/g, '&quot;');
     $main.innerHTML = `
@@ -48,6 +48,7 @@
         est.adic = await traerTodo(sb, 'rrhh_adicional_hora', ['categoria', 'periodo']).catch(() => []);
         try { est.cierres = await traerTodo(sb, 'rrhh_escala_cierre', ['grupo', 'periodo']); est.hayCierre = true; } catch (e) { est.cierres = []; est.hayCierre = false; }
         try { est.desc = new Map((await traerTodo(sb, 'rrhh_categorias', ['codigo'])).map(c => [String(c.codigo).toUpperCase(), c.descripcion])); } catch (e) { est.desc = new Map(); }
+        try { est.coefs = Object.fromEntries((await traerTodo(sb, 'rrhh_copar_coef', ['categoria'])).map(c => [c.categoria, Number(c.coef)])); } catch (e) { est.coefs = {}; }
         const r = await sb.rpc('rrhh_ipc_indice'); est.ipcOk = !r.error; est.idx = G.indiceIpc(r.data || []);
         msg('');
         if (!est.hayCierre) msg('Falta correr <b>sql/rrhh_28_escalas_cierre.sql</b> en Supabase: hasta entonces se ve la grilla pero no se puede aprobar ni cerrar un mes.', 'av');
@@ -65,6 +66,7 @@
         + (campos().length > 1 ? '<label>Mostrar<select id="es-campo">' + campos().map(c => '<option value="' + c[0] + '"' + (c[0] === est.campo ? ' selected' : '') + '>' + c[1] + '</option>').join('') + '</select></label>' : '')
         + '<label>Meses<select id="es-meses">' + [[2, 'Últimos 2'], [4, 'Últimos 4'], [6, 'Últimos 6'], [12, 'Últimos 12'], [24, 'Últimos 24'], [0, 'Todos']].map(o => '<option value="' + o[0] + '"' + (o[0] === est.meses ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
         + '<button type="button" class="btn sec" id="es-limpiar">Limpiar filtros</button><button type="button" class="btn sec" id="es-ajustar">Ajustar columnas</button><button type="button" class="btn sec" id="es-xlsx">Exportar a Excel</button>'
+        + (puedeEditar && EX ? '<button type="button" class="btn sec" id="es-cargar">Cargar escalas desde Excel…</button>' : '')
         + (puedeEditar ? '<button type="button" class="btn" id="es-actualizar">Actualizar la escala…</button>' : '') + '</div>';
       const m = G.matriz(est.escCat, est.grupo, pers, est.campo), d = decimales();
       const nom = c => est.desc.get(String(c).toUpperCase()) || c, cats = G.ordenar(m.categorias, est.grupo);
@@ -102,6 +104,73 @@
       $('es-nota').innerHTML = '<b>Cómo leerlo:</b> en operarios, cada mes tiene el valor hora (bruto UOM) y el <b>%</b> que subió contra el mes anterior; en administrativos, el sueldo de recibo, la coparticipación, el sueldo total neto (recibo + copar), el bruto de recibo (sueldo ÷ 0,83) y el % de variación del total. El 🔒 marca un mes <b>cerrado</b> (aprobado por RRHH: ya no se puede modificar). '
         + (ult ? 'Último mes cargado: <b>' + nomMes(ult) + '</b>' + (uc ? ' · último cierre: <b>' + nomMes(uc) + '</b>' : ' · todavía no se cerró ningún mes desde acá') + '. ' : '')
         + 'Los meses anteriores a este sistema se cargaron desde el Excel y quedan como historia aunque no tengan 🔒.' + (puedeEditar ? '' : ' Para actualizar hace falta permiso de «Editar» en «Costos».');
+    }
+
+    /* ---------- cargar escalas desde el Excel de RRHH (con vista previa) ---------- */
+    const ck = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+    const descDe = c => est.desc.get(String(c).toUpperCase()) || c;
+    const coefKey = g => { const d = ck(descDe(g)), k = Object.keys(est.coefs).find(x => ck(x) === d || ck(x) === ck(g)); return k || descDe(g); };   // la clave con que ya está guardado el coeficiente, o la descripción de la categoría de efectivo
+    function abrirCargar() {
+      $('es-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Cargar escalas desde el Excel de RRHH</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar panel</button></div><div class="card-b">
+        <p class="nota" style="margin-top:0">Elegí el Excel con las hojas <b>«Escala Operarios»</b> y <b>«Escala Administrativos»</b>. Se lee en tu navegador y primero te muestro qué cambiaría contra lo que ya tiene la app; no se guarda nada hasta que apretás Aplicar. Los meses futuros (proyecciones) no se cargan y un mes cerrado no se toca.</p>
+        <div class="barra"><label>Excel de escalas<input type="file" id="cx-f" accept=".xlsx,.xls"></label><button type="button" class="btn" data-c="leerxl">Leer y comparar</button></div>
+        <div id="cx-prev" style="margin-top:10px"></div></div></div>`;
+      $('es-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    async function leerExcel() {
+      const f = $('cx-f').files[0], pv = $('cx-prev'); if (!f) { pv.innerHTML = '<div class="est mal">Elegí el archivo.</div>'; return; }
+      pv.innerHTML = '<div class="est">Leyendo…</div>';
+      try {
+        const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: false }), hoja = re => { const n = wb.SheetNames.find(x => re.test(x.toLowerCase())); return n ? XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '' }) : null; };
+        const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + String(hoy.getMonth() + 1).padStart(2, '0');
+        const L = EX.leer(hoja(/escala operarios/), hoja(/escala administrativos/), mesHoy);
+        if (L.errores.length) { pv.innerHTML = '<div class="est mal">' + L.errores.map(esc).join('<br>') + '</div>'; return; }
+        const pa = L.operarios.map(x => x.periodo).sort().pop() || null;
+        const coefs = {}; for (const c of L.copar) { const v = est.coefs[coefKey(c.grupo)]; if (v != null) coefs[ck(c.grupo)] = v; }
+        est.leido = L; est.cmp = EX.comparar(L, { escCat: est.escCat, adic: est.adic, coefs, cierres: est.cierres, periodoAcfa: pa }); est.periodoAcfa = pa; pintarPrevia();
+      } catch (e) { pv.innerHTML = '<div class="est mal">No pude leer el archivo: ' + esc(e.message) + '</div>'; }
+    }
+    const TIPOS = { escala: 'Escala', acfa: 'ACFA', pres: 'Presentismo', copar: 'Copar operarios' }, ESTADOS = { nuevo: 'Nuevo', cambia: 'Cambia', igual: 'Igual', cerrado: 'Mes cerrado' };
+    function pintarPrevia() {
+      const pv = $('cx-prev'), c = {}; est.cmp.forEach(f => { c[f.estado] = (c[f.estado] || 0) + 1; });
+      const aplicables = est.cmp.filter(f => f.estado === 'nuevo' || f.estado === 'cambia').length, L = est.leido;
+      const filas = est.cmp.filter(f => est.verIguales || f.estado !== 'igual');
+      const pc = f => (f.tipo === 'copar' ? fmt(f.antes == null ? null : f.antes * 100, 4) : null);
+      const cols = [{ k: 'estado', titulo: 'Estado', cls: 'izq', sticky: true, min: 78, fijo: true, texto: f => ESTADOS[f.estado], valor: f => f.estado },
+        { k: 'tipo', titulo: 'Qué', cls: 'izq', min: 100, fijo: true, texto: f => TIPOS[f.tipo] + (f.tipo === 'escala' ? ' ' + (f.grupo === 'operario' ? 'operarios' : 'adm.') : '') },
+        { k: 'cod', titulo: 'Código', cls: 'izq', min: 80, fijo: true, texto: f => f.categoria, valor: f => f.categoria },
+        { k: 'cat', titulo: 'Categoría', cls: 'izq', min: 150, fijo: true, texto: f => descDe(f.categoria), valor: f => descDe(f.categoria) },
+        { k: 'mes', titulo: 'Mes', cls: 'izq', min: 84, fijo: true, texto: f => (f.periodo ? fechaMes(f.periodo) : '—'), valor: f => f.periodo || '' },
+        { k: 'campo', titulo: 'Dato', cls: 'izq', min: 90, fijo: true, texto: f => ({ valor_hora: 'Valor hora', sueldo_recibo: 'Sueldo recibo', copar: 'Copar', adicional_hora: 'ACFA', presentismo: 'PRES', coeficiente: '% facturación' })[f.campo] || f.campo },
+        { k: 'antes', titulo: 'Antes', tipo: 'n', min: 90, fijo: true, valor: f => f.antes, texto: f => (f.tipo === 'copar' ? (f.antes == null ? '' : fmt(f.antes * 100, 4) + ' %') : fmt(f.antes, f.campo === 'valor_hora' || f.campo === 'adicional_hora' ? 2 : 0)) },
+        { k: 'desp', titulo: 'Después', tipo: 'n', min: 90, fijo: true, valor: f => f.despues, texto: f => (f.tipo === 'copar' ? fmt(f.despues * 100, 4) + ' %' : fmt(f.despues, f.campo === 'valor_hora' || f.campo === 'adicional_hora' ? 2 : 0)) },
+        { k: 'dif', titulo: 'Dif. %', tipo: 'n', min: 70, fijo: true, valor: f => (f.antes ? f.despues / f.antes - 1 : null), texto: f => (f.antes ? fpct(f.despues / f.antes - 1) : '') }];
+      pv.innerHTML = '<div class="est ' + (aplicables ? 'ok' : '') + '">Leí <b>' + L.operarios.length + '</b> valores de operarios, <b>' + L.administrativos.length + '</b> de administrativos, <b>' + L.acfa.length + '</b> categorías con ACFA/presentismo y <b>' + L.copar.length + '</b> porcentajes de copar. '
+        + 'Contra la app: <b>' + (c.nuevo || 0) + '</b> nuevos, <b>' + (c.cambia || 0) + '</b> cambian, <b>' + (c.igual || 0) + '</b> iguales' + (c.cerrado ? ', <b>' + c.cerrado + '</b> en meses cerrados (no se tocan)' : '') + '. ' + (L.ignoradasFuturas ? L.ignoradasFuturas + ' valores de meses futuros se ignoran. ' : '') + (est.periodoAcfa ? 'ACFA y presentismo se cargan en ' + nomMes(est.periodoAcfa) + '.' : '') + '</div>'
+        + '<div class="barra" style="margin-top:8px"><label style="flex-direction:row;gap:6px"><input type="checkbox" id="cx-iguales"' + (est.verIguales ? ' checked' : '') + '> Mostrar también los iguales</label>' + (aplicables ? '<button type="button" class="btn" data-c="aplicarxl">Aplicar ' + aplicables + ' cambios</button>' : '') + '</div><div class="est" id="cx-msg" style="margin-top:8px"></div><div id="cx-tabla"></div>';
+      Tabla.crear({ el: $('cx-tabla'), id: 'escalas-previa-v1', compacta: true, columnas: cols, esc, filaAttrs: f => (f.estado === 'cambia' ? 'style="background:#fbf6e6"' : f.estado === 'cerrado' ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length].concat(cols.slice(1).map(() => '')) }).render(filas);
+    }
+    async function aplicarExcel() {
+      const m = $('cx-msg'), L = est.leido, act = est.cmp.filter(f => f.estado === 'nuevo' || f.estado === 'cambia'); if (!act.length) return;
+      if (!confirm('Se van a guardar ' + act.length + ' valores de escala. ¿Aplicar?')) return;
+      m.className = 'est'; m.textContent = 'Guardando…'; const ahora = new Date().toISOString();
+      const clv = (f, k) => f.grupo + '|' + (f.claveDb || f.categoria) + '|' + f.periodo, lote = new Map();
+      for (const f of act.filter(x => x.tipo === 'escala' || x.tipo === 'pres')) {
+        const k = clv(f), r = lote.get(k) || { grupo: f.grupo, categoria: f.claveDb || f.categoria, periodo: f.periodo, actualizado_en: ahora };
+        const src = f.grupo === 'operario' ? L.operarios.find(x => x.categoria === f.categoria && x.periodo === f.periodo) : L.administrativos.find(x => x.categoria === f.categoria && x.periodo === f.periodo);
+        if (f.tipo === 'pres') r.presentismo = f.despues;
+        else if (f.grupo === 'operario') { r.valor_hora = src.valor_hora; if (src.ipc != null) r.ipc = src.ipc; }
+        else { r.sueldo_recibo = src.sueldo_recibo; r.copar = src.copar; if (src.ipc != null) r.ipc = src.ipc; }
+        lote.set(k, r);
+      }
+      try {
+        const filas = [...lote.values()]; for (let i = 0; i < filas.length; i += 200) { const { error } = await sb.from('rrhh_escala_categoria').upsert(filas.slice(i, i + 200), { onConflict: 'grupo,categoria,periodo' }); if (error) throw new Error('escalas: ' + error.message); }
+        const ac = act.filter(x => x.tipo === 'acfa').map(f => ({ categoria: f.claveDb || f.categoria, periodo: f.periodo, adicional_hora: f.despues, actualizado_en: ahora }));
+        if (ac.length) { const { error } = await sb.from('rrhh_adicional_hora').upsert(ac, { onConflict: 'categoria,periodo' }); if (error) throw new Error('ACFA: ' + error.message); }
+        const cp = act.filter(x => x.tipo === 'copar').map(f => ({ categoria: coefKey(f.categoria), coef: f.despues, actualizado_en: ahora }));
+        if (cp.length) { const { error } = await sb.from('rrhh_copar_coef').upsert(cp, { onConflict: 'categoria' }); if (error) throw new Error('copar: ' + error.message + ' (¿tu usuario puede editar «Copar»?)'); }
+        est.leido = null; est.cmp = []; $('es-panel').innerHTML = ''; await cargar(); msg('Listo: se cargaron <b>' + act.length + '</b> valores desde el Excel.', 'ok');
+      } catch (e) { m.className = 'est mal'; m.textContent = 'No se pudo guardar: ' + e.message; }
     }
 
     /* ---------- actualizar ---------- */
@@ -166,16 +235,16 @@
     $('es-barra').addEventListener('change', ev => { if (ev.target.id === 'es-campo') { est.campo = ev.target.value; pintar(); } else if (ev.target.id === 'es-meses') { est.meses = Number(ev.target.value); pintar(); } });
     $('es-barra').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.id === 'es-limpiar' && est.grid) est.grid.limpiarFiltros(); else if (b.id === 'es-ajustar' && est.grid) est.grid.ajustar(); else if (b.id === 'es-actualizar') abrirActualizar();
+      if (b.id === 'es-limpiar' && est.grid) est.grid.limpiarFiltros(); else if (b.id === 'es-ajustar' && est.grid) est.grid.ajustar(); else if (b.id === 'es-actualizar') abrirActualizar(); else if (b.id === 'es-cargar') abrirCargar();
       else if (b.id === 'es-xlsx' && est.grid && est.cols) {
         const L = Tabla._logica, aoa = [est.cols.map(c => L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => est.cols.map(c => L.textoDe(c, f))));
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Escala ' + GRUPOS[est.grupo]); XLSX.writeFile(wb, 'escala_' + est.grupo + '_' + est.campo + '.xlsx');
       }
     });
-    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
+    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
     $('es-panel').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-c]'); if (!b) return; const c = b.dataset.c;
-      if (c === 'cerrar') { $('es-panel').innerHTML = ''; est.prop = null; } else if (c === 'calcular') calcular(); else if (c === 'aprobar') aprobar();
+      if (c === 'cerrar') { $('es-panel').innerHTML = ''; est.prop = null; } else if (c === 'calcular') calcular(); else if (c === 'aprobar') aprobar(); else if (c === 'leerxl') leerExcel(); else if (c === 'aplicarxl') aplicarExcel();
     });
     await cargar();
   }

@@ -242,6 +242,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-planificacion.js"></script>
 <script src="js/rrhh-vista-bonoproy.js"></script>
 <script src="js/rrhh-escalas-grilla.js"></script>
+<script src="js/rrhh-escalas-excel.js"></script>
 <script src="js/rrhh-vista-escalas.js"></script>
 <script src="js/rrhh-f931-pdf.js"></script>
 <script src="js/rrhh-control-novedades.js"></script>
@@ -349,7 +350,7 @@ const VISTAS = {
   mesames: () => RRHHVistaMesAMes.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, MesAMes: RRHHMesAMes, Tabla: RRHHTabla, titulo }),
   bonos: () => RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos: RRHHBonos, Calc: RRHHCalculo, Tabla: RRHHTabla, titulo }),
   bonoproy: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'bonos', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
-  escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Tabla: RRHHTabla, titulo }),
+  escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Tabla: RRHHTabla, titulo }),
   escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Tabla: RRHHTabla, titulo }),
   legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Tabla: RRHHTabla, titulo }),
