@@ -113,6 +113,7 @@
         ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}
         ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en «Escalas salariales» o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (Escalas salariales, paso 4).</span>' : ''}</div></div>`;
       const cols = [
+        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 88, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona + ' · ' + (f.grupo === 'operario' ? 'operario' : 'administrativo') + (f.fuente ? ' · escala: ' + f.fuente : '') + (f.obs ? ' — ' + f.obs : '')) + '">' + esc(corto(f.persona)) + (f.sinEscala ? ' ⚠' : '') + '</span>', valor: f => f.persona },
         { k: 'per', titulo: 'Período', cls: 'izq', min: 88, texto: f => dmy(f.llegada).slice(0, 5) + '-' + dmy(f.salida).slice(0, 5), valor: f => f.llegada },
         { k: 'se', titulo: 'Días\nsem.', tipo: 'n', min: 52, texto: f => String(f.dias.semana), valor: f => f.dias.semana }, { k: 'sb', titulo: 'Sába-\ndos', tipo: 'n', min: 52, texto: f => String(f.dias.sabados), valor: f => f.dias.sabados },
@@ -123,7 +124,7 @@
         { k: 'sb2', titulo: 'Sin\nbono', cls: 'izq', min: 46, texto: f => (f.sinBono ? 'Sí' : ''), html: f => '<input type="checkbox" data-sinbono="' + f.legajo + '"' + (f.sinBono ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + '>' }];
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-pre-v1', columnas: cols, esc, compacta: true, fijo: true, filaAttrs: f => (f.sinEscala ? 'style="background:#fbf6e6"' : ''),
-        pie: rows => ['TOTAL · ' + rows.length + ' pers.', '', String(rows.reduce((s, f) => s + f.dias.semana, 0)), String(rows.reduce((s, f) => s + f.dias.sabados, 0)), String(rows.reduce((s, f) => s + f.dias.domingos, 0)), String(rows.reduce((s, f) => s + f.dias.feriados, 0)), String(rows.reduce((s, f) => s + f.dias.horasExtra, 0)),
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', String(rows.reduce((s, f) => s + f.dias.semana, 0)), String(rows.reduce((s, f) => s + f.dias.sabados, 0)), String(rows.reduce((s, f) => s + f.dias.domingos, 0)), String(rows.reduce((s, f) => s + f.dias.feriados, 0)), String(rows.reduce((s, f) => s + f.dias.horasExtra, 0)),
           ars(rows.reduce((s, f) => s + f.bono.total, 0)), ars(rows.reduce((s, f) => s + f.costo.sueldo + f.costo.descanso, 0)), ars(rows.reduce((s, f) => s + f.costo.ccss, 0)), ars(rows.reduce((s, f) => s + f.costo.total, 0)), ''] });
       est.grid.render(filas);
     }
@@ -146,7 +147,7 @@
       $('bp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>Evaluadas:</b> ' + ev.length + ' de ' + filas.length + ' · <b>Bono calculado:</b> $ ' + ars(tot) + ' · <b>Bono a pagar (solo evaluadas):</b> $ ' + ars(pag)
         + (ev.length < filas.length ? '<br><span style="color:#a15c00">⚠ Faltan evaluar ' + (filas.length - ev.length) + ' persona(s); su bono todavía no se considera a pagar.</span>' : '') + '</div></div>';
       const inp = (f, k) => '<input type="text" inputmode="decimal" size="3" style="width:42px;text-align:right" data-eva="' + f.legajo + ':' + k + '" value="' + (f.notas[k] == null ? '' : String(f.notas[k]).replace('.', ',')) + '"' + (puedeEditar ? '' : ' disabled') + '>';
-      const cols = [{ k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 92, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
+      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 92, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
         { k: 'bono', titulo: 'Bono\ncalc.', tipo: 'n', min: 74, texto: f => ars(f.bono.total), valor: f => f.bono.total },
         ...CRIT.map(c => ({ k: c[0], titulo: c[1], cls: 'izq', min: 56, texto: f => (f.notas[c[0]] == null ? '' : String(f.notas[c[0]])), html: f => inp(f, c[0]), valor: f => (f.notas[c[0]] == null ? -1 : Number(f.notas[c[0]])) })),
         { k: 'pc', titulo: '%', tipo: 'n', min: 52, texto: f => (f.pc == null ? '—' : pct(f.pc)), valor: f => (f.pc == null ? -1 : f.pc) },
@@ -154,7 +155,7 @@
         { k: 'obs', titulo: 'Obser-\nvaciones', cls: 'izq', min: 120, texto: f => f.eobs, html: f => '<input type="text" style="width:112px" data-evaobs="' + f.legajo + '" value="' + esc(f.eobs) + '"' + (puedeEditar ? '' : ' disabled') + '>' }];
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-eva-v1', columnas: cols, esc, compacta: true, fijo: true, filaAttrs: f => (f.pc == null ? 'style="background:#fbf6e6"' : ''),
-        pie: rows => ['TOTAL · ' + rows.length + ' pers.', ars(rows.reduce((s, f) => s + f.bono.total, 0)), '', '', '', '', '', ars(rows.reduce((s, f) => s + (f.apagar || 0), 0)), ''] });
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', ars(rows.reduce((s, f) => s + f.bono.total, 0)), '', '', '', '', '', ars(rows.reduce((s, f) => s + (f.apagar || 0), 0)), ''] });
       est.grid.render(filas);
     }
     async function guardarEval(legajo, cambios) {
