@@ -44,6 +44,8 @@
       $('es-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       try {
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', ['grupo', 'categoria', 'periodo']);
+        let catsDb = []; try { catsDb = await traerTodo(sb, 'rrhh_categorias', ['codigo']); } catch (e) { catsDb = []; }
+        est.escCat = G.unificar(est.escCat, catsDb);   // administrativos: una categoría con dos códigos (TRA / TRAINEE) se ve y se carga como una sola
         est.adic = await traerTodo(sb, 'rrhh_adicional_hora', ['categoria', 'periodo']).catch(() => []);
         try { est.cierres = await traerTodo(sb, 'rrhh_escala_cierre', ['grupo', 'periodo']); est.hayCierre = true; } catch (e) { est.cierres = []; est.hayCierre = false; }
         try { est.desc = new Map((await traerTodo(sb, 'rrhh_categorias', ['codigo'])).map(c => [String(c.codigo).toUpperCase(), c.descripcion])); } catch (e) { est.desc = new Map(); }

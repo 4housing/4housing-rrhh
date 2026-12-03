@@ -47,3 +47,13 @@ test('ordenar: el orden de la lista de RRHH; lo desconocido, al final y sin move
   assert.deepEqual(G.ordenar(['COO I', 'int ii', 'PPT'], 'administrativo'), ['PPT', 'int ii', 'COO I']);
   assert.deepEqual(G.ordenar(['B', 'A'], 'otro'), ['B', 'A']);
 });
+
+test('unificar: administrativos con código de recibo y de efectivo son una sola categoría; operarios no', () => {
+  const cats = [{ codigo: 'TRA', descripcion: 'Trainee', en_recibo: true, en_efectivo: false, grupo: 'administrativo' }, { codigo: 'TRAINEE', descripcion: 'Trainee', en_recibo: false, en_efectivo: true, grupo: 'administrativo' },
+    { codigo: 'OFI', descripcion: 'Oficial', en_recibo: true, en_efectivo: false, grupo: 'operario' }, { codigo: 'OFIE', descripcion: 'Oficial', en_recibo: false, en_efectivo: true, grupo: 'operario' }];
+  const f = (grupo, categoria, periodo, v) => ({ grupo, categoria, periodo, sueldo_recibo: v });
+  const r = G.unificar([f('administrativo', 'TRAINEE', '2025-04', 1), f('administrativo', 'TRAINEE', '2025-05', 2), f('administrativo', 'TRA', '2025-05', 3), f('operario', 'OFIE', '2025-05', 9)], cats);
+  assert.deepEqual(r.filter(x => x.grupo === 'administrativo').map(x => [x.categoria, x.periodo, x.sueldo_recibo]).sort(), [['TRA', '2025-04', 1], ['TRA', '2025-05', 3]]);
+  assert.equal(r.find(x => x.grupo === 'operario').categoria, 'OFIE');
+  assert.equal(G.unificar([f('administrativo', 'X', '2025-04', 1)], []).length, 1);
+});
