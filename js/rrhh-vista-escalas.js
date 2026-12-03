@@ -72,7 +72,7 @@
       const n = (c, p, k) => { const r = filaDe.get(c + '|' + p), v = r && r[k] != null ? Number(r[k]) : null; return Number.isFinite(v) ? v : null; };
       const totalNeto = (c, p) => { const a = n(c, p, 'sueldo_recibo'); return a == null ? null : a + (n(c, p, 'copar') || 0); };
       const pctDe = (f, c, p) => { const a = f(c, p), b = f(c, G.anterior(p)); return a != null && b ? a / b - 1 : null; };
-      const cols = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria },
+      const cols = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria, valor: f => f.categoria },
         { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', sticky: true, min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) }];
       const pc = v => (v == null ? '' : fmt(v * 100, 2) + '%');
       for (const p of m.periodos) {
@@ -92,7 +92,7 @@
       $('es-tabla2').innerHTML = '';
       if (est.grupo === 'operario' && todos.length) {
         const ult = todos[todos.length - 1];
-        const cols2 = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria }, { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) },
+        const cols2 = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria, valor: f => f.categoria }, { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) },
           { k: 'acfa', titulo: 'ACFA\n(adicional por hora)', tipo: 'n', min: 110, fijo: true, valor: f => f.acfa, texto: f => fmt(f.acfa, 2) }, { k: 'pres', titulo: 'PRES\n(presentismo)', tipo: 'n', min: 100, fijo: true, valor: f => f.pres, texto: f => fmt(f.pres, 0) }];
         est.grid2 = Tabla.crear({ el: $('es-tabla2'), id: 'escalas-acfa-v1', compacta: true, columnas: cols2, esc, pie: rows => ['TOTAL · ' + rows.length, '', '', ''] });
         est.grid2.render(cats.map(c => { const ad = H.vigenteAdicional(est.adic || [], c, ult), r = H.vigente(est.escCat, 'operario', c, ult); return { categoria: c, acfa: ad ? Number(ad.adicional_hora) : null, pres: r && r.presentismo != null ? Number(r.presentismo) : null }; }));
