@@ -98,15 +98,24 @@
       est.cols = cols;
       est.grid = Tabla.crear({ el: $('es-tabla'), id: 'escalas-grilla-v2-' + est.grupo, compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length, 'categorías'].concat(cols.slice(2).map(() => '')) });
       est.grid.render(cats.map(c => ({ categoria: c })));
-      // Operarios: el adicional por hora (ACFA) y el presentismo (PRES) vigentes de cada categoría
-      $('es-tabla2').innerHTML = '';
+      // Operarios: ACFA y presentismo (PRES) mes a mes, con los mismos meses que el cuadro de valor hora (dos columnas por mes)
+      $('es-tabla2').innerHTML = ''; est.grid2 = null; est.cols2 = null;
       if (est.grupo === 'operario' && todos.length) {
-        const ult = todos[todos.length - 1];
-        const cols2 = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria, valor: f => f.categoria }, { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) },
-          { k: 'acfa', titulo: 'ACFA\n(adicional por hora)', tipo: 'n', min: 110, fijo: true, valor: f => f.acfa, texto: f => mon(f.acfa) }, { k: 'pres', titulo: 'PRES\n(presentismo)', tipo: 'n', min: 100, fijo: true, valor: f => f.pres, texto: f => mon(f.pres) }];
-        est.grid2 = Tabla.crear({ el: $('es-tabla2'), id: 'escalas-acfa-v1', compacta: true, columnas: cols2, esc, pie: rows => ['TOTAL · ' + rows.length, '', '', ''] });
-        est.grid2.render(cats.map(c => { const ad = H.vigenteAdicional(est.adic || [], c, ult), r = H.vigente(est.escCat, 'operario', c, ult); return { categoria: c, acfa: ad ? Number(ad.adicional_hora) : null, pres: r && r.presentismo != null ? Number(r.presentismo) : null }; }));
-        $('es-tabla2').insertAdjacentHTML('afterbegin', '<h3 style="margin:18px 0 6px;font-size:14px">ACFA y presentismo vigentes (' + ult.replace('-', '') + ')</h3>');
+        const ex = (c, per) => { const k = H.clave(c); return (est.adic || []).find(a => a.periodo === per && H.clave(a.categoria) === k) || null; };
+        const acfaDe = (c, per) => { const r = ex(c, per), v = r ? r : H.vigenteAdicional(est.adic || [], c, per); return v ? { v: Number(v.adicional_hora), arr: !r, de: v.periodo } : { v: null }; };
+        const presDe = (c, per) => { const x = n(c, per, 'presentismo'); if (x != null) return { v: x, arr: false }; const r = H.presentismoVigente(est.escCat, c, per); return r ? { v: r.valor, arr: r.periodo !== per, de: r.periodo } : { v: null }; };
+        const html = (f, per, de) => { const o = f(per); return o.v == null ? '' : o.arr ? '<span style="color:#8a8776;cursor:help" title="Sin registro propio: se arrastra el de ' + attr(nomMes(o.de)) + '">' + mon(o.v) + '</span>' : esc(mon(o.v)); };
+        const cols2 = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria, valor: f => f.categoria }, { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', sticky: true, min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) }];
+        m.periodos.forEach((per, ip) => {
+          const g = per.replace('-', '') + (cerrado('operario', per) ? ' 🔒' : ''), a = 'mes' + (ip % 2 ? 'b' : 'a'), base = { grupo: g, grupoCls: a, fijo: true };
+          cols2.push(Object.assign({ k: per + 'a', tipo: 'n', cls: a + ' mini', titulo: 'ACFA', min: 78 }, base, { valor: f => acfaDe(f.categoria, per).v, texto: f => mon(acfaDe(f.categoria, per).v), html: f => html(q => acfaDe(f.categoria, q), per) }),
+            Object.assign({ k: per + 'p', tipo: 'n', cls: a, titulo: 'PRES', min: 78 }, base, { valor: f => presDe(f.categoria, per).v, texto: f => mon(presDe(f.categoria, per).v), html: f => html(q => presDe(f.categoria, q), per) }));
+        });
+        est.cols2 = cols2;
+        est.grid2 = Tabla.crear({ el: $('es-tabla2'), id: 'escalas-acfa-v2', compacta: true, columnas: cols2, esc, pie: rows => ['TOTAL · ' + rows.length, 'categorías'].concat(cols2.slice(2).map(() => '')) });
+        est.grid2.render(cats.map(c => ({ categoria: c })));
+        $('es-tabla2').insertAdjacentHTML('afterbegin', '<h3 style="margin:18px 0 6px;font-size:14px">Adicional por hora (ACFA) y presentismo (PRES) mes a mes</h3>');
+        $('es-tabla2').insertAdjacentHTML('beforeend', '<p class="nota">Estos valores no siguen la regla de ajuste de UOM: al actualizar la escala se propone el mismo del mes anterior y se pueden cambiar a mano antes de aprobar. En gris = el mes no tiene registro propio y se arrastra el último anterior.</p>');
       }
       // control de baches: meses sin valor entre el primero que tiene cada categoría y el último mes cargado del grupo
       const hay = new Set(est.escCat.filter(x => x.grupo === est.grupo).map(x => x.categoria + '|' + x.periodo)), baches = [];
@@ -264,10 +273,12 @@
     $('es-barra').addEventListener('change', ev => { if (ev.target.id === 'es-campo') { est.campo = ev.target.value; pintar(); } else if (ev.target.id === 'es-meses') { est.meses = Number(ev.target.value); pintar(); } });
     $('es-barra').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.id === 'es-limpiar' && est.grid) est.grid.limpiarFiltros(); else if (b.id === 'es-ajustar' && est.grid) est.grid.ajustar(); else if (b.id === 'es-actualizar') abrirActualizar(); else if (b.id === 'es-cargar') abrirCargar();
+      if (b.id === 'es-limpiar' && est.grid) { est.grid.limpiarFiltros(); if (est.grid2) est.grid2.limpiarFiltros(); } else if (b.id === 'es-ajustar' && est.grid) { est.grid.ajustar(); if (est.grid2) est.grid2.ajustar(); } else if (b.id === 'es-actualizar') abrirActualizar(); else if (b.id === 'es-cargar') abrirCargar();
       else if (b.id === 'es-xlsx' && est.grid && est.cols) {
         const L = Tabla._logica, aoa = [est.cols.map(c => (c.grupo ? c.grupo.replace(' 🔒', '') + ' ' : '') + L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => est.cols.map(c => L.textoDe(c, f))));
-        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Escala ' + GRUPOS[est.grupo]); XLSX.writeFile(wb, 'escala_' + est.grupo + '_' + est.campo + '.xlsx');
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Escala ' + GRUPOS[est.grupo]);
+        if (est.grid2 && est.cols2) { const a2 = [est.cols2.map(c => (c.grupo ? c.grupo.replace(' 🔒', '') + ' ' : '') + L.tituloPlano(c.titulo))].concat(est.grid2.filtradas().map(f => est.cols2.map(c => L.textoDe(c, f)))); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'ACFA y PRES'); }
+        XLSX.writeFile(wb, 'escala_' + est.grupo + '_' + est.campo + '.xlsx');
       }
     });
     $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-base') { $('ac-l-mb').hidden = $('ac-base').value !== 'fijo'; if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-mbase') { if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-crit' || (ev.target.id === 'ac-mes' && esUom())) { critCambio(); if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
