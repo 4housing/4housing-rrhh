@@ -170,10 +170,10 @@
       $('ct-solomix').value = est.soloMix;
       const GR = Cat.GRUPOS;
       const cols = [
-        { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', sticky: true, min: 190, fijo: true, texto: x => desc(x.recibo) },
-        { k: 'crec', titulo: 'Código\nrecibo', cls: 'izq', min: 62, fijo: true, texto: x => x.recibo },
-        { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.efectivo) },
+        { k: 'crec', titulo: 'Código\nrecibo', cls: 'izq', sticky: true, min: 62, fijo: true, texto: x => x.recibo },
+        { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.recibo) },
         { k: 'cefe', titulo: 'Código\nefectivo', cls: 'izq', min: 72, fijo: true, texto: x => x.efectivo },
+        { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.efectivo) },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: x => GR[x.grupo] || '' },
         { k: 'familia', titulo: 'Familia', cls: 'izq', min: 120, fijo: true, texto: x => x.familia || '' },
         { k: 'activa', titulo: 'Activo', cls: 'izq', min: 52, fijo: true, texto: x => (x.activa ? 'Sí' : 'No') },
