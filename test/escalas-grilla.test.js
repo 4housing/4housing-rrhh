@@ -41,3 +41,9 @@ test('matriz: categorías de menor a mayor, meses en columnas y la variación de
   assert.deepEqual(m.celda('B', '2026-09'), { valor: 200, pct: null }); cerca(m.celda('B', '2026-10').pct, 0.05); cerca(m.celda('A', '2026-10').pct, 0);
   assert.deepEqual(m.celda('A', '2026-12'), { valor: null, pct: null });
 });
+
+test('ordenar: el orden de la lista de RRHH; lo desconocido, al final y sin moverse', () => {
+  assert.deepEqual(G.ordenar(['OFI', 'LIM', 'OP', 'ZZ', 'OPC', 'YY'], 'operario'), ['OP', 'OPC', 'OFI', 'LIM', 'ZZ', 'YY']);
+  assert.deepEqual(G.ordenar(['COO I', 'int ii', 'PPT'], 'administrativo'), ['PPT', 'int ii', 'COO I']);
+  assert.deepEqual(G.ordenar(['B', 'A'], 'otro'), ['B', 'A']);
+});

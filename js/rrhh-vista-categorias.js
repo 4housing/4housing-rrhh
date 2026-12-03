@@ -27,7 +27,7 @@
     const $ = id => document.getElementById(id);
     const attr = t => esc(t).replace(/"/g, '&quot;');
     $main.innerHTML = `
-      <div class="barra" id="ct-tabs"><button type="button" class="btn" data-t="personas">Por persona</button><button type="button" class="btn sec" data-t="mix">Catálogo</button><button type="button" class="btn sec" data-t="catalogo">Códigos de Tango</button></div>
+      <div class="barra" id="ct-tabs"><button type="button" class="btn" data-t="personas">Por persona</button><button type="button" class="btn sec" data-t="mix">Catálogo</button></div>
       <div class="est" id="ct-est" style="margin-bottom:8px"></div><div id="ct-barra"></div><div id="ct-tabla"></div><div id="ct-panel"></div><p class="nota" id="ct-nota"></p>`;
     const msg = (t, c) => { const e = $('ct-est'); e.className = 'est ' + (c || ''); e.innerHTML = t || ''; };
     const cat = () => new Map(est.catalogo.map(c => [c.codigo, c]));
@@ -50,7 +50,7 @@
 
     function pintar() {
       $('ct-panel').innerHTML = '';
-      document.querySelectorAll('#ct-tabs button').forEach(b => { b.className = 'btn' + (b.dataset.t === est.tab ? '' : ' sec'); });
+      document.querySelectorAll('#ct-tabs button').forEach(b => { b.className = 'btn' + (b.dataset.t === (est.tab === 'catalogo' ? 'mix' : est.tab) ? '' : ' sec'); });
       if (!est.hayTabla || !est.hayColumnas) msg('Falta correr <code>sql/rrhh_27_categorias.sql</code> en Supabase para guardar las categorías.', 'av'); else msg('');
       if (!est.hayMix) msg('Falta correr <code>sql/rrhh_29_categoria_mix.sql</code> en Supabase para ver y editar el catálogo de combinaciones.', 'av');
       if (est.tab === 'personas') pintarPersonas(); else if (est.tab === 'mix') pintarMix(); else pintarCatalogo();
@@ -65,7 +65,7 @@
     }
     function pintarPersonas() {
       $('ct-barra').innerHTML = `<div class="barra"><label>Mostrar<select id="ct-solo"><option value="todos">Todos</option><option value="activos">Solo activos (sin egreso)</option><option value="resolver">Activos con algo por resolver</option></select></label>
-        ${puedeEditar && est.hayTabla && est.hayColumnas ? '<button type="button" class="btn sec" id="ct-leer">Leer categorías de Tango</button>' : ''}<span class="sp"></span><button type="button" class="btn sec" id="ct-xlsx">Exportar a Excel</button></div>`;
+        ${puedeEditar && est.hayTabla && est.hayColumnas ? '<button type="button" class="btn sec" id="ct-leer">Leer categorías de Tango</button>' : ''}<button type="button" class="btn sec" id="ct-orden" title="Si ordenaste por una columna, vuelve al orden de origen">Orden original</button><span class="sp"></span><button type="button" class="btn sec" id="ct-xlsx">Exportar a Excel</button></div>`;
       $('ct-solo').value = est.solo;
       const GR = Cat.GRUPOS;
       const cols = [
@@ -168,14 +168,14 @@
     /* ---------------- catálogo: combinaciones recibo + efectivo ---------------- */
     function pintarMix() {
       $('ct-barra').innerHTML = `<div class="barra"><label>Mostrar<select id="ct-solomix"><option value="todas">Todas</option><option value="activas">Solo activas</option></select></label>
-        ${puedeEditar && est.hayMix ? '<button type="button" class="btn sec" id="ct-nuevamix">Nueva combinación</button>' : ''}<span class="sp"></span><button type="button" class="btn sec" id="ct-xlsx">Exportar a Excel</button></div>`;
+        ${puedeEditar && est.hayMix ? '<button type="button" class="btn sec" id="ct-nuevamix">Nueva combinación</button>' : ''}<button type="button" class="btn sec" id="ct-codigos" title="Para dar de alta o renombrar un código de categoría de Tango">Códigos de Tango…</button><button type="button" class="btn sec" id="ct-orden" title="Si ordenaste por una columna, vuelve al orden de origen">Orden original</button><span class="sp"></span><button type="button" class="btn sec" id="ct-xlsx">Exportar a Excel</button></div>`;
       $('ct-solomix').value = est.soloMix;
       const GR = Cat.GRUPOS;
       const cols = [
-        { k: 'crec', titulo: 'Código\nrecibo', cls: 'izq', sticky: true, min: 62, fijo: true, texto: x => x.recibo },
-        { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.recibo) },
-        { k: 'cefe', titulo: 'Código\nefectivo', cls: 'izq', min: 72, fijo: true, texto: x => x.efectivo },
-        { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.efectivo) },
+        { k: 'crec', titulo: 'Código\nrecibo', cls: 'izq', sticky: true, min: 62, fijo: true, texto: x => x.recibo, valor: x => x.recibo },
+        { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.recibo), valor: x => desc(x.recibo) },
+        { k: 'cefe', titulo: 'Código\nefectivo', cls: 'izq', min: 72, fijo: true, texto: x => x.efectivo, valor: x => x.efectivo },
+        { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.efectivo), valor: x => desc(x.efectivo) },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: x => GR[x.grupo] || '' },
         { k: 'familia', titulo: 'Familia', cls: 'izq', min: 120, fijo: true, texto: x => x.familia || '' },
         { k: 'activa', titulo: 'Activo', cls: 'izq', min: 52, fijo: true, texto: x => (x.activa ? 'Sí' : 'No') },
@@ -219,21 +219,23 @@
     /* ---------------- códigos de Tango (el catálogo de códigos sueltos) ---------------- */
     function pintarCatalogo() {
       $('ct-barra').innerHTML = `<div class="barra"><label>Mostrar<select id="ct-solocat"><option value="todas">Todas</option><option value="activas">Solo activas</option></select></label>
-        ${puedeEditar && est.hayTabla ? '<button type="button" class="btn sec" id="ct-nueva">Nueva categoría</button>' : ''}<span class="sp"></span><button type="button" class="btn sec" id="ct-xlsx">Exportar a Excel</button></div>`;
+        <button type="button" class="btn sec" id="ct-volver">← Volver al Catálogo</button>${puedeEditar && est.hayTabla ? '<button type="button" class="btn sec" id="ct-nueva">Nueva categoría</button>' : ''}<button type="button" class="btn sec" id="ct-orden" title="Si ordenaste por una columna, vuelve al orden de origen">Orden original</button><span class="sp"></span><button type="button" class="btn sec" id="ct-xlsx">Exportar a Excel</button></div>`;
       $('ct-solocat').value = est.soloCat;
       const GR = Cat.GRUPOS;
       const cols = [
         { k: 'codigo', titulo: 'Código', cls: 'izq', sticky: true, min: 84, fijo: true, texto: c => c.codigo },
-        { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: c => (puedeEditar && est.hayTabla ? '<button type="button" class="btn-mini" data-cat="' + attr(c.codigo) + '">Editar</button>' : '') },
         { k: 'descripcion', titulo: 'Descripción', cls: 'izq', min: 200, fijo: true, texto: c => c.descripcion },
         { k: 'sistema', titulo: 'Sistema', cls: 'izq', min: 70, fijo: true, texto: sistemaTxt },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: c => GR[c.grupo] || '' },
         { k: 'familia', titulo: 'Familia', cls: 'izq', min: 120, fijo: true, texto: c => c.familia || '' },
         { k: 'activa', titulo: 'Activa', cls: 'izq', min: 56, fijo: true, texto: c => (c.activa ? 'Sí' : 'No') },
-        { k: 'personas', titulo: 'Personas', tipo: 'n', min: 62, fijo: true, texto: c => String(c.personas), valor: c => c.personas }];
+        { k: 'personas', titulo: 'Personas', tipo: 'n', min: 62, fijo: true, texto: c => String(c.personas), valor: c => c.personas },
+        { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: c => (puedeEditar && est.hayTabla ? '<button type="button" class="btn-mini" data-cat="' + attr(c.codigo) + '">Editar</button>' : '') }];
       est.cols = cols;
-      const filas = est.catalogo.map(c => ({ ...c, personas: conteo(c.codigo) })).filter(c => est.soloCat === 'todas' || c.activa);
-      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-catalogo-v1', compacta: true, columnas: cols, esc, filaAttrs: c => (!c.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', '', '', String(rows.reduce((n, c) => n + c.personas, 0))] });
+      const orden = []; for (const x of est.mix) for (const c of [x.recibo, x.efectivo]) if (c && !orden.includes(c)) orden.push(c);   // el orden del Catálogo: primero los códigos en el orden en que aparecen ahí
+      const pos = c => { const i = orden.indexOf(c); return i < 0 ? 1e6 : i; };
+      const filas = est.catalogo.map(c => ({ ...c, personas: conteo(c.codigo) })).filter(c => est.soloCat === 'todas' || c.activa).sort((a, b) => pos(a.codigo) - pos(b.codigo) || a.codigo.localeCompare(b.codigo));
+      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-catalogo-v1', compacta: true, columnas: cols, esc, filaAttrs: c => (!c.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', '', String(rows.reduce((n, c) => n + c.personas, 0)), ''] });
       est.grid.render(filas);
       $('ct-nota').innerHTML = '<b>Cómo leerlo:</b> una sola lista con las categorías de las dos bases de Tango. <b>Sistema</b> dice dónde existe cada código (recibo, efectivo o ambos). El <b>grupo</b> y la <b>familia</b> son una propuesta editable: la familia es opcional y sirve para agrupar en los reportes. '
         + 'Una categoría <b>no se borra</b>: se desactiva («NO USAR»). Las personas de dirección tienen su propia categoría (DIR) para poder liquidarles también el efectivo.';
@@ -271,7 +273,7 @@
     $('ct-barra').addEventListener('change', ev => { if (ev.target.id === 'ct-solo') { est.solo = ev.target.value; pintar(); } else if (ev.target.id === 'ct-solocat') { est.soloCat = ev.target.value; pintar(); } else if (ev.target.id === 'ct-solomix') { est.soloMix = ev.target.value; pintar(); } });
     $('ct-barra').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
-      if (b.id === 'ct-leer') abrirImportar(); else if (b.id === 'ct-nueva') abrirCategoria(null); else if (b.id === 'ct-nuevamix') abrirMix(null);
+      if (b.id === 'ct-leer') abrirImportar(); else if (b.id === 'ct-nueva') abrirCategoria(null); else if (b.id === 'ct-nuevamix') abrirMix(null); else if (b.id === 'ct-codigos') { est.tab = 'catalogo'; pintar(); } else if (b.id === 'ct-volver') { est.tab = 'mix'; pintar(); } else if (b.id === 'ct-orden' && est.grid) est.grid.restablecerOrden();
       else if (b.id === 'ct-xlsx' && est.grid && est.cols) {
         const L = Tabla._logica, cols = est.cols.filter(c => c.titulo);
         const aoa = [cols.map(c => L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => cols.map(c => L.textoDe(c, f))));

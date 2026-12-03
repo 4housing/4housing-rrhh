@@ -257,10 +257,11 @@
       });
     }
     function limpiarFiltros() { est.filtros = {}; pintar(); }
+    function restablecerOrden() { est.orden = null; recordar(); pintar(); }   // vuelve al orden con que se cargaron las filas (el de origen)
 
     return {
       render(filas, o) { est.filas = filas || []; est.agrupar = !!(o && o.agrupar); pintar(); },
-      filtradas, limpiarFiltros, ajustar: ajustarTodas,
+      filtradas, limpiarFiltros, restablecerOrden, ajustar: ajustarTodas,
     };
   }
 
