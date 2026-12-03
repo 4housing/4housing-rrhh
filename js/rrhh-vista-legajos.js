@@ -22,7 +22,7 @@
   const nombreCorto = n => RRHHPersona.nombreCorto(n);
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Persona: PE, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Persona: PE, Tabla, titulo } = ctx, T = ctx.Tango || root.RRHHLegajosTango;
     titulo('Legajos', 'Altas, antigüedad y días de vacaciones que corresponden: para que RRHH los revise y ajuste');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los legajos hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('config');
@@ -34,9 +34,12 @@
       <div class="barra">
         <label>Año de las vacaciones<input type="number" id="lg-anio" value="${est.anio}" style="width:80px"></label>
         <label>Mostrar<select id="lg-solo"><option value="todos">Todos</option><option value="activos">Solo activos (sin egreso)</option><option value="dif">Solo con diferencias</option></select></label>
-        <span class="sp"></span><button type="button" class="btn sec" id="lg-xlsx">Exportar a Excel</button>
+        <span class="sp"></span>
+        ${puedeEditar && T ? '<button type="button" class="btn" id="lg-tg">Actualizar legajos desde Tango…</button><input type="file" id="lg-tg-f" accept=".xlsx,.xls" style="display:none">' : ''}
+        ${T ? '<button type="button" class="btn sec" id="lg-hist">Historial de cambios</button>' : ''}
+        <button type="button" class="btn sec" id="lg-xlsx">Exportar a Excel</button>
       </div>
-      <div class="est" id="lg-est" style="margin-bottom:8px"></div><div id="lg-tabla"></div><div id="lg-panel"></div><p class="nota" id="lg-nota"></p>`;
+      <div class="est" id="lg-est" style="margin-bottom:8px"></div><div id="lg-tg-panel"></div><div id="lg-hist-panel"></div><div id="lg-tabla"></div><div id="lg-panel"></div><p class="nota" id="lg-nota"></p>`;
     const msg = (t, c) => { const e = $('lg-est'); e.className = 'est ' + (c || ''); e.innerHTML = t || ''; };
 
     function armar(e) {
@@ -104,9 +107,11 @@
       if (eg && ua && eg < ua) return falla('El egreso no puede ser anterior a la última alta.');
       b.disabled = true;
       try {
+        const antes = est.filas.find(x => x.legajo === est.abierto) || {};
         const { data, error } = await sb.from('rrhh_empleados').update({ alta_original: ao, ultima_alta: ua, fecha_egreso: eg, alta_ajustada_por: est.uid, alta_ajustada_en: new Date().toISOString(), ...(est.hayGrupo && $('lg-gr') ? { grupo: $('lg-gr').value || null } : {}) }).eq('legajo', est.abierto).select();
         if (error) throw new Error(error.message);
         const i = est.filas.findIndex(x => x.legajo === est.abierto); if (i >= 0 && data[0]) est.filas[i] = data[0];
+        if (T && data[0]) { const av = await T.registrar(sb, est.abierto, T.cambiosEdicion(antes, data[0], ['alta_original', 'ultima_alta', 'fecha_egreso', 'grupo']), 'Manual (Legajos)'); if (av) alert(av); }
         est.abierto = null; $('lg-panel').innerHTML = ''; pintar();
       } catch (e) { falla('No se pudo guardar: ' + e.message); b.disabled = false; }
     });
@@ -115,6 +120,63 @@
       const L = Tabla._logica, cols = est.cols.filter(c => c.titulo);
       const aoa = [cols.map(c => L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => cols.map(c => L.textoDe(c, f))));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Legajos'); XLSX.writeFile(wb, 'legajos_antiguedad_' + est.anio + '.xlsx');
+    });
+
+    // ---- actualizar desde el export de Legajos de Tango + historial ----
+    const fe = x => (x ? dmy(x) : '—');
+    function valTxt(campo, v) { if (v == null || v === '') return '—'; return /alta|egreso/.test(campo) ? fe(v) : String(v); }
+    if ($('lg-tg')) {
+      $('lg-tg').addEventListener('click', () => { $('lg-tg-f').value = ''; $('lg-tg-f').click(); });
+      $('lg-tg-f').addEventListener('change', async ev => {
+        const f = ev.target.files[0]; if (!f) return; const P = $('lg-tg-panel');
+        P.innerHTML = '<div class="empty">Leyendo el archivo…</div>';
+        try {
+          const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+          let res = null;
+          for (const n of wb.SheetNames) { const m = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, defval: '', raw: true }); if (T.esFormato(m)) { res = T.leer(m); break; } }
+          if (!res) throw new Error('No parece el export de Legajos de Tango (faltan «Número», «Código de departamento» y «Código de categoría»).');
+          if (res.errores.length) throw new Error(res.errores.join(' '));
+          const C = T.comparar(res.filas, est.filas); est.tg = { res, C };
+          const porC = {}; C.cambios.forEach(c => { porC[c.campo] = (porC[c.campo] || 0) + 1; });
+          const nom = est.filas.reduce((a, e) => (a[e.legajo] = e.nombre, a), {});
+          const resumen = Object.entries(porC).map(([k, n]) => n + ' de ' + (T.ETIQUETAS[k] || k).toLowerCase()).join(' · ') || 'ningún cambio';
+          P.innerHTML = '<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Actualizar desde Tango: vista previa</h3><button type="button" class="btn sec" id="lg-tg-x">Cerrar</button></div><div class="card-b">'
+            + '<div class="est ' + (C.cambios.length ? 'av' : 'ok') + '"><b>' + res.filas.length + '</b> legajos en el archivo · <b>' + C.iguales + '</b> sin cambios · cambios: ' + esc(resumen) + (C.nuevos.length ? ' · <b>' + C.nuevos.length + '</b> legajos nuevos' : '') + (C.noEnArchivo.length ? ' · ' + C.noEnArchivo.length + ' legajos de la app que no están en el archivo (no se tocan)' : '') + '.</div>'
+            + (res.avisos.length ? '<p class="nota">' + res.avisos.map(esc).join('<br>') + '</p>' : '')
+            + '<div id="lg-tg-t"></div><div class="barra" style="margin-top:8px">' + (C.cambios.length ? '<button type="button" class="btn" id="lg-tg-ok">Aplicar ' + C.cambios.length + ' cambios</button>' : '') + '</div><div class="est" id="lg-tg-m" style="margin-top:8px"></div>'
+            + '<p class="nota" style="margin-bottom:0">Se actualizan: nombre («Apellido, Nombre», sin apellido materno), departamento, categoría de recibo, ingreso y egreso. Un dato vacío en el archivo no borra el que ya está. La categoría de efectivo y el grupo se siguen definiendo a mano. Cada cambio queda en el historial.</p></div></div>';
+          if (C.cambios.length) Tabla.crear({ el: $('lg-tg-t'), id: 'legajos-tango-prev', compacta: true, esc, columnas: [
+            { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 50, fijo: true, texto: c => String(c.legajo) },
+            { k: 'p', titulo: 'Persona', cls: 'izq', min: 120, fijo: true, texto: c => nombreCorto(nom[c.legajo] || (res.filas.find(x => x.legajo === c.legajo) || {}).nombre || ''), valor: c => nom[c.legajo] || '' },
+            { k: 'campo', titulo: 'Dato', cls: 'izq', min: 100, fijo: true, texto: c => T.ETIQUETAS[c.campo] || c.campo },
+            { k: 'antes', titulo: 'Antes', cls: 'izq', min: 110, fijo: true, texto: c => valTxt(c.campo, c.antes) },
+            { k: 'despues', titulo: 'Ahora', cls: 'izq', min: 110, fijo: true, texto: c => valTxt(c.campo, c.despues) }] }).render(C.cambios);
+        } catch (e) { P.innerHTML = '<div class="est mal" style="margin-top:14px">' + esc(e.message) + '</div>'; }
+      });
+      $('lg-tg-panel').addEventListener('click', async ev => {
+        const b = ev.target.closest('button'); if (!b) return;
+        if (b.id === 'lg-tg-x') { est.tg = null; $('lg-tg-panel').innerHTML = ''; return; }
+        if (b.id !== 'lg-tg-ok' || !est.tg) return;
+        b.disabled = true; const m = $('lg-tg-m'); m.className = 'est'; m.textContent = 'Aplicando…';
+        try { const r = await T.guardar(sb, est.tg.res, 'Importación de Tango'); est.tg = null; await cargar(); $('lg-tg-panel').innerHTML = '<div class="est ok" style="margin-top:14px">Listo: ' + r.cambios + ' cambios en ' + r.legajosCambiados + ' legajos' + (r.nuevos ? ' y ' + r.nuevos + ' legajos nuevos' : '') + '. Quedaron en el historial.</div>'; }
+        catch (e) { m.className = 'est mal'; m.textContent = 'No se pudo aplicar: ' + e.message; b.disabled = false; }
+      });
+    }
+    if ($('lg-hist')) $('lg-hist').addEventListener('click', async () => {
+      const P = $('lg-hist-panel'); if (P.innerHTML) { P.innerHTML = ''; return; }
+      P.innerHTML = '<div class="empty">Cargando historial…</div>';
+      try {
+        const h = await traerTodo(sb, 'rrhh_legajo_historial', '*', ['id']), nom = est.filas.reduce((a, e) => (a[e.legajo] = e.nombre, a), {}); h.reverse();
+        P.innerHTML = '<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Historial de cambios de los legajos</h3></div><div class="card-b"><div id="lg-h-t"></div><p class="nota" style="margin-bottom:0">Filtrá por legajo, dato u origen. Los cambios vienen de la actualización desde Tango o de ediciones a mano.</p></div></div>';
+        Tabla.crear({ el: $('lg-h-t'), id: 'legajos-historial', compacta: true, esc, columnas: [
+          { k: 'cuando', titulo: 'Fecha', cls: 'izq', min: 84, fijo: true, texto: r => dmyc((r.cambiado_en || '').slice(0, 10)), valor: r => r.cambiado_en || '' },
+          { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 50, fijo: true, texto: r => String(r.legajo) },
+          { k: 'p', titulo: 'Persona', cls: 'izq', min: 120, fijo: true, texto: r => nombreCorto(nom[r.legajo] || ''), valor: r => nom[r.legajo] || '' },
+          { k: 'campo', titulo: 'Dato', cls: 'izq', min: 100, fijo: true, texto: r => T.ETIQUETAS[r.campo] || r.campo },
+          { k: 'antes', titulo: 'Antes', cls: 'izq', min: 100, fijo: true, texto: r => valTxt(r.campo, r.antes) },
+          { k: 'despues', titulo: 'Ahora', cls: 'izq', min: 100, fijo: true, texto: r => valTxt(r.campo, r.despues) },
+          { k: 'origen', titulo: 'Origen', cls: 'izq', min: 100, fijo: true, texto: r => r.origen || '' }] }).render(h);
+      } catch (e) { P.innerHTML = '<div class="est mal" style="margin-top:14px">No pude leer el historial: ' + esc(e.message) + ' ¿Se corrió <code>sql/rrhh_35_legajo_historial.sql</code>?</div>'; }
     });
     await cargar();
   }
