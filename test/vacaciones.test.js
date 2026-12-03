@@ -83,7 +83,9 @@ test('antigüedad: años, meses y días, y días que corresponden por la escala'
 test('diasDelAnio: el año de ingreso es proporcional (1 día cada 20 corridos)', () => {
   const r = V.diasDelAnio('2030-08-04', 2030); assert.strictEqual(r.proporcional, true); assert.strictEqual(r.dias, 7);          // 150 días
   assert.strictEqual(V.diasDelAnio('2030-12-31', 2030).dias, 0);
-  assert.strictEqual(V.diasDelAnio('2030-01-01', 2030).dias, 18);                                                              // 365 / 20 = 18,25
+  assert.strictEqual(V.diasDelAnio('2030-01-01', 2030).dias, 14);                                                              // trabajó el año entero: escala completa, no 18
+  assert.strictEqual(V.diasDelAnio('2030-01-16', 2030).proporcional, false);                                                   // 350 días: más de la mitad del año
+  assert.strictEqual(V.diasDelAnio('2030-07-02', 2030).dias, 14); assert.strictEqual(V.diasDelAnio('2030-07-03', 2030).dias, 9);   // 183 días (mitad) / 182 (menos de la mitad)
 });
 test('resumen: las vacaciones se toman del año más viejo y queda el acumulado', () => {
   const saldos = [{ empresa: '4H', legajo: 901, anio: 2029, dias: 7 }, { empresa: '4H', legajo: 901, anio: 2030, dias: 14 }];
