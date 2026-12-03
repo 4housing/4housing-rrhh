@@ -72,7 +72,7 @@
             <button type="button" class="btn" id="vs-guardar">Guardar saldo</button></div>
             <p class="nota" style="margin-bottom:0">Los días que le corresponden los escribe RRHH (la pantalla «Legajos» muestra los que da la escala de la ley, para comparar). Cada año se carga aparte y las vacaciones se toman primero del año más viejo. Si ya hay un saldo de ese legajo y año, se reemplaza.</p></div></div>`;
     }
-    const opcionesPersonas = () => est.empleados.map(e => ({ legajo: e.legajo, nombre: e.nombre, depto: ({ 'GERENCIA ADMIN Y FINANZAS': 'Admin y Finanzas', 'GERENCIA COMERCIAL': 'Comercial', 'GERENCIA TECNICA': 'Técnica', 'GERENCIA COMPRAS Y LOGISTICA': 'Compras y Logística', 'GERENCIA OPERACIONES': 'Operaciones' })[e.departamento] || e.departamento || '', egresado: !!e.fecha_egreso }));
+    const opcionesPersonas = () => est.empleados.map(e => ({ legajo: e.legajo, nombre: e.nombre, depto: ctx.Persona ? ctx.Persona.deptoTxt(e.departamento) : (e.departamento || ''), egresado: !!e.fecha_egreso }));
     function montarCombos() {
       const a = $('va-persona'), b = $('vs-persona');
       est.comboVa = a && Combo ? Combo.montar(a, { opciones: opcionesPersonas() }) : null;

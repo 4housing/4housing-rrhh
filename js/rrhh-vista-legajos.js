@@ -19,15 +19,14 @@
     }
     return out;
   }
-  const nombreCorto = n => { const m = /^([^,]+),\s*(\S+)/.exec(n || ''); return m ? m[1].trim() + ', ' + (m[2].length > 3 ? m[2].slice(0, 3) + '.' : m[2]) : (n || ''); };
-  const DEPTO = { 'GERENCIA ADMIN Y FINANZAS': 'Admin y Finanzas', 'GERENCIA COMERCIAL': 'Comercial', 'GERENCIA TECNICA': 'Técnica', 'GERENCIA COMPRAS Y LOGISTICA': 'Compras y Logística', 'GERENCIA OPERACIONES': 'Operaciones' };
+  const nombreCorto = n => RRHHPersona.nombreCorto(n);
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Vacaciones: V, Persona: PE, Tabla, titulo } = ctx;
     titulo('Legajos', 'Altas, antigüedad y días de vacaciones que corresponden: para que RRHH los revise y ajuste');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los legajos hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('config');
-    const hoy = new Date(), est = { filas: [], anio: hoy.getFullYear(), grid: null, uid: null, abierto: null, hayColumnas: true, solo: 'activos' };
+    const hoy = new Date(), est = { cats: { catalogo: [], mix: [] }, filas: [], anio: hoy.getFullYear(), grid: null, uid: null, abierto: null, hayColumnas: true, solo: 'activos' };
     const $ = id => document.getElementById(id);
     const attr = t => esc(t).replace(/"/g, '&quot;');
 
@@ -43,13 +42,13 @@
     function armar(e) {
       const original = e.alta_original || e.ultima_alta || null, ant = original ? V.antiguedad(original, est.anio + '-12-31') : null, d = original ? V.diasDelAnio(original, est.anio) : null;
       const dif = !!(e.ultima_alta && e.alta_tango && e.ultima_alta !== e.alta_tango);
-      return { ...e, original, grupo: V.grupoDe(e.departamento), deptoTxt: DEPTO[e.departamento] || e.departamento || '', ant, dias: d ? d.dias : null, prop: !!(d && d.proporcional), dif, activo: !e.fecha_egreso };
+      return { ...e, original, grupo: PE.grupoDe(e, est.cats), deptoTxt: PE.deptoTxt(e.departamento), ant, dias: d ? d.dias : null, prop: !!(d && d.proporcional), dif, activo: !e.fecha_egreso };
     }
     async function cargar() {
       $('lg-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       try {
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
-        est.filas = await traerTodo(sb, 'rrhh_empleados', '*', ['legajo']);
+        est.filas = await traerTodo(sb, 'rrhh_empleados', '*', ['legajo']); est.cats = await PE.cargarCategorias(sb);   // el grupo sale de la categoría, igual que en la pantalla Categorías
         est.hayColumnas = est.filas.length ? 'alta_original' in est.filas[0] : true;
       } catch (e) { $('lg-tabla').innerHTML = '<div class="empty">No pude cargar los legajos: ' + esc(e.message) + '</div>'; return; }
       pintar();
@@ -62,7 +61,7 @@
       const cols = [
         { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 52, fijo: true, texto: f => String(f.legajo) },
         { k: 'nombre', titulo: 'Persona', cls: 'izq', sticky: true, min: 118, fijo: true, texto: f => nombreCorto(f.nombre), valor: f => f.nombre, html: f => '<span title="' + attr(f.nombre) + '">' + esc(nombreCorto(f.nombre)) + '</span>' },
-        { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 74, fijo: true, texto: f => (f.grupo === 'operario' ? 'Operario' : f.grupo === 'administrativo' ? 'Admin.' : '—'), html: f => '<span title="' + attr(f.deptoTxt) + '">' + (f.grupo === 'operario' ? 'Operario' : f.grupo === 'administrativo' ? 'Admin.' : '—') + '</span>' },
+        { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 74, fijo: true, texto: f => PE.grupoTxt(f.grupo), html: f => '<span title="' + attr(f.deptoTxt) + '">' + esc(PE.grupoTxt(f.grupo) || '—') + '</span>' },
         { k: 'deptoTxt', titulo: 'Departamento', cls: 'izq', min: 112, fijo: true, texto: f => f.deptoTxt },
         { k: 'alta_original', titulo: 'Alta\noriginal', cls: 'izq', min: 76, fijo: true, texto: f => (f.alta_original && f.ultima_alta && f.alta_original !== f.ultima_alta ? dmyc(f.alta_original) : ''), valor: f => f.original || '' },
         { k: 'ultima_alta', titulo: 'Última\nalta', cls: 'izq', min: 76, fijo: true, texto: f => dmyc(f.ultima_alta), valor: f => f.ultima_alta || '',
