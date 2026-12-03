@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const GRUPOS = { operario: 'Escala Operarios', administrativo: 'Escala Administrativos', nqn: 'NQN' };
+  const GRUPOS = { operario: 'Escala Operarios', administrativo: 'Escala Administrativos', nqn: 'Escala Neuquén' };
     const nomMes = p => MESES[+p.slice(5) - 1] + ' ' + p.slice(2, 4);
   const fmt = (n, d) => n == null || !Number.isFinite(n) ? '' : n.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
   const mon = v => v == null || !Number.isFinite(v) ? '' : '$' + fmt(v, 2);   // pesos siempre con dos decimales
