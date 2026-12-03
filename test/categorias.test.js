@@ -62,3 +62,19 @@ test('validarCategoria: código, descripción, grupo y sistema', () => {
   assert.ok(C.validarCategoria({ codigo: 'A', descripcion: 'Algo', grupo: 'otro', en_recibo: true }).some(e => /grupo/.test(e)));
   assert.ok(C.validarCategoria({ codigo: 'A', descripcion: 'Algo' }).some(e => /sistema/.test(e)));
 });
+
+const MIX = [{ recibo: 'OFI', efectivo: 'INTERMED1', grupo: 'operario', familia: 'Oficial', activa: true }, { recibo: 'INT I', efectivo: 'INT I', grupo: 'administrativo', familia: 'Administrativo', activa: true },
+  { recibo: 'MOF', efectivo: '', grupo: 'operario', familia: 'Operario', activa: true }, { recibo: 'SPROY2', efectivo: 'SUPERV1', grupo: 'operario', familia: 'Supervisor', activa: false }];
+test('mix: la persona toma grupo y familia de su combinación', () => {
+  const p = { categoria_recibo: 'ofi', categoria_efectivo: 'INTERMED1' };
+  assert.equal(C.mixDe(p, MIX).familia, 'Oficial'); assert.equal(C.mixDe({ categoria_recibo: 'OFI', categoria_efectivo: 'X' }, MIX), null); assert.equal(C.mixDe({}, MIX), null);
+  assert.equal(C.grupoDe({ categoria_recibo: 'INT I', categoria_efectivo: 'INT I' }, CAT, MIX), 'administrativo');
+  assert.equal(C.familiaDe({ categoria_recibo: 'XX', categoria_efectivo: 'OFI' }, CAT, MIX), 'Oficial');      // sin combinación en el mix: cae al catálogo, como antes
+});
+test('estadoDe con mix: «No aplica» no avisa; combinación fuera del mix o inactiva, sí', () => {
+  assert.deepEqual(C.estadoDe({ categoria_recibo: 'OFI', categoria_efectivo: 'INTERMED1' }, [{ codigo: 'OFI', activa: true }, { codigo: 'INTERMED1', activa: true }], MIX), []);
+  assert.deepEqual(C.estadoDe({ categoria_recibo: 'MOF', categoria_efectivo: '' }, [{ codigo: 'MOF', activa: true }], MIX), []);
+  assert.deepEqual(C.estadoDe({ categoria_recibo: 'OFI', categoria_efectivo: 'SUPERV1' }, [{ codigo: 'OFI', activa: true }, { codigo: 'SUPERV1', activa: true }], MIX), ['La combinación OFI · SUPERV1 no está en el mix']);
+  assert.deepEqual(C.estadoDe({ categoria_recibo: 'SPROY2', categoria_efectivo: 'SUPERV1' }, [{ codigo: 'SPROY2', activa: true }, { codigo: 'SUPERV1', activa: true }], MIX), ['La combinación SPROY2 · SUPERV1 está inactiva']);
+  assert.deepEqual(C.estadoDe({ categoria_recibo: 'MOF', categoria_efectivo: '' }, [{ codigo: 'MOF', activa: true }]), ['Falta la de efectivo']);     // sin mix: igual que antes
+});

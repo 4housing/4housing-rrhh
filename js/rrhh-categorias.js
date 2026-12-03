@@ -3,8 +3,9 @@
    · codigo(s)                         — normaliza un código de categoría de Tango («SPROC2 » → «SPROC2», «coo i» → «COO I»).
    · leerLegajos(matriz)               — hoja «Legajos» de Tango → { filas:[{legajo, categoria, convenio, egreso}], errores }. Solo guarda legajo y categoría: NINGÚN dato personal.
    · etiqueta(recibo, efectivo)        — «SPROY2 · SUPERV1» en una sola columna (si son iguales, una sola; si falta una, «—»).
-   · familiaDe(persona, catalogo)      — la familia de la categoría de recibo y, si no tiene, la de efectivo.
-   · grupoDe(persona, catalogo)        — operario / administrativo / dirección según el catálogo (recibo primero).
+   · mixDe(persona, mix)               — la combinación recibo + efectivo de la persona dentro del mix (rrhh_categoria_mix), o null.
+   · familiaDe(persona, catalogo, mix) — la familia de la combinación del mix; si no está, la de la categoría de recibo y, si no tiene, la de efectivo.      — la familia de la categoría de recibo y, si no tiene, la de efectivo.
+   · grupoDe(persona, catalogo, mix)   — operario / administrativo / dirección según el catálogo (recibo primero).
    · proponer(personas, leido, campo)  — qué cambiaría al cargar las categorías que leyó de Tango (solo legajos que ya están en el padrón).
    · estadoDe(persona, catalogo)       — avisos: sin categoría, categoría fuera del catálogo o marcada «NO USAR».
    · validarCategoria(c)               — errores de una categoría del catálogo antes de guardarla.
@@ -41,11 +42,19 @@
     if (e) return '— · ' + e;
     return '—';
   }
-  function familiaDe(p, catalogo) {
+  /** La combinación (recibo + efectivo) de la persona dentro del mix, o null. mix: [{ recibo, efectivo, grupo, familia, activa }]. */
+  function mixDe(p, mix) {
+    const r = codigo(p.categoria_recibo), e = codigo(p.categoria_efectivo);
+    if (!r && !e) return null;
+    return (mix || []).find(x => codigo(x.recibo) === r && codigo(x.efectivo) === e) || null;
+  }
+  function familiaDe(p, catalogo, mix) {
+    const x = mixDe(p, mix); if (x && x.familia) return x.familia;
     const m = mapa(catalogo), r = m.get(codigo(p.categoria_recibo)), e = m.get(codigo(p.categoria_efectivo));
     return (r && r.familia) || (e && e.familia) || '';
   }
-  function grupoDe(p, catalogo) {
+  function grupoDe(p, catalogo, mix) {
+    const x = mixDe(p, mix); if (x && x.grupo) return x.grupo;
     const m = mapa(catalogo), r = m.get(codigo(p.categoria_recibo)), e = m.get(codigo(p.categoria_efectivo));
     return (r && r.grupo) || (e && e.grupo) || '';
   }
@@ -62,15 +71,20 @@
     return { cambios, sinPadron };
   }
 
-  function estadoDe(p, catalogo) {
-    const m = mapa(catalogo), av = [];
+  /** mix (opcional): si la combinación de la persona está en el mix, «No aplica» (vacío) no es un aviso y una combinación inactiva sí; si no está, se avisa. */
+  function estadoDe(p, catalogo, mix) {
+    const m = mapa(catalogo), av = [], x = mixDe(p, mix);
     const r = codigo(p.categoria_recibo), e = codigo(p.categoria_efectivo);
     if (!r && !e) return ['Sin categoría'];
+    if (mix && mix.length) {
+      if (x && !x.activa) av.push('La combinación ' + etiqueta(r, e) + ' está inactiva');
+      else if (!x && r && e) av.push('La combinación ' + etiqueta(r, e) + ' no está en el mix');
+    }
     for (const [cod, sis] of [[r, 'recibo'], [e, 'efectivo']]) {
-      if (!cod) { av.push('Falta la de ' + sis); continue; }
+      if (!cod) { if (!x) av.push('Falta la de ' + sis); continue; }
       const c = m.get(cod);
       if (!c) av.push(cod + ' no está en el catálogo');
-      else if (!c.activa) av.push(cod + ' está marcada «NO USAR»');
+      else if (!c.activa && !(x && x.activa)) av.push(cod + ' está marcada «NO USAR»');
     }
     return av;
   }
@@ -85,5 +99,5 @@
     return e;
   }
 
-  return { GRUPOS, FAMILIAS, codigo, leerLegajos, etiqueta, familiaDe, grupoDe, proponer, estadoDe, validarCategoria };
+  return { GRUPOS, FAMILIAS, codigo, leerLegajos, etiqueta, mixDe, familiaDe, grupoDe, proponer, estadoDe, validarCategoria };
 });
