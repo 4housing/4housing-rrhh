@@ -33,11 +33,12 @@
 
     $main.innerHTML = `
       <div class="barra">
-        <button type="button" class="btn" data-tab="pedidos">Pedidos</button> <button type="button" class="btn sec" data-tab="saldos">Saldos y control</button>
+        <button type="button" class="btn" data-tab="pedidos">Pedidos</button> <button type="button" class="btn sec" data-tab="saldos">Saldos y control</button> <button type="button" class="btn sec" data-tab="plan">Plan anual</button>
         <span class="sp"></span><button type="button" class="btn sec" id="va-xlsx">Exportar la tabla a Excel</button>
       </div>
       <div id="va-form"></div><div class="est" id="va-msg" style="margin:8px 0"></div><div id="va-tabla"></div><div id="va-panel"></div>`;
     const msg = (t, c) => { const e = $('va-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
+    const plan = root.RRHHVistaVacPlan && root.RRHHVacPlan ? root.RRHHVistaVacPlan.crear({ sb, esc, Tabla, XLSX, V, P: root.RRHHVacPlan, est, $, msg, traer: traerTodo, puedeEditar }) : null;   // solapa «Plan anual» (js/rrhh-vista-vac-plan.js)
 
     async function cargar() {
       $('va-tabla').innerHTML = '<div class="empty">Cargando…</div>';
@@ -116,6 +117,7 @@
     }
     function pintar() {
       document.querySelectorAll('[data-tab]').forEach(b => { b.className = 'btn' + (b.dataset.tab === est.vista ? '' : ' sec'); });
+      if (est.vista === 'plan') { if (plan) plan.pintar(); else { $('va-form').innerHTML = ''; $('va-panel').innerHTML = ''; $('va-tabla').innerHTML = '<div class="empty">Falta cargar js/rrhh-vac-plan.js y js/rrhh-vista-vac-plan.js.</div>'; } return; }
       pintarForm(); montarCombos(); $('va-panel').innerHTML = '';
       if (est.vista === 'pedidos') {
         const cols = [
@@ -204,10 +206,10 @@
     });
 
     $('va-xlsx').addEventListener('click', () => {
-      if (!est.grid || !est.cols) return;
+      if (!est.grid || !est.cols) { msg('Para exportar, usá la vista «Tabla».', 'av'); return; }
       const L = Tabla._logica, cols = est.cols.filter(c => c.titulo);
       const aoa = [cols.map(c => L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => cols.map(c => L.textoDe(c, f))));
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.vista === 'pedidos' ? 'Pedidos' : 'Saldos'); XLSX.writeFile(wb, est.vista === 'pedidos' ? 'vacaciones_pedidos.xlsx' : 'vacaciones_saldos.xlsx');
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.vista === 'pedidos' ? 'Pedidos' : est.vista === 'plan' ? 'Plan' : 'Saldos'); XLSX.writeFile(wb, est.vista === 'pedidos' ? 'vacaciones_pedidos.xlsx' : est.vista === 'plan' ? 'vacaciones_plan.xlsx' : 'vacaciones_saldos.xlsx');
     });
     await cargar();
   }

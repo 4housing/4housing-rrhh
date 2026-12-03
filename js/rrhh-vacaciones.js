@@ -129,13 +129,15 @@
   const diasPorAntiguedad = a => (ESCALA_LEY.find(t => !masQue(a, t.hasta)) || ESCALA_LEY[ESCALA_LEY.length - 1]).dias;
   /**
    * Días que corresponden en un año para quien ingresó en `alta` (la alta original, con la antigüedad reconocida).
-   * Si el año de ingreso es ese mismo año: proporcional, 1 día por cada 20 días corridos trabajados hasta el 31/12 (lo que RRHH aplica; a verificar si cuenta corridos o hábiles).
+   * Si el año de ingreso es ese mismo año: si trabajó al menos la mitad del año corresponde la escala completa; si trabajó menos, proporcional, 1 día por cada 20 días
+   * corridos trabajados hasta el 31/12 (arts. 150 y 151 de la LCT tal como los entendemos; la mitad del año se mide en días corridos, no hábiles: a validar con el contador).
    * → { dias, antiguedad, proporcional } o null si todavía no había ingresado.
    */
   function diasDelAnio(alta, anio) {
     const fin = anio + '-12-31', a = antiguedad(alta, fin);
     if (!a) return null;
-    if (partes(alta)[0] === anio) return { dias: Math.floor((a.totalDias + 1) / 20), antiguedad: a, proporcional: true };
+    const trabajados = a.totalDias + 1, delAnio = Math.round((Date.UTC(anio, 11, 31) - Date.UTC(anio, 0, 1)) / 86400000) + 1;
+    if (partes(alta)[0] === anio && trabajados * 2 < delAnio) return { dias: Math.floor(trabajados / 20), antiguedad: a, proporcional: true };
     return { dias: diasPorAntiguedad(a), antiguedad: a, proporcional: false };
   }
   /** Operario o administrativo según el departamento de Tango (01 Admin y Finanzas, 02 Comercial, 03 Técnica, 04 Compras y Logística = administrativos; 05 Operaciones = operarios). */
