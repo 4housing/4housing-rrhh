@@ -35,7 +35,7 @@
       <div class="barra" id="es-tabs"></div>
       <div class="est" id="es-est" style="margin-bottom:8px"></div><div id="es-barra"></div><div id="es-tabla" class="es-centro"></div><div id="es-tabla2" class="es-centro"></div><div id="es-panel"></div><p class="nota" id="es-nota"></p>`;
     const msg = (t, c) => { const e = $('es-est'); e.className = 'est ' + (c || ''); e.innerHTML = t || ''; };
-    const campos = () => est.grupo === 'operario' ? [['valor_hora', 'Valor hora']] : [['sueldo_recibo', 'Sueldo de recibo']];
+    const campos = () => est.grupo === 'operario' ? [['valor_hora', 'Valor hora']] : [['sueldo_recibo', 'Sueldo recibo (neto)']];
         const cierresDe = g => est.cierres.filter(c => c.grupo === g);
     const cerrado = (g, p) => cierresDe(g).some(c => c.periodo === p);
     const ultimoMes = g => { const m = est.escCat.filter(x => x.grupo === g).map(x => x.periodo).sort(); return m.length ? m[m.length - 1] : null; };
@@ -82,7 +82,7 @@
         const c1 = (k, extra) => Object.assign({ k, tipo: 'n', cls: a + (extra ? ' ' + extra : '') }, base);
         if (est.grupo === 'operario') cols.push(Object.assign(c1(p, 'mini'), { titulo: 'Valor\nhora', min: 92, valor: f => m.celda(f.categoria, p).valor, texto: f => mon(m.celda(f.categoria, p).valor) }),
           Object.assign(c1(p + '%'), { titulo: '%', min: 58, valor: f => m.celda(f.categoria, p).pct, texto: f => pc(m.celda(f.categoria, p).pct) }));
-        else cols.push(Object.assign(c1(p + 's', 'mini'), { titulo: 'Sueldo\nrecibo', min: 100, valor: f => n(f.categoria, p, 'sueldo_recibo'), texto: f => mon(n(f.categoria, p, 'sueldo_recibo')) }),
+        else cols.push(Object.assign(c1(p + 's', 'mini'), { titulo: 'Sueldo recibo\n(neto)', min: 100, valor: f => n(f.categoria, p, 'sueldo_recibo'), texto: f => mon(n(f.categoria, p, 'sueldo_recibo')) }),
           Object.assign(c1(p + 'c'), { titulo: 'Copar', min: 92, valor: f => n(f.categoria, p, 'copar'), texto: f => mon(n(f.categoria, p, 'copar')) }),
           Object.assign(c1(p + 't'), { titulo: 'Sueldo total\nneto', min: 104, valor: f => totalNeto(f.categoria, p), texto: f => mon(totalNeto(f.categoria, p)) }),
           Object.assign(c1(p + 'b'), { titulo: 'Bruto\nrecibo', min: 100, valor: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? null : v / 0.83; }, texto: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? '' : mon(v / 0.83); } }),
@@ -176,10 +176,10 @@
 
     /* ---------- actualizar ---------- */
     function abrirActualizar() {
-      const g = est.grupo, ult = ultimoMes(g); if (!ult) { msg('No hay una escala cargada para ' + GRUPOS[g].toLowerCase() + ': cargala primero con «Cargar escalas desde Excel…».', 'av'); return; }
+      const g = est.grupo, ult = ultimoMes(g); if (!ult) { msg('No hay una escala cargada para ' + (g === 'operario' ? 'operarios' : 'administrativos') + ': cargala primero con «Cargar escalas desde Excel…».', 'av'); return; }
       const w = G.ventanaIpc(est.idx, cierresDe(g).sort((a, b) => a.periodo.localeCompare(b.periodo)).pop() || null), nuevo = G.siguiente(ult), per = w.periodos || [];
       const opts = sel => per.map(p => '<option value="' + p + '"' + (p === sel ? ' selected' : '') + '>' + nomMes(p) + '</option>').join('');
-      $('es-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Actualizar la escala de ${esc(GRUPOS[g].toLowerCase())}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar panel</button></div><div class="card-b">
+      $('es-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Actualizar la escala de ${g === 'operario' ? 'operarios' : 'administrativos'}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar panel</button></div><div class="card-b">
         <div class="barra"><label>Mes nuevo<input type="month" id="ac-mes" value="${nuevo}"></label>
         ${g === 'operario' && PU ? '<label>Criterio<select id="ac-crit"><option value="uom">Paritaria UOM</option><option value="ipc">IPC de Compras</option></select></label>' : ''}
         <label id="ac-l-d">IPC desde (mes ya aplicado)<select id="ac-desde">${opts(w.desde)}</select></label>
@@ -222,7 +222,7 @@
       const cols = [{ k: 'categoria', titulo: 'Categoría', tipo: 'txt', sticky: true, min: 70, fijo: true }]
         .concat(op ? [{ k: 'anterior', titulo: nomMes(r.fuente), tipo: 'n', min: 70, texto: f => fmt(f.anterior, d) }, { k: 'valor_hora', titulo: 'Nuevo\nvalor hora', tipo: 'n', min: 90, valor: f => f.valor_hora, texto: f => fmt(f.valor_hora, d), html: f => inp('valor_hora', f.categoria, f.valor_hora) },
           { k: 'adicional', titulo: 'Adicional\npor hora', tipo: 'n', min: 80, valor: f => f.adicional, texto: f => fmt(f.adicional, d), html: f => inp('adicional', f.categoria, f.adicional) }, { k: 'presentismo', titulo: 'Presentismo', tipo: 'n', min: 80, valor: f => f.presentismo, texto: f => fmt(f.presentismo, 2), html: f => inp('presentismo', f.categoria, f.presentismo) }]
-          : [{ k: 'anteriorSueldo', titulo: 'Sueldo\n' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorSueldo, 0) }, { k: 'sueldo_recibo', titulo: 'Nuevo\nsueldo recibo', tipo: 'n', min: 95, valor: f => f.sueldo_recibo, texto: f => fmt(f.sueldo_recibo, 0), html: f => inp('sueldo_recibo', f.categoria, f.sueldo_recibo) },
+          : [{ k: 'anteriorSueldo', titulo: 'Sueldo recibo (neto)\n' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorSueldo, 0) }, { k: 'sueldo_recibo', titulo: 'Nuevo sueldo recibo\n(neto)', tipo: 'n', min: 95, valor: f => f.sueldo_recibo, texto: f => fmt(f.sueldo_recibo, 0), html: f => inp('sueldo_recibo', f.categoria, f.sueldo_recibo) },
             { k: 'anteriorCopar', titulo: 'Copar\n' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorCopar, 0) }, { k: 'copar', titulo: 'Nuevo\ncopar', tipo: 'n', min: 90, valor: f => f.copar, texto: f => fmt(f.copar, 0), html: f => inp('copar', f.categoria, f.copar) }]);
       const grid = Tabla.crear({ el: $('ac-tabla'), id: 'escalas-propuesta-v1-' + g, compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length].concat(cols.slice(1).map(() => '')) });
       grid.render(r.filas);
@@ -235,7 +235,7 @@
       for (const f of filas) for (const inp of document.querySelectorAll('#ac-tabla input[data-cat]')) if (inp.dataset.cat === f.categoria) f[inp.dataset.k] = aNum(inp.value);
       const campoPrincipal = p.grupo === 'operario' ? 'valor_hora' : 'sueldo_recibo';
       const mal = filas.filter(f => !(f[campoPrincipal] > 0)); if (mal.length) { m.className = 'est mal'; m.textContent = 'Revisá los valores nuevos de: ' + mal.map(f => f.categoria).join(', '); return; }
-      if (!confirm('Vas a cerrar ' + nomMes(p.mes) + ' de la escala de ' + GRUPOS[p.grupo].toLowerCase() + ' con ' + fmt(p.pct, 2) + ' %.\n\nUn mes cerrado ya no se puede modificar. ¿Aprobar?')) return;
+      if (!confirm('Vas a cerrar ' + nomMes(p.mes) + ' de la escala de ' + (p.grupo === 'operario' ? 'operarios' : 'administrativos') + ' con ' + fmt(p.pct, 2) + ' %.\n\nUn mes cerrado ya no se puede modificar. ¿Aprobar?')) return;
       const d = esUom() ? '' : $('ac-desde').value, h = esUom() ? '' : $('ac-hasta').value;
       m.className = 'est'; m.textContent = 'Guardando…';
       const { error } = await sb.rpc('rrhh_escala_cerrar', { p_grupo: p.grupo, p_periodo: p.mes, p_filas: filas, p_pct: p.pct, p_ipc_desde: d ? G.ipcDePeriodo(d) : null, p_ipc_hasta: h ? G.ipcDePeriodo(h) : null, p_redondeo: p.red, p_nota: ($('ac-nota').value || '').trim() || (esUom() ? 'Paritaria UOM · ' + PU.pctDeMes(p.mes).acta : null) });
