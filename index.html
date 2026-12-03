@@ -265,7 +265,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-novedades.js"></script>
 <script src="js/rrhh-vacaciones.js"></script>
 <script src="js/rrhh-vista-vacaciones.js"></script>
-<script src="js/rrhh-vista-legajos.js"></script>
+<script src="js/rrhh-legajos-tango.js"></script><script src="js/rrhh-vista-legajos.js"></script>
 <script src="js/rrhh-categorias.js"></script><script src="js/rrhh-persona.js"></script>
 <script src="js/rrhh-vista-categorias.js"></script>
 <script src="js/rrhh-importador.js"></script>
@@ -360,8 +360,8 @@ const VISTAS = {
   escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Paritaria: RRHHParitariaUOM, Tabla: RRHHTabla, titulo }),
   escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
-  legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
-  categorias: () => RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat: RRHHCategorias, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
+  legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
+  categorias: () => RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat: RRHHCategorias, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
   vacaciones: () => RRHHVistaVacaciones.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
   novedades: () => RRHHVistaNovedades.montar({ sb, $main, esc, PERM, XLSX, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
   fichadas: () => RRHHVistaFichadas.montar({ sb, $main, esc, PERM, XLSX, Fichadas: RRHHFichadas, Novedades: RRHHNovedades, Tabla: RRHHTabla, titulo }),
@@ -413,6 +413,7 @@ async function leerExcel(file, tipo){
   for (const n of wb.SheetNames){
     if (RRHHImportador.esHojaDerivada(n)) continue;                  // Project, Resumen, SUSS… del Excel de control no son informes
     const m = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
+    if (tipo === 'padron' && RRHHLegajosTango.esFormato(m)) return m;   // también acepta el export «Legajos» de Tango
     if (RRHHImportador.pareceInforme(m, tipo)) return m;
   }
   throw new Error('No encontré ninguna hoja con el formato de este informe.');
@@ -530,7 +531,7 @@ async function alElegir(ev){
   try {
     const m = await leerExcel(file, a.tipo);
     const R = RRHHImportador;
-    const res = a.tipo === 'resumen' ? R.parseResumen(m) : a.tipo === 'novedades' ? R.parseNovedades(m, { periodo: document.getElementById('periodo').value }) : R.parsePadron(m);
+    const res = a.tipo === 'resumen' ? R.parseResumen(m) : a.tipo === 'novedades' ? R.parseNovedades(m, { periodo: document.getElementById('periodo').value }) : (a.tipo === 'padron' && RRHHLegajosTango.esFormato(m)) ? (r => ({ ...r, advertencias: r.avisos, tango: true }))(RRHHLegajosTango.leer(m)) : R.parsePadron(m);
     cargados[a.id] = { nombre: file.name, res, matriz: a.tipo === 'novedades' ? m : null };
     pintarArchivo(a.id, res);
   } catch (e) {
@@ -603,13 +604,15 @@ async function importar(){
     const res = cargados[a.id].res;
     // Esquema oficial: la liquidación y las novedades entran por funciones que reemplazan el lote completo en una transacción;
     // el padrón se guarda en rrhh_empleados (solo legajo, nombre y departamento: no pisa tipo de pago, sede ni vínculo).
-    const { error } = a.tipo === 'padron'
+    let error = null, extra = '';
+    if (res.tango){ try { const r = await RRHHLegajosTango.guardar(sb, res, 'Importación de Tango'); extra = ' · ' + r.cambios + ' cambios en el historial'; } catch (e) { error = { message: e.message }; } }
+    else ({ error } = a.tipo === 'padron'
       ? await sb.from('rrhh_empleados').upsert(res.filas, { onConflict: 'legajo' })
       : a.tipo === 'efectivo'
       ? await sb.rpc('rrhh_importar_efectivo', { p_periodo: periodo, p_archivo: cargados[a.id].nombre, p_filas: res.filas })
       : await sb.rpc(a.tipo === 'resumen' ? 'rrhh_importar_liquidacion' : 'rrhh_importar_novedades',
-                     { p_periodo: periodo, p_empresa: a.empresa, p_archivo: cargados[a.id].nombre, p_filas: res.filas });
-    lineas.push(error ? ['mal', a.etiqueta + ': ERROR · ' + error.message] : ['ok', a.etiqueta + ': ' + res.filas.length + ' filas importadas']);
+                     { p_periodo: periodo, p_empresa: a.empresa, p_archivo: cargados[a.id].nombre, p_filas: res.filas }));
+    lineas.push(error ? ['mal', a.etiqueta + ': ERROR · ' + error.message] : ['ok', a.etiqueta + ': ' + res.filas.length + ' filas importadas' + extra]);
     $r.innerHTML = lineas.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('');
     if (error) break;   // cada archivo es una transacción propia; reimportar es seguro
   }

@@ -19,7 +19,7 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Cat, Persona: PE, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Cat, Persona: PE, Tabla, titulo } = ctx, T = ctx.Tango || (typeof self !== 'undefined' ? self.RRHHLegajosTango : null);
     titulo('Categorías', 'Catálogo unificado y las dos categorías de cada persona (recibo y efectivo), con su departamento');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las categorías hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('config');
@@ -111,10 +111,12 @@
     async function guardarPersona(leg) {
       const m = $('ct-msg'); m.className = 'est'; m.textContent = 'Guardando…';
       try {
+        const antes = est.personas.find(x => x.legajo === Number(leg)) || {};
         const { data, error } = await sb.from('rrhh_empleados').update({ categoria_recibo: $('ct-rec').value || null, categoria_efectivo: $('ct-efe').value || null }).eq('legajo', Number(leg)).select();
         if (error) throw new Error(error.message);
         const i = est.personas.findIndex(x => x.legajo === Number(leg)); if (i >= 0 && data[0]) est.personas[i] = data[0];
-        const aviso = data[0] ? await asegurarMix(data[0]) : '';
+        let aviso = data[0] ? await asegurarMix(data[0]) : '';
+        if (T && data[0]) { const av = await T.registrar(sb, Number(leg), T.cambiosEdicion(antes, data[0], ['categoria_recibo', 'categoria_efectivo']), 'Manual (Categorías)'); if (av) aviso = (aviso ? aviso + ' ' : '') + av; }
         pintar(); if (aviso) msg(aviso, 'ok');
       } catch (e) { m.className = 'est mal'; m.textContent = 'No se pudo guardar: ' + e.message; }
     }
@@ -155,8 +157,10 @@
       a.className = 'est'; a.textContent = 'Aplicando…'; let n = 0;
       try {
         for (const x of lista) {
+          const previo = est.personas.find(p => p.legajo === x.legajo) || {};
           const { data, error } = await sb.from('rrhh_empleados').update({ [x.campo]: x.valor }).eq('legajo', x.legajo).select();
           if (error) throw new Error('legajo ' + x.legajo + ': ' + error.message);
+          if (T) await T.registrar(sb, x.legajo, T.cambiosEdicion(previo, { [x.campo]: x.valor }, [x.campo]), 'Importación de Tango (categorías)');
           const i = est.personas.findIndex(p => p.legajo === x.legajo); if (i >= 0 && data[0]) est.personas[i] = data[0]; n++;
         }
         est.leido = null; let nuevas = 0;
