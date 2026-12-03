@@ -101,9 +101,13 @@
         est.grid2.render(cats.map(c => { const ad = H.vigenteAdicional(est.adic || [], c, ult), r = H.vigente(est.escCat, 'operario', c, ult); return { categoria: c, acfa: ad ? Number(ad.adicional_hora) : null, pres: r && r.presentismo != null ? Number(r.presentismo) : null }; }));
         $('es-tabla2').insertAdjacentHTML('afterbegin', '<h3 style="margin:18px 0 6px;font-size:14px">ACFA y presentismo vigentes (' + ult.replace('-', '') + ')</h3>');
       }
+      // control de baches: meses sin valor entre el primero que tiene cada categoría y el último mes cargado del grupo
+      const hay = new Set(est.escCat.filter(x => x.grupo === est.grupo).map(x => x.categoria + '|' + x.periodo)), baches = [];
+      for (const c of G.ordenar(m.categorias, est.grupo)) { const ps = todos.filter(p => hay.has(c + '|' + p)), falt = ps.length ? todos.filter(p => p > ps[0] && !hay.has(c + '|' + p)) : []; if (falt.length) baches.push('<b>' + esc(c) + '</b>: ' + falt.map(p => p.replace('-', '')).join(', ')); }
       const uc = cierresDe(est.grupo).map(c => c.periodo).sort().pop(), ult = ultimoMes(est.grupo);
       $('es-nota').innerHTML = '<b>Cómo leerlo:</b> en operarios, cada mes tiene el valor hora (bruto UOM) y el <b>%</b> que subió contra el mes anterior; en administrativos, el sueldo de recibo, la coparticipación, el sueldo total neto (recibo + copar), el bruto de recibo (sueldo ÷ 0,83) y el % de variación del total. El 🔒 marca un mes <b>cerrado</b> (aprobado por RRHH: ya no se puede modificar). '
         + (ult ? 'Último mes cargado: <b>' + nomMes(ult) + '</b>' + (uc ? ' · último cierre: <b>' + nomMes(uc) + '</b>' : ' · todavía no se cerró ningún mes desde acá') + '. ' : '')
+        + (baches.length ? '<br><span style="color:#9a6a12"><b>Meses sin valor cargado</b> (celdas en blanco): ' + baches.join(' · ') + '. Cargalos con «Cargar escalas desde Excel…».</span><br>' : '')
         + 'Los meses anteriores a este sistema se cargaron desde el Excel y quedan como historia aunque no tengan 🔒.' + (puedeEditar ? '' : ' Para actualizar hace falta permiso de «Editar» en «Costos».');
     }
 
@@ -178,9 +182,12 @@
     function abrirActualizar() {
       const g = est.grupo, ult = ultimoMes(g); if (!ult) { msg('No hay una escala cargada para ' + (g === 'operario' ? 'operarios' : 'administrativos') + ': cargala primero con «Cargar escalas desde Excel…».', 'av'); return; }
       const w = G.ventanaIpc(est.idx, cierresDe(g).sort((a, b) => a.periodo.localeCompare(b.periodo)).pop() || null), nuevo = G.siguiente(ult), per = w.periodos || [];
+      const mesesBase = [...new Set(est.escCat.filter(x => x.grupo === g).map(x => x.periodo))].sort();
       const opts = sel => per.map(p => '<option value="' + p + '"' + (p === sel ? ' selected' : '') + '>' + nomMes(p) + '</option>').join('');
       $('es-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Actualizar la escala de ${g === 'operario' ? 'operarios' : 'administrativos'}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar panel</button></div><div class="card-b">
         <div class="barra"><label>Mes nuevo<input type="month" id="ac-mes" value="${nuevo}"></label>
+        <label>Calcular sobre<select id="ac-base"><option value="ant">El último mes cargado (${esc(nomMes(ult))})</option><option value="fijo">Un mes base fijo</option></select></label>
+        <label id="ac-l-mb" hidden>Mes base<select id="ac-mbase">${mesesBase.map(p => '<option value="' + p + '"' + (p === ult ? ' selected' : '') + '>' + nomMes(p) + '</option>').join('')}</select></label>
         ${g === 'operario' && PU ? '<label>Criterio<select id="ac-crit"><option value="uom">Paritaria UOM</option><option value="ipc">IPC de Compras</option></select></label>' : ''}
         <label id="ac-l-d">IPC desde (mes ya aplicado)<select id="ac-desde">${opts(w.desde)}</select></label>
         <label id="ac-l-h">IPC hasta<select id="ac-hasta">${opts(w.hasta)}</select></label>
@@ -199,7 +206,7 @@
       const r = PU.pctDeMes($('ac-mes').value);
       if (!r.cubierto) { $('ac-pct').value = ''; $('ac-ipc').innerHTML = '<b>Este mes no está en el ' + esc(r.acta) + '.</b> Cuando UOM firme una paritaria nueva, escribí el % de su primer tramo a mano (o elegí el criterio IPC).'; return; }
       $('ac-pct').value = fmt(r.pct * 100, 2);
-      $('ac-ipc').innerHTML = '<b>Paritaria UOM (' + esc(r.acta) + '): ' + (r.tramo ? 'este mes arranca un tramo con ' + fmt(r.pct * 100, 2) + ' %' : 'este mes no tiene aumento: los valores se mantienen') + '.</b> UOM aplica el mismo % a todas las categorías (los básicos de la planilla del acta); LIM y los supervisores acompañan con ese mismo %. Es una propuesta: podés cambiar el % o cada valor.';
+      $('ac-ipc').innerHTML = '<b>Paritaria UOM (' + esc(r.acta) + '): ' + (r.tramo ? 'este mes arranca un tramo con ' + fmt(r.pct * 100, 2) + ' %' : 'este mes no tiene aumento: los valores se mantienen') + '.</b> UOM aplica el mismo % a todas las categorías (los básicos de la planilla del acta); LIM y los supervisores acompañan con ese mismo %. Es una propuesta: podés cambiar el % o cada valor. Si el acta fija el aumento sobre un mes base (por ejemplo «3 % sobre julio»), elegí «Un mes base fijo» y escribí el % acumulado desde ese mes.';
     }
     function ipcCambio() {
       const d = $('ac-desde').value, h = $('ac-hasta').value, a = d && h ? G.acumulado(est.idx, d, h) : null;
@@ -215,7 +222,9 @@
       if (!/^\d{4}-\d{2}$/.test(mes)) { m.className = 'est mal'; m.textContent = 'Elegí el mes nuevo.'; return; }
       if (pct == null) { m.className = 'est mal'; m.textContent = 'Escribí el % a aplicar.'; return; }
       if (cerrado(g, mes)) { m.className = 'est mal'; m.textContent = nomMes(mes) + ' ya está cerrado: no se puede volver a calcular.'; return; }
-      const ult = ultimoMes(g), r = H.proponerMes({ escCat: est.escCat, adic: est.adic, grupo: g, mes, pct: pct / 100, unidad: red > 0 ? red : 0, base: 'mes', mesBase: ult });
+      const ult = ultimoMes(g), baseFija = !!$('ac-base') && $('ac-base').value === 'fijo';
+      if (baseFija && !($('ac-mbase').value < mes)) { m.className = 'est mal'; m.textContent = 'El mes base tiene que ser anterior al mes nuevo.'; return; }
+      const r = H.proponerMes({ escCat: est.escCat, adic: est.adic, grupo: g, mes, pct: pct / 100, unidad: red > 0 ? red : 0, base: 'mes', mesBase: baseFija ? $('ac-mbase').value : ult });
       est.prop = { grupo: g, mes, pct, red: red > 0 ? red : (g === 'operario' ? 0.01 : 1000), filas: r.filas, fuente: r.fuente };
       if (r.sinFuente.length) { m.className = 'est av'; m.textContent = 'Sin valor en ' + nomMes(r.fuente) + ' (no se calculan): ' + r.sinFuente.join(', '); }
       const op = g === 'operario', d = 2, inp = (k, c, v) => '<input type="text" data-k="' + k + '" data-cat="' + attr(c) + '" value="' + fmt(v, d) + '" size="10" style="text-align:right" inputmode="decimal">';
@@ -253,7 +262,7 @@
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Escala ' + GRUPOS[est.grupo]); XLSX.writeFile(wb, 'escala_' + est.grupo + '_' + est.campo + '.xlsx');
       }
     });
-    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-crit' || (ev.target.id === 'ac-mes' && esUom())) { critCambio(); if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
+    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-base') { $('ac-l-mb').hidden = $('ac-base').value !== 'fijo'; if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-mbase') { if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-crit' || (ev.target.id === 'ac-mes' && esUom())) { critCambio(); if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
     $('es-panel').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-c]'); if (!b) return; const c = b.dataset.c;
       if (c === 'cerrar') { $('es-panel').innerHTML = ''; est.prop = null; } else if (c === 'calcular') calcular(); else if (c === 'aprobar') aprobar(); else if (c === 'leerxl') leerExcel(); else if (c === 'aplicarxl') aplicarExcel();
