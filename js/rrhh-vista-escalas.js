@@ -24,7 +24,7 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Hist: H, Grilla: G, Excel: EX, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Hist: H, Grilla: G, Excel: EX, Paritaria: PU, Tabla, titulo } = ctx;
     titulo('Escalas salariales', 'Evolución mes a mes por categoría, IPC de Compras y actualización con cierre mensual');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver las escalas hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos');
@@ -176,19 +176,30 @@
 
     /* ---------- actualizar ---------- */
     function abrirActualizar() {
-      const g = est.grupo, ult = ultimoMes(g); if (!ult) { msg('No hay una escala cargada para ' + GRUPOS[g].toLowerCase() + ': cargala primero desde el Excel (Escalas individuales).', 'av'); return; }
+      const g = est.grupo, ult = ultimoMes(g); if (!ult) { msg('No hay una escala cargada para ' + GRUPOS[g].toLowerCase() + ': cargala primero con «Cargar escalas desde Excel…».', 'av'); return; }
       const w = G.ventanaIpc(est.idx, cierresDe(g).sort((a, b) => a.periodo.localeCompare(b.periodo)).pop() || null), nuevo = G.siguiente(ult), per = w.periodos || [];
       const opts = sel => per.map(p => '<option value="' + p + '"' + (p === sel ? ' selected' : '') + '>' + nomMes(p) + '</option>').join('');
       $('es-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Actualizar la escala de ${esc(GRUPOS[g].toLowerCase())}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar panel</button></div><div class="card-b">
         <div class="barra"><label>Mes nuevo<input type="month" id="ac-mes" value="${nuevo}"></label>
-        <label>IPC desde (mes ya aplicado)<select id="ac-desde">${opts(w.desde)}</select></label>
-        <label>IPC hasta<select id="ac-hasta">${opts(w.hasta)}</select></label>
+        ${g === 'operario' && PU ? '<label>Criterio<select id="ac-crit"><option value="uom">Paritaria UOM</option><option value="ipc">IPC de Compras</option></select></label>' : ''}
+        <label id="ac-l-d">IPC desde (mes ya aplicado)<select id="ac-desde">${opts(w.desde)}</select></label>
+        <label id="ac-l-h">IPC hasta<select id="ac-hasta">${opts(w.hasta)}</select></label>
         <label>% a aplicar<input type="text" id="ac-pct" size="7" inputmode="decimal"></label>
         <label>Redondeo<input type="text" id="ac-red" size="7" value="${g === 'operario' ? '0,01' : '1000'}" inputmode="decimal"></label>
         <button type="button" class="btn sec" data-c="calcular">Calcular</button></div>
         <p class="nota" id="ac-ipc"></p><div class="est" id="ac-msg"></div><div id="ac-tabla"></div><div id="ac-acc"></div></div></div>`;
-      est.alDia = !!w.alDia; ipcCambio(); if ($('ac-pct').value) calcular();
+      est.alDia = !!w.alDia; if ($('ac-crit') && !PU.pctDeMes(nuevo).cubierto) $('ac-crit').value = 'ipc'; critCambio(); if ($('ac-pct').value) calcular();
       $('es-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    const esUom = () => !!$('ac-crit') && $('ac-crit').value === 'uom';
+    /** operarios: el % sale del acta de la paritaria UOM (mismo % para todas las categorías); si no, del IPC */
+    function critCambio() {
+      const u = esUom(); ['ac-l-d', 'ac-l-h'].forEach(i => { $(i).hidden = u; });
+      if (!u) return ipcCambio();
+      const r = PU.pctDeMes($('ac-mes').value);
+      if (!r.cubierto) { $('ac-pct').value = ''; $('ac-ipc').innerHTML = '<b>Este mes no está en el ' + esc(r.acta) + '.</b> Cuando UOM firme una paritaria nueva, escribí el % de su primer tramo a mano (o elegí el criterio IPC).'; return; }
+      $('ac-pct').value = fmt(r.pct * 100, 2);
+      $('ac-ipc').innerHTML = '<b>Paritaria UOM (' + esc(r.acta) + '): ' + (r.tramo ? 'este mes arranca un tramo con ' + fmt(r.pct * 100, 2) + ' %' : 'este mes no tiene aumento: los valores se mantienen') + '.</b> UOM aplica el mismo % a todas las categorías (los básicos de la planilla del acta); LIM y los supervisores acompañan con ese mismo %. Es una propuesta: podés cambiar el % o cada valor.';
     }
     function ipcCambio() {
       const d = $('ac-desde').value, h = $('ac-hasta').value, a = d && h ? G.acumulado(est.idx, d, h) : null;
@@ -209,10 +220,10 @@
       if (r.sinFuente.length) { m.className = 'est av'; m.textContent = 'Sin valor en ' + nomMes(r.fuente) + ' (no se calculan): ' + r.sinFuente.join(', '); }
       const op = g === 'operario', d = 2, inp = (k, c, v) => '<input type="text" data-k="' + k + '" data-cat="' + attr(c) + '" value="' + fmt(v, d) + '" size="10" style="text-align:right" inputmode="decimal">';
       const cols = [{ k: 'categoria', titulo: 'Categoría', tipo: 'txt', sticky: true, min: 70, fijo: true }]
-        .concat(op ? [{ k: 'anterior', titulo: nomMes(r.fuente), tipo: 'n', min: 70, texto: f => fmt(f.anterior, d) }, { k: 'valor_hora', titulo: 'Nuevo<br>valor hora', tipo: 'n', min: 90, valor: f => f.valor_hora, texto: f => fmt(f.valor_hora, d), html: f => inp('valor_hora', f.categoria, f.valor_hora) },
-          { k: 'adicional', titulo: 'Adicional<br>por hora', tipo: 'n', min: 80, valor: f => f.adicional, texto: f => fmt(f.adicional, d), html: f => inp('adicional', f.categoria, f.adicional) }, { k: 'presentismo', titulo: 'Presentismo', tipo: 'n', min: 80, valor: f => f.presentismo, texto: f => fmt(f.presentismo, 2), html: f => inp('presentismo', f.categoria, f.presentismo) }]
-          : [{ k: 'anteriorSueldo', titulo: 'Sueldo<br>' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorSueldo, 0) }, { k: 'sueldo_recibo', titulo: 'Nuevo<br>sueldo recibo', tipo: 'n', min: 95, valor: f => f.sueldo_recibo, texto: f => fmt(f.sueldo_recibo, 0), html: f => inp('sueldo_recibo', f.categoria, f.sueldo_recibo) },
-            { k: 'anteriorCopar', titulo: 'Copar<br>' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorCopar, 0) }, { k: 'copar', titulo: 'Nuevo<br>copar', tipo: 'n', min: 90, valor: f => f.copar, texto: f => fmt(f.copar, 0), html: f => inp('copar', f.categoria, f.copar) }]);
+        .concat(op ? [{ k: 'anterior', titulo: nomMes(r.fuente), tipo: 'n', min: 70, texto: f => fmt(f.anterior, d) }, { k: 'valor_hora', titulo: 'Nuevo\nvalor hora', tipo: 'n', min: 90, valor: f => f.valor_hora, texto: f => fmt(f.valor_hora, d), html: f => inp('valor_hora', f.categoria, f.valor_hora) },
+          { k: 'adicional', titulo: 'Adicional\npor hora', tipo: 'n', min: 80, valor: f => f.adicional, texto: f => fmt(f.adicional, d), html: f => inp('adicional', f.categoria, f.adicional) }, { k: 'presentismo', titulo: 'Presentismo', tipo: 'n', min: 80, valor: f => f.presentismo, texto: f => fmt(f.presentismo, 2), html: f => inp('presentismo', f.categoria, f.presentismo) }]
+          : [{ k: 'anteriorSueldo', titulo: 'Sueldo\n' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorSueldo, 0) }, { k: 'sueldo_recibo', titulo: 'Nuevo\nsueldo recibo', tipo: 'n', min: 95, valor: f => f.sueldo_recibo, texto: f => fmt(f.sueldo_recibo, 0), html: f => inp('sueldo_recibo', f.categoria, f.sueldo_recibo) },
+            { k: 'anteriorCopar', titulo: 'Copar\n' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorCopar, 0) }, { k: 'copar', titulo: 'Nuevo\ncopar', tipo: 'n', min: 90, valor: f => f.copar, texto: f => fmt(f.copar, 0), html: f => inp('copar', f.categoria, f.copar) }]);
       const grid = Tabla.crear({ el: $('ac-tabla'), id: 'escalas-propuesta-v1-' + g, compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length].concat(cols.slice(1).map(() => '')) });
       grid.render(r.filas);
       $('ac-acc').innerHTML = '<div class="barra" style="margin-top:10px"><label>Nota (opcional)<input type="text" id="ac-nota" size="40" maxlength="200"></label><button type="button" class="btn" data-c="aprobar"' + (est.hayCierre ? '' : ' disabled') + '>Aprobar y cerrar ' + esc(nomMes(mes)) + '</button></div>'
@@ -225,9 +236,9 @@
       const campoPrincipal = p.grupo === 'operario' ? 'valor_hora' : 'sueldo_recibo';
       const mal = filas.filter(f => !(f[campoPrincipal] > 0)); if (mal.length) { m.className = 'est mal'; m.textContent = 'Revisá los valores nuevos de: ' + mal.map(f => f.categoria).join(', '); return; }
       if (!confirm('Vas a cerrar ' + nomMes(p.mes) + ' de la escala de ' + GRUPOS[p.grupo].toLowerCase() + ' con ' + fmt(p.pct, 2) + ' %.\n\nUn mes cerrado ya no se puede modificar. ¿Aprobar?')) return;
-      const d = $('ac-desde').value, h = $('ac-hasta').value;
+      const d = esUom() ? '' : $('ac-desde').value, h = esUom() ? '' : $('ac-hasta').value;
       m.className = 'est'; m.textContent = 'Guardando…';
-      const { error } = await sb.rpc('rrhh_escala_cerrar', { p_grupo: p.grupo, p_periodo: p.mes, p_filas: filas, p_pct: p.pct, p_ipc_desde: d ? G.ipcDePeriodo(d) : null, p_ipc_hasta: h ? G.ipcDePeriodo(h) : null, p_redondeo: p.red, p_nota: ($('ac-nota').value || '').trim() || null });
+      const { error } = await sb.rpc('rrhh_escala_cerrar', { p_grupo: p.grupo, p_periodo: p.mes, p_filas: filas, p_pct: p.pct, p_ipc_desde: d ? G.ipcDePeriodo(d) : null, p_ipc_hasta: h ? G.ipcDePeriodo(h) : null, p_redondeo: p.red, p_nota: ($('ac-nota').value || '').trim() || (esUom() ? 'Paritaria UOM · ' + PU.pctDeMes(p.mes).acta : null) });
       if (error) { m.className = 'est mal'; m.textContent = 'No se pudo cerrar: ' + error.message + (/function|schema cache/i.test(error.message) ? ' (¿se corrió sql/rrhh_28_escalas_cierre.sql?)' : ''); return; }
       est.prop = null; $('es-panel').innerHTML = ''; await cargar(); msg('Listo: ' + nomMes(p.mes) + ' quedó aprobado y cerrado.', 'ok');
     }
@@ -242,7 +253,7 @@
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Escala ' + GRUPOS[est.grupo]); XLSX.writeFile(wb, 'escala_' + est.grupo + '_' + est.campo + '.xlsx');
       }
     });
-    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
+    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-crit' || (ev.target.id === 'ac-mes' && esUom())) { critCambio(); if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
     $('es-panel').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-c]'); if (!b) return; const c = b.dataset.c;
       if (c === 'cerrar') { $('es-panel').innerHTML = ''; est.prop = null; } else if (c === 'calcular') calcular(); else if (c === 'aprobar') aprobar(); else if (c === 'leerxl') leerExcel(); else if (c === 'aplicarxl') aplicarExcel();
