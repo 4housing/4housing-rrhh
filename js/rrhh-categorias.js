@@ -14,7 +14,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHCategorias = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const GRUPOS = { operario: 'Operario', administrativo: 'Administrativo', direccion: 'Dirección' };
+  const GRUPOS = { operario: 'Operario', operario_nqn: 'Operario NQN', administrativo: 'Administrativo', direccion: 'Dirección' };   // operario_nqn: operarios de Neuquén (no cobran copar; su bono se define aparte)
   const FAMILIAS = ['Dirección', 'Administrativo', 'Operario', 'Oficial', 'Supervisor', 'Maestranza y limpieza'];
   const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const codigo = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toUpperCase();

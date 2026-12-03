@@ -78,3 +78,9 @@ test('estadoDe con mix: «No aplica» no avisa; combinación fuera del mix o ina
   assert.deepEqual(C.estadoDe({ categoria_recibo: 'SPROY2', categoria_efectivo: 'SUPERV1' }, [{ codigo: 'SPROY2', activa: true }, { codigo: 'SUPERV1', activa: true }], MIX), ['La combinación SPROY2 · SUPERV1 está inactiva']);
   assert.deepEqual(C.estadoDe({ categoria_recibo: 'MOF', categoria_efectivo: '' }, [{ codigo: 'MOF', activa: true }]), ['Falta la de efectivo']);     // sin mix: igual que antes
 });
+
+test('grupo Operario NQN: es un grupo válido y la persona lo toma de su combinación', () => {
+  assert.equal(C.GRUPOS.operario_nqn, 'Operario NQN');
+  assert.deepEqual(C.validarCategoria({ codigo: 'X', descripcion: 'Categoria de prueba', en_recibo: true, en_efectivo: true, grupo: 'operario_nqn' }), []);
+  assert.equal(C.grupoDe({ categoria_recibo: 'MOF', categoria_efectivo: 'MOFN' }, [], [{ recibo: 'MOF', efectivo: 'MOFN', grupo: 'operario_nqn', activa: true }]), 'operario_nqn');
+});
