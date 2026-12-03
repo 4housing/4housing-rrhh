@@ -159,6 +159,13 @@
     if (!out.filas.length) out.errores.push('La hoja no tiene valores.');
     return out;
   }
+  /** Presentismo vigente de una categoría de operarios: el del mes o el último anterior que tenga valor (un mes sin presentismo no corta la cadena) → { valor, periodo } o null. */
+  function presentismoVigente(filas, categoria, periodo) {
+    let mejor = null; const cat = clave(categoria);
+    for (const f of filas) if (f.grupo === 'operario' && f.presentismo != null && f.presentismo !== '' && Number.isFinite(Number(f.presentismo)) && clave(f.categoria) === cat && f.periodo <= periodo && (!mejor || f.periodo > mejor.periodo)) mejor = f;
+    return mejor ? { valor: Number(mejor.presentismo), periodo: mejor.periodo } : null;
+  }
+
   /** Adicional por hora vigente de una categoría: el del mes o el último anterior → fila o null. */
   function vigenteAdicional(filas, categoria, periodo) {
     let mejor = null; const c = clave(categoria);
@@ -180,8 +187,8 @@
     for (const c of cats) {
       const src = vigente(o.escCat, o.grupo, c, fuente); if (!src) { out.sinFuente.push(c); continue; }
       if (o.grupo === 'operario') {
-        const prev = vigente(o.escCat, 'operario', c, mesAnterior(o.mes)), ad = vigenteAdicional(o.adic || [], c, o.mes);
-        out.filas.push({ categoria: c, anterior: Number(src.valor_hora), valor_hora: redondear(Number(src.valor_hora) * f, u), adicional: ad ? Number(ad.adicional_hora) : null, presentismo: prev && prev.presentismo != null ? Number(prev.presentismo) : null });
+        const prev = presentismoVigente(o.escCat, c, mesAnterior(o.mes)), ad = vigenteAdicional(o.adic || [], c, o.mes);
+        out.filas.push({ categoria: c, anterior: Number(src.valor_hora), valor_hora: redondear(Number(src.valor_hora) * f, u), adicional: ad ? Number(ad.adicional_hora) : null, presentismo: prev ? prev.valor : null });
       } else out.filas.push({ categoria: c, anteriorSueldo: Number(src.sueldo_recibo), anteriorCopar: Number(src.copar) || 0, sueldo_recibo: redondear(Number(src.sueldo_recibo) * f, u), copar: redondear((Number(src.copar) || 0) * f, u) });
     }
     return out;
@@ -196,5 +203,5 @@
     const a = por.get(ini), b = por.get(fin); if (!(a > 0) || !(b > 0)) return null;
     return { pct: b / a - 1, desde: mesAnterior(mesAnterior(fin)), hasta: fin, base: a, final: b };
   }
-  return { ipcTrimestral, redondear, proponerMes, leerAacfa, vigenteAdicional, leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
+  return { ipcTrimestral, redondear, proponerMes, leerAacfa, vigenteAdicional, presentismoVigente, leerAdmin, leerUom, vigente, aPeriodo, clave, categoriaEscalaDeTango, mesAnterior, leerCatalogoTango, traducir, controlTango };
 });

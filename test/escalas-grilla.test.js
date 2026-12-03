@@ -57,3 +57,18 @@ test('unificar: administrativos con código de recibo y de efectivo son una sola
   assert.equal(r.find(x => x.grupo === 'operario').categoria, 'OFIE');
   assert.equal(G.unificar([f('administrativo', 'X', '2025-04', 1)], []).length, 1);
 });
+
+const H = require('../js/rrhh-escalas-historicas.js');
+test('presentismoVigente: el del mes o el último anterior con valor; un mes sin presentismo no corta la cadena', () => {
+  const f = [{ grupo: 'operario', categoria: 'OP', periodo: '2026-07', presentismo: 5 }, { grupo: 'operario', categoria: 'OP', periodo: '2026-08', presentismo: 30 },
+    { grupo: 'operario', categoria: 'OP', periodo: '2026-12', presentismo: null }, { grupo: 'administrativo', categoria: 'OP', periodo: '2026-12', presentismo: 99 }];
+  assert.deepEqual(H.presentismoVigente(f, 'OP', '2026-07'), { valor: 5, periodo: '2026-07' });
+  assert.deepEqual(H.presentismoVigente(f, 'op', '2026-12'), { valor: 30, periodo: '2026-08' });
+  assert.equal(H.presentismoVigente(f, 'OP', '2026-06'), null);
+  assert.equal(H.presentismoVigente(f, 'XX', '2026-12'), null);
+});
+test('proponerMes: el presentismo arrastra el último cargado aunque el mes anterior esté vacío, sin aplicarle el %', () => {
+  const esc = [{ grupo: 'operario', categoria: 'OP', periodo: '2026-10', valor_hora: 100, presentismo: 30 }, { grupo: 'operario', categoria: 'OP', periodo: '2026-11', valor_hora: 100, presentismo: null }, { grupo: 'operario', categoria: 'OP', periodo: '2026-12', valor_hora: 100, presentismo: null }];
+  const r = H.proponerMes({ escCat: esc, adic: [], grupo: 'operario', mes: '2027-01', pct: 0.02, unidad: 0.01 });
+  assert.equal(r.filas[0].presentismo, 30); assert.equal(r.filas[0].valor_hora, 102);
+});
