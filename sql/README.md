@@ -32,6 +32,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_26_feriado_nqn.sql` | Feriado que no rige en Neuquén: agrega 2026-11-11 a `noFeriados` del horario HOR_NQN (el 11/11 fue feriado de CABA y Buenos Aires). Sin datos personales. |
 | `rrhh_27_categorias.sql` | Catálogo unificado de categorías (`rrhh_categorias`: recibo y efectivo, grupo y familia) y dos categorías por persona (`categoria_recibo`, `categoria_efectivo`). Solo códigos y nombres de categorías, sin sueldos ni personas. |
 | `rrhh_28_escalas_cierre.sql` | Cierre mensual de escalas: tabla `rrhh_escala_cierre` (quién aprobó qué mes, con qué % de IPC y redondeo), disparadores que impiden modificar un mes cerrado y la función `rrhh_escala_cerrar` (guarda los valores del mes y lo cierra en una sola operación). Correr ANTES de publicar la pantalla nueva de Escalas. |
+| `rrhh_29_categoria_mix.sql` | Catálogo de combinaciones posibles «categoría de recibo + categoría de efectivo» (`rrhh_categoria_mix`) con grupo, familia y activo; la persona toma su grupo y familia de su combinación. Solo códigos de categoría, sin sueldos ni personas. Requiere rrhh_27. |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.
