@@ -62,19 +62,19 @@
       const cols = [
         { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 52, fijo: true, texto: f => String(f.legajo) },
         { k: 'nombre', titulo: 'Persona', cls: 'izq', sticky: true, min: 118, fijo: true, texto: f => nombreCorto(f.nombre), valor: f => f.nombre, html: f => '<span title="' + attr(f.nombre) + '">' + esc(nombreCorto(f.nombre)) + '</span>' },
-        { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: f => (puedeEditar && est.hayColumnas ? '<button type="button" class="btn-mini" data-ed="' + f.legajo + '">Editar</button>' : '') },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 74, fijo: true, texto: f => (f.grupo === 'operario' ? 'Operario' : f.grupo === 'administrativo' ? 'Admin.' : '—'), html: f => '<span title="' + attr(f.deptoTxt) + '">' + (f.grupo === 'operario' ? 'Operario' : f.grupo === 'administrativo' ? 'Admin.' : '—') + '</span>' },
         { k: 'deptoTxt', titulo: 'Departamento', cls: 'izq', min: 112, fijo: true, texto: f => f.deptoTxt },
-        { k: 'alta_original', titulo: 'Alta\noriginal', cls: 'izq', min: 76, fijo: true, texto: f => (f.alta_original ? dmyc(f.alta_original) : f.original ? '(= última)' : ''), valor: f => f.original || '' },
+        { k: 'alta_original', titulo: 'Alta\noriginal', cls: 'izq', min: 76, fijo: true, texto: f => (f.alta_original && f.ultima_alta && f.alta_original !== f.ultima_alta ? dmyc(f.alta_original) : ''), valor: f => f.original || '' },
         { k: 'ultima_alta', titulo: 'Última\nalta', cls: 'izq', min: 76, fijo: true, texto: f => dmyc(f.ultima_alta), valor: f => f.ultima_alta || '',
           html: f => esc(dmyc(f.ultima_alta)) + (f.dif ? ' <span title="Tango informa otra fecha de ingreso: ' + attr(dmy(f.alta_tango)) + '" style="color:#b5563f;cursor:help">⚠</span>' : '') },
         { k: 'ant', titulo: 'Antigüedad\nal 31/12', cls: 'izq', min: 92, fijo: true, texto: f => (f.ant ? f.ant.anios + ' a ' + f.ant.meses + ' m' : ''), valor: f => (f.ant ? f.ant.totalDias : -1) },
         { k: 'dias', titulo: 'Días del\naño', tipo: 'n', min: 62, fijo: true, texto: f => (f.dias == null ? '' : f.dias + (f.prop ? '*' : '')), valor: f => (f.dias == null ? -1 : f.dias) },
-        { k: 'egreso', titulo: 'Egreso', cls: 'izq', min: 72, fijo: true, texto: f => dmyc(f.fecha_egreso), valor: f => f.fecha_egreso || '' }];
+        { k: 'egreso', titulo: 'Egreso', cls: 'izq', min: 72, fijo: true, texto: f => dmyc(f.fecha_egreso), valor: f => f.fecha_egreso || '' },
+        { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: f => (puedeEditar && est.hayColumnas ? '<button type="button" class="btn-mini" data-ed="' + f.legajo + '">Editar</button>' : '') }];
       est.cols = cols;
       est.grid = Tabla.crear({ el: $('lg-tabla'), id: 'legajos-v1', compacta: true, columnas: cols, esc, filaAttrs: f => (f.dif || !f.original ? 'style="background:#fbf6e6"' : (!f.activo ? 'style="color:#8a8776"' : '')), pie: rows => ['', 'TOTAL · ' + rows.length, '', '', '', '', '', '', '', ''] });
       est.grid.render(visibles());
-      $('lg-nota').innerHTML = '<b>Cómo leerlo:</b> «Alta original» es la más antigua, con la antigüedad reconocida si hubo bajas y reingresos (si figura «= última», no hay otra cargada). La <b>antigüedad</b> y los <b>días del año</b> se calculan desde la alta original hasta el 31/12 del año elegido, con la escala de la ley '
+      $('lg-nota').innerHTML = '<b>Cómo leerlo:</b> «Alta original» es la más antigua, con la antigüedad reconocida si hubo bajas y reingresos (solo se muestra cuando hay dos fechas; en blanco = no hay otra cargada). La <b>antigüedad</b> y los <b>días del año</b> se calculan desde la alta original hasta el 31/12 del año elegido, con la escala de la ley '
         + '(hasta 5 años 14 días, más de 5 y hasta 10 → 21, más de 10 y hasta 20 → 28, más de 20 → 35). <b>*</b> = ingresó ese año: proporcional, 1 día cada 20 corridos trabajados. <b>Esta escala está a validar con el contador y el convenio.</b> '
         + 'Fondo amarillo = falta la fecha de alta o la última alta no coincide con Tango (⚠, el cursor muestra la fecha de Tango). ' + (puedeEditar ? 'Tocá <b>Editar</b> para ajustar las altas.' : 'Para editar las altas hace falta permiso de «Editar» en la sección de configuración (se pide a dirección en el portal).');
     }
