@@ -46,3 +46,40 @@ test('comparar: nuevo / igual / cambia', () => {
   assert.equal(f('quincena', '2030-01 1Q', 'neto_recibo').estado, 'igual'); assert.equal(f('quincena', '2030-01 2Q', 'neto_recibo').estado, 'nuevo');
   assert.equal(f('mes', '2030-01', 'recibo_quincenal_ref').estado, 'igual'); assert.equal(f('mes', '2030-02', 'recibo_quincenal_ref'), undefined);
 });
+
+// ---- liquidación de Tango (datos SINTÉTICOS) ----
+const encab = ['Legajo', 'Apellidos', 'Nombre', 'C.U.I.L.', 'Período liquidado', 'Nro. de concepto', 'Desc. de concepto', 'Grupo de concepto', 'Importe del concepto', 'Afecta', 'Importe liquidado', 'Cantidad liquidada', 'Valor liquidado'];
+const fila = (per, nro, imp, cant, val) => [1, 'X', 'Y', 'no se lee', per, nro, 'c', 'Haberes', 0, 'Si', imp, cant, val];
+const rec = [encab, fila('2030-01-01', 1000, 100, 88, 100), fila('2030-01-01', 1100, 6.25, 88, 6.25), fila('2030-01-01', 1550, 50, 0, 50),
+  fila('2030-02-01', 1000, 105, 88, 105), fila('2030-02-01', 1000, 110, 88, 110), fila('2030-02-01', 1600, 2, 88, 2), fila('2030-02-01', 1550, 300, 0, 300), fila('2030-02-01', 1100, 7.7, 88, 7.7)];
+const oc = [encab, fila('2030-02-01', 55011, 1, 11, 2000), fila('2030-02-01', 55011, 1, 11, 800)];
+test('leerLiquidacion: hora, mejora, presentismo y jornal de efectivo por mes (toma el mayor del mes)', () => {
+  const L = N.leerLiquidacion(rec, oc, '2030-12');
+  assert.deepEqual(L.meses.map(m => m.periodo), ['2030-01', '2030-02']);
+  assert.equal(L.meses[0].hora_recibo, 100); assert.equal(L.meses[0].presentismo_quincena, 50); assert.equal(L.meses[0].mejora_hora, undefined); assert.equal(L.meses[0].jornal_efectivo, undefined);
+  assert.equal(L.meses[1].hora_recibo, 110); assert.equal(L.meses[1].mejora_hora, 2); assert.equal(L.meses[1].jornal_efectivo, 2000);
+  assert.equal(L.avisos.length, 1);        // febrero: el descanso (7,7) ya no es 6,25 % de la hora (110)
+});
+test('leerLiquidacion: sin las columnas esperadas avisa y no rompe', () => {
+  assert.ok(N.leerLiquidacion([['nada']], null).avisos.length >= 1);
+});
+test('unir: el jornal del resumen manda y la liquidación completa lo que falta', () => {
+  const R = N.leer(resumen, hoja1, '2030-12'), Q = N.leerLiquidacion(rec, oc, '2030-12'), U = N.unir(R, Q);
+  const f = p => U.meses.find(m => m.periodo === p);
+  assert.equal(f('2030-01').jornal_efectivo, 1000); assert.equal(f('2030-01').hora_recibo, 100);   // enero: jornal del resumen + hora de la liquidación
+  assert.equal(f('2030-02').jornal_efectivo, 1100); assert.equal(f('2030-02').hora_recibo, 110);   // no pisa con el 2000 de la liquidación
+  assert.equal(U.quincenas.length, 4);
+  assert.equal(N.unir(null, N.leerLiquidacion(rec, null)).meses[1].hora_recibo, 110);
+});
+test('reciboQuincena: horas × (hora × 1,125 + mejora) + presentismo y neto −19 %', () => {
+  const r = N.reciboQuincena({ hora_recibo: 100, mejora_hora: 8, presentismo_quincena: 50 }, 10);
+  assert.equal(r.horas, 80); assert.equal(r.bruto, 80 * (112.5 + 8) + 50); assert.ok(Math.abs(r.neto - r.bruto * 0.81) < 1e-9);
+  assert.equal(N.reciboQuincena({}, 11).neto, null);
+  assert.deepEqual(N.derivar(null), {});
+});
+test('comparar: la base de partida va en el primer mes con jornal de efectivo', () => {
+  const U = N.unir(N.leer(resumen, hoja1, '2030-12'), N.leerLiquidacion(rec, oc, '2030-12'));
+  const c = N.comparar(U, { meses: [], quincenas: [] });
+  assert.ok(c.find(x => x.clave === '2030-01' && x.campo === 'recibo_quincenal_ref'));   // 2030-01 ya tiene jornal (del resumen)
+  assert.ok(c.find(x => x.clave === '2030-02' && x.campo === 'hora_recibo'));
+});
