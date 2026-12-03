@@ -73,6 +73,10 @@
             <button type="button" class="btn" id="vs-guardar">Guardar saldo</button></div>
             <p class="nota" style="margin-bottom:0">Los días que le corresponden los escribe RRHH (la pantalla «Legajos» muestra los que da la escala de la ley, para comparar). Cada año se carga aparte y las vacaciones se toman primero del año más viejo. Si ya hay un saldo de ese legajo y año, se reemplaza.</p></div></div>`;
     }
+    function enlazarFechas() {       // al elegir «Desde», «Hasta» arranca en esa misma fecha (y el calendario se abre ahí), y no puede ser anterior
+      const d = $('va-desde'), h = $('va-hasta'); if (!d || !h) return;
+      d.addEventListener('change', () => { if (!d.value) { h.min = ''; return; } h.min = d.value; if (!h.value || h.value < d.value) h.value = d.value; });
+    }
     const opcionesPersonas = () => est.empleados.map(e => ({ legajo: e.legajo, nombre: e.nombre, depto: ctx.Persona ? ctx.Persona.deptoTxt(e.departamento) : (e.departamento || ''), egresado: !!e.fecha_egreso }));
     function montarCombos() {
       const a = $('va-persona'), b = $('vs-persona');
@@ -118,7 +122,7 @@
     function pintar() {
       document.querySelectorAll('[data-tab]').forEach(b => { b.className = 'btn' + (b.dataset.tab === est.vista ? '' : ' sec'); });
       if (est.vista === 'plan') { if (plan) plan.pintar(); else { $('va-form').innerHTML = ''; $('va-panel').innerHTML = ''; $('va-tabla').innerHTML = '<div class="empty">Falta cargar js/rrhh-vac-plan.js y js/rrhh-vista-vac-plan.js.</div>'; } return; }
-      pintarForm(); montarCombos(); $('va-panel').innerHTML = '';
+      pintarForm(); enlazarFechas(); montarCombos(); $('va-panel').innerHTML = '';
       if (est.vista === 'pedidos') {
         const cols = [
           { k: 'desde', titulo: 'Desde', cls: 'izq', sticky: true, min: 90, texto: f => dmy(f.desde), valor: f => f.desde }, { k: 'hasta', titulo: 'Hasta', cls: 'izq', min: 90, texto: f => dmy(f.hasta), valor: f => f.hasta },

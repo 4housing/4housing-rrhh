@@ -99,11 +99,27 @@
     return out.sort((a, b) => a.legajo - b.legajo);
   }
 
+  /**
+   * Pedidos de vacaciones cargados en la app (rrhh_vac_pedidos) como tramos del Plan, hasta que aparezcan en el export de Tango.
+   * Cuentan los pedidos vigentes (pedido, aprobado por el jefe, aprobado) cuyo «hasta» es del año `anio` en adelante, con cargo al año que se calcula.
+   * Si Tango ya trae un tramo de ese legajo que se superpone con las fechas del pedido, el pedido se ignora (ya está cargado en Tango).
+   * → tramos con origen:'pedido'.
+   */
+  function tramosDePedidos(pedidos, tramosTango, anio) {
+    const vigentes = ['pedido', 'aprobado_jefe', 'aprobado'], out = [];
+    for (const q of pedidos || []) {
+      if (!vigentes.includes(q.estado) || !q.desde || !q.hasta || q.hasta < anio + '-01-01') continue;
+      if ((tramosTango || []).some(t => t.legajo === q.legajo && t.desde <= q.hasta && t.hasta >= q.desde)) continue;
+      out.push({ legajo: q.legajo, anio, desde: String(q.desde).slice(0, 10), hasta: String(q.hasta).slice(0, 10), dias: Number(q.dias), estado: 'Pedido', tipo: 'Convenio', periodo: '', origen: 'pedido' });
+    }
+    return out;
+  }
+
   /* ---------------- Gantt ---------------- */
   const sumarDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
   /** lunes de la semana de una fecha ISO */
   function lunes(iso) { const d = new Date(iso + 'T12:00:00Z').getUTCDay(); return sumarDias(iso, -((d + 6) % 7)); }
-  /** → { semanas:['AAAA-MM-DD' (lunes)…], filas:[{ legajo, celdas:[0|1|2], detalle:[texto|''] }] } · 1 = semana con días ya tomados (hasta el corte), 2 = con días planificados (después del corte) */
+  /** → { semanas:['AAAA-MM-DD' (lunes)…], filas:[{ legajo, celdas:[0|1|2], detalle:[texto|''] }] } · 1 = semana con días ya tomados (hasta el corte), 2 = con días planificados (después del corte), 3 = con un pedido de la app que todavía no está en Tango */
   function gantt(o) {
     const semanas = Array.from({ length: o.semanas }, (_, i) => sumarDias(o.desde, i * 7)), porLeg = new Map();
     for (const t of o.tramos) { if (!porLeg.has(t.legajo)) porLeg.set(t.legajo, []); porLeg.get(t.legajo).push(t); }
@@ -111,7 +127,7 @@
       const ts = porLeg.get(f.legajo) || [], celdas = [], detalle = [];
       for (const wk of semanas) {
         const fin = sumarDias(wk, 6), tocan = ts.filter(t => t.hasta >= wk && t.desde <= fin);
-        celdas.push(tocan.some(t => t.hasta > o.corte) ? 2 : tocan.length ? 1 : 0);
+        celdas.push(tocan.some(t => t.origen === 'pedido') ? 3 : tocan.some(t => t.hasta > o.corte) ? 2 : tocan.length ? 1 : 0);
         detalle.push(tocan.map(t => t.desde.split('-').reverse().slice(0, 2).join('/') + ' al ' + t.hasta.split('-').reverse().slice(0, 2).join('/') + ' (' + t.dias + ' d)').join(' · '));
       }
       return { legajo: f.legajo, celdas, detalle };
@@ -119,5 +135,5 @@
     return { semanas, filas };
   }
 
-  return { leerTango, esFormato, calcular, gantt, nombreCorto, fechaDe, lunes, sumarDias };
+  return { leerTango, esFormato, calcular, gantt, tramosDePedidos, nombreCorto, fechaDe, lunes, sumarDias };
 });
