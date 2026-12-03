@@ -1,8 +1,8 @@
 /* ==========================================================================
-   RRHH · solapa «NQN» de Escalas: el jornal de los jornalizados de Neuquén mes a mes (efectivo, valor hora, hora extra, quincena de 10/11/12 días),
-   los totales de cada quincena liquidada y la carga del histórico desde el Excel de RRHH («Resumen Quincenal») con vista previa.
+   RRHH · solapa «Escala Neuquén» de Escalas: los conceptos de la escala de los jornalizados de Neuquén (recibo por hora y efectivo por día) mes a mes con su % de variación,
+   y la carga del histórico desde el Excel de RRHH («Resumen Quincenal») con vista previa.
    Se monta desde la pantalla de Escalas: RRHHVistaNqn.crear({ sb, esc, XLSX, Tabla, Nqn, puedeEditar, $: id => elemento, msg }).
-   Necesita sql/rrhh_32_escala_nqn.sql. Ver y editar: sección «costos». El recibo no es una escala: sale de la liquidación de Tango.
+   Necesita sql/rrhh_32_escala_nqn.sql. Ver y editar: sección «costos». Los totales de cada quincena liquidada no se cargan acá: esta solapa es de escalas, no de liquidaciones.
    ========================================================================== */
 (function (root) {
   'use strict';
@@ -19,69 +19,57 @@
 
   function crear(ctx) {
     const { sb, esc, XLSX, Tabla, Nqn: N, puedeEditar, $, msg } = ctx;
-    const est = { meses: [], quin: [], leido: null, cmp: [], verIguales: false, ok: true, dias: 11 };
+    const est = { meses: [], quin: [], leido: null, cmp: [], verIguales: false, ok: true, cuantos: 3 };
 
     async function cargar() {
       try {
         est.meses = (await traer(sb, 'rrhh_escala_nqn', ['periodo'])).map(x => Object.assign({}, x, { jornal_efectivo: num(x.jornal_efectivo), hora_recibo: num(x.hora_recibo), mejora_hora: num(x.mejora_hora), presentismo_quincena: num(x.presentismo_quincena), recibo_quincenal_ref: num(x.recibo_quincenal_ref), efectivo_quincenal_ref: num(x.efectivo_quincenal_ref) }));
-        est.quin = (await traer(sb, 'rrhh_escala_nqn_quincena', ['periodo', 'quincena'])).map(x => ({ periodo: x.periodo, quincena: x.quincena, dias: num(x.dias), jornal_base: num(x.jornal_base), neto_recibo: num(x.neto_recibo), neto_efectivo: num(x.neto_efectivo), personas: num(x.personas) }));
         est.ok = true;
       } catch (e) { est.ok = false; est.meses = []; est.quin = []; msg('No se pudo leer la escala de NQN: ' + esc(e.message) + ' ¿Se corrió <b>sql/rrhh_32_escala_nqn.sql</b> en Supabase?', 'av'); }
     }
 
+    const r2h = x => Math.round(x * 100 + 1e-7) / 100;   // redondeo a centavos como Tango (0,5 sube)
+    /** Los conceptos de la escala: cada uno es una fila y cada mes una columna (como en Operarios y Administrativos). Son escalas, no liquidaciones reales. */
+    const FILAS = [
+      { liq: 'Recibo', cod: '1000', concepto: 'Hora Jornalizados (UOM)', unidad: 'hora', v: m => m.hora_recibo },
+      { liq: 'Recibo', cod: '1100', concepto: 'Descanso Art-20 (6,25 %)', unidad: 'hora', v: m => m.hora_recibo == null ? null : r2h(m.hora_recibo * N.DESCANSO) },
+      { liq: 'Recibo', cod: '1102', concepto: 'Hs Desc. Adicional (6,25 %)', unidad: 'hora', v: m => m.hora_recibo == null ? null : r2h(m.hora_recibo * N.DESCANSO) },
+      { liq: 'Recibo', cod: '1600', concepto: 'Mejora a cuenta de aumentos', unidad: 'hora', v: m => m.mejora_hora },
+      { liq: 'Recibo', cod: '', concepto: 'Hora con descansos y mejora', unidad: 'hora', v: m => m.hora_recibo == null ? null : r2h(m.hora_recibo * (1 + 2 * N.DESCANSO) + (m.mejora_hora || 0)) },
+      { liq: 'Recibo', cod: '3000', concepto: 'Hora extra al 50 %', unidad: 'hora', v: m => m.hora_recibo == null ? null : r2h(m.hora_recibo * 1.5) },
+      { liq: 'Recibo', cod: '1550', concepto: 'Presentismo', unidad: 'quincena', v: m => m.presentismo_quincena },
+      { liq: 'Efectivo', cod: '55011', concepto: 'Jornal efectivo', unidad: 'día', v: m => m.jornal_efectivo },
+      { liq: 'Efectivo', cod: '', concepto: 'Valor hora efectivo', unidad: 'hora', v: m => m.jornal_efectivo == null ? null : r2h(m.jornal_efectivo / N.HS_DIA) },
+      { liq: 'Efectivo', cod: '', concepto: 'Hora extra 50 % efectivo', unidad: 'hora', v: m => m.jornal_efectivo == null ? null : r2h(m.jornal_efectivo / N.HS_DIA * 1.5) }];
+
     function pintar() {
-      const el = $('es-nqn');
-      el.innerHTML = '<div class="barra"><label>Días de la quincena<select id="nq-dias">' + [10, 11, 12].map(d => '<option value="' + d + '"' + (d === est.dias ? ' selected' : '') + '>' + d + ' días (' + d * N.HS_DIA + ' hs)</option>').join('') + '</select></label>'
+      const el = $('es-nqn'), todos = [...est.meses].sort((a, b) => a.periodo < b.periodo ? -1 : 1), pers = est.cuantos > 0 ? todos.slice(-est.cuantos) : todos;
+      el.innerHTML = '<div class="barra"><label>Meses<select id="nq-meses">' + [[3, 'Últimos 3'], [6, 'Últimos 6'], [12, 'Últimos 12'], [0, 'Todos']].map(o => '<option value="' + o[0] + '"' + (o[0] === est.cuantos ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
         + '<button type="button" class="btn sec" data-n="xlsx">Exportar a Excel</button>' + (puedeEditar ? '<button type="button" class="btn" data-n="cargar">Cargar histórico desde Excel…</button>' : '') + '</div>'
-        + '<h3 style="margin:10px 0 6px;font-size:14px">Escala mensual: recibo y efectivo</h3><div id="nq-t1" class="es-centro"></div>'
-        + '<h3 style="margin:18px 0 6px;font-size:14px">Quincenas liquidadas</h3><div id="nq-t2" class="es-centro"></div><div id="nq-panel"></div>'
-        + '<p class="nota"><b>Cómo leerlo:</b> la <b>hora de recibo</b> es la hora UOM que liquida Tango; el recibo bruto de una quincena es <b>horas × (hora × 1,125 + mejora por hora) + presentismo</b> (el 1,125 son los dos «descansos» de 6,25 % cada uno; la <b>mejora</b> «a cuenta de futuros aumentos» se paga por hora y no entra en ese 6,25 %). '
-        + 'El <b>neto estimado</b> descuenta 19 % (11 % jubilación + 3 % Ley 19.032 + 3 % obra social + 2 % sindicato) y no incluye el seguro de vida y sepelio ni adelantos. El <b>efectivo</b> es jornal × días; valor hora = jornal ÷ 8 y hora extra al 50 % = × 1,5. '
-        + 'Los valores son los del mes (el mayor liquidado en él: si el aumento llegó con retroactivo, rige el nuevo). Son totales y parámetros: no se guarda nada por persona.</p>';
-      const dias = est.dias, vmR = new Map(N.variaciones(est.meses.filter(m => m.hora_recibo != null), 'hora_recibo').map(x => [x.periodo, x.pct])), vmE = new Map(N.variaciones(est.meses.filter(m => m.jornal_efectivo != null), 'jornal_efectivo').map(x => [x.periodo, x.pct]));
-      const filas1 = est.meses.map(m => { const d = N.derivar(m.jornal_efectivo, dias), r = N.reciboQuincena(m, dias); return Object.assign({}, m, d, { rbruto: r.bruto, rneto: r.neto, total: r.neto != null && m.jornal_efectivo != null ? r.neto + m.jornal_efectivo * dias : null }); }).sort((a, b) => a.periodo < b.periodo ? 1 : -1);
-      const gR = { grupo: 'Recibo (Tango)', grupoCls: 'mesa', fijo: true }, gE = { grupo: 'Efectivo', grupoCls: 'mesb', fijo: true }, gT = { grupo: 'Total', grupoCls: 'mesa', fijo: true };
-      const cc = (g, o) => Object.assign({ tipo: 'n', fijo: true, cls: g.grupoCls }, g, o);
-      const c1 = [
-        { k: 'mes', titulo: 'Mes', tipo: 'txt', cls: 'izq', sticky: true, min: 64, fijo: true, texto: f => aaaamm(f.periodo), valor: f => f.periodo },
-        cc(gR, { k: 'hr', titulo: 'Hora\nrecibo', min: 82, valor: f => f.hora_recibo, texto: f => mon(f.hora_recibo) }),
-        cc(gR, { k: 'phr', titulo: '%', min: 62, valor: f => vmR.get(f.periodo), texto: f => pc(vmR.get(f.periodo)) }),
-        cc(gR, { k: 'mh', titulo: 'Mejora\npor hora', min: 70, valor: f => f.mejora_hora, texto: f => mon(f.mejora_hora) }),
-        cc(gR, { k: 'pq', titulo: 'Presentismo\npor quincena', min: 92, valor: f => f.presentismo_quincena, texto: f => mon(f.presentismo_quincena) }),
-        cc(gR, { k: 'rb', titulo: 'Bruto\nquincena', min: 94, valor: f => f.rbruto, texto: f => mon(f.rbruto) }),
-        cc(gR, { k: 'rn', titulo: 'Neto\nestimado', min: 94, valor: f => f.rneto, texto: f => mon(f.rneto) }),
-        cc(gE, { k: 'j', titulo: 'Jornal', min: 90, valor: f => f.jornal_efectivo, texto: f => mon(f.jornal_efectivo) }),
-        cc(gE, { k: 'pj', titulo: '%', min: 62, valor: f => vmE.get(f.periodo), texto: f => pc(vmE.get(f.periodo)) }),
-        cc(gE, { k: 'vh', titulo: 'Valor\nhora', min: 78, valor: f => f.valor_hora, texto: f => mon(f.valor_hora) }),
-        cc(gE, { k: 'qe', titulo: 'Quincena', min: 96, valor: f => f.quincena, texto: f => mon(f.quincena) }),
-        cc(gT, { k: 'tt', titulo: 'Neto est. +\nefectivo', min: 102, valor: f => f.total, texto: f => mon(f.total) })];
-      est.g1 = Tabla.crear({ el: $('nq-t1'), id: 'escala-nqn-mes-v2', compacta: true, columnas: c1, esc, pie: rows => ['TOTAL · ' + rows.length].concat(c1.slice(1).map(() => '')) });
-      est.c1 = c1; est.g1.render(filas1);
-      const vq = N.variaciones(est.quin.map(q => Object.assign({}, q, { periodo: q.periodo + '-' + q.quincena })), 'jornal_base'), pctQ = new Map(vq.map(x => [x.periodo, x.pct]));
-      const pp = (f, k) => f.personas && f.dias && f[k] != null ? f[k] / f.personas / f.dias : null;
-      const filas2 = est.quin.map(q => Object.assign({}, q)).sort((a, b) => a.periodo === b.periodo ? b.quincena - a.quincena : a.periodo < b.periodo ? 1 : -1);
-      const c2 = [
-        { k: 'q', titulo: 'Quincena', tipo: 'txt', cls: 'izq', sticky: true, min: 78, fijo: true, texto: f => aaaamm(f.periodo) + ' ' + f.quincena + 'Q', valor: f => f.periodo + f.quincena },
-        { k: 'd', titulo: 'Días\nhábiles', tipo: 'n', min: 58, fijo: true, valor: f => f.dias, texto: f => fmt(f.dias, 0) },
-        { k: 'p', titulo: 'Per-\nsonas', tipo: 'n', min: 54, fijo: true, valor: f => f.personas, texto: f => fmt(f.personas, 0) },
-        { k: 'j', titulo: 'Jornal\naplicado', tipo: 'n', min: 92, fijo: true, valor: f => f.jornal_base, texto: f => mon(f.jornal_base) },
-        { k: 'pj', titulo: '% jornal', tipo: 'n', min: 64, fijo: true, valor: f => pctQ.get(f.periodo + '-' + f.quincena), texto: f => pc(pctQ.get(f.periodo + '-' + f.quincena)) },
-        { k: 'nr', titulo: 'Neto recibo\ntotal', tipo: 'n', min: 100, fijo: true, valor: f => f.neto_recibo, texto: f => mon(f.neto_recibo) },
-        { k: 'ne', titulo: 'Neto efectivo\ntotal', tipo: 'n', min: 104, fijo: true, valor: f => f.neto_efectivo, texto: f => mon(f.neto_efectivo) },
-        { k: 'nt', titulo: 'Total', tipo: 'n', min: 100, fijo: true, valor: f => (f.neto_recibo || 0) + (f.neto_efectivo || 0), texto: f => mon((f.neto_recibo || 0) + (f.neto_efectivo || 0)) },
-        { k: 'rd', titulo: 'Recibo por\npersona y día', tipo: 'n', min: 96, fijo: true, valor: f => pp(f, 'neto_recibo'), texto: f => mon(pp(f, 'neto_recibo')) },
-        { k: 'ed', titulo: 'Efectivo por\npersona y día', tipo: 'n', min: 100, fijo: true, valor: f => pp(f, 'neto_efectivo'), texto: f => mon(pp(f, 'neto_efectivo')) }];
-      const suma = (rows, k) => rows.reduce((s, r) => s + (r[k] || 0), 0);
-      est.g2 = Tabla.crear({ el: $('nq-t2'), id: 'escala-nqn-quincena-v1', compacta: true, columnas: c2, esc, pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', mon(suma(rows, 'neto_recibo')), mon(suma(rows, 'neto_efectivo')), mon(suma(rows, 'neto_recibo') + suma(rows, 'neto_efectivo')), '', ''] });
-      est.c2 = c2; est.g2.render(filas2);
-      if (!est.meses.length && est.ok) msg('Todavía no hay escala de NQN cargada: usá «Cargar histórico desde Excel…».', 'av');
+        + '<div id="nq-t1" class="es-centro"></div><div id="nq-panel"></div>'
+        + '<p class="nota"><b>Cómo leerlo:</b> cada fila es un concepto de la escala y cada mes tiene su valor y el <b>%</b> que subió contra el mes anterior. Los jornalizados de Neuquén se liquidan en dos partes: el <b>recibo</b> (Tango, por hora: la hora UOM más dos descansos de 6,25 % cada uno, la mejora «a cuenta de futuros aumentos» por hora y el presentismo por quincena) y el <b>efectivo</b> (jornal por día; en Tango figura como «Copar. Neuquén»). '
+        + 'Son <b>escalas</b>, no liquidaciones: los importes reales de cada quincena no se muestran acá. Los valores son los del mes (el mayor liquidado en él: si el aumento llegó con retroactivo, rige el nuevo). Los sábados, domingos y feriados se definen más adelante.</p>';
+      const cols = [{ k: 'liq', titulo: 'Liqui-\ndación', tipo: 'txt', cls: 'izq', sticky: true, min: 66, fijo: true, texto: f => f.liq, valor: f => f.liq },
+        { k: 'cod', titulo: 'Código\nTango', tipo: 'txt', cls: 'izq', sticky: true, min: 60, fijo: true, texto: f => f.cod, valor: f => f.cod },
+        { k: 'concepto', titulo: 'Concepto', tipo: 'txt', cls: 'izq', sticky: true, min: 190, fijo: true, texto: f => f.concepto, valor: f => f.concepto },
+        { k: 'unidad', titulo: 'Unidad', tipo: 'txt', cls: 'izq', min: 66, fijo: true, texto: f => f.unidad, valor: f => f.unidad }];
+      const valorDe = (f, per) => { const m = todos.find(x => x.periodo === per); return m ? f.v(m) : null; };
+      const pctDe = (f, per) => { const i = todos.findIndex(x => x.periodo === per), a = valorDe(f, per), b = i > 0 ? valorDe(f, todos[i - 1].periodo) : null; return a != null && b ? a / b - 1 : null; };
+      pers.forEach((m, ip) => {
+        const a = 'mes' + (ip % 2 ? 'b' : 'a'), base = { grupo: aaaamm(m.periodo), grupoCls: a, fijo: true, tipo: 'n' };
+        cols.push(Object.assign({ k: m.periodo, cls: a + ' mini', titulo: 'Valor', min: 92, valor: f => valorDe(f, m.periodo), texto: f => mon(valorDe(f, m.periodo)) }, base),
+          Object.assign({ k: m.periodo + '%', cls: a, titulo: '%', min: 62, valor: f => pctDe(f, m.periodo), texto: f => pc(pctDe(f, m.periodo)) }, base));
+      });
+      est.c1 = cols; est.g1 = Tabla.crear({ el: $('nq-t1'), id: 'escala-neuquen-v1', compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length, 'conceptos'].concat(cols.slice(2).map(() => '')) });
+      est.g1.render(FILAS);
+      if (!est.meses.length && est.ok) msg('Todavía no hay escala de Neuquén cargada: usá «Cargar histórico desde Excel…».', 'av');
     }
 
     /* ---------- cargar el histórico desde el Excel de RRHH (con vista previa) ---------- */
     function abrirCargar() {
-      $('nq-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Cargar el histórico de NQN desde el Excel</h3><button type="button" class="btn sec" data-n="cerrar">Cerrar panel</button></div><div class="card-b">
+      $('nq-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Cargar el histórico de la escala de Neuquén desde el Excel</h3><button type="button" class="btn sec" data-n="cerrar">Cerrar panel</button></div><div class="card-b">
         <p class="nota" style="margin-top:0">Elegí el Excel de jornalizados (hoja <b>«Resumen Quincenal»</b> y, si está, <b>«Hoja1»</b> con la base) o el de la liquidación del año de Tango (hojas <b>«NQN An 4H»</b> y <b>«NQN An OC»</b>); podés cargar uno y después el otro. Se lee en tu navegador y primero te muestro qué cambiaría; no se guarda nada hasta que apretás Aplicar. Del detalle por empleado solo se cuenta cuántas personas hay en cada quincena; de la liquidación solo se leen período, concepto y valores (ni nombres, ni legajos, ni C.U.I.L.).</p>
-        <div class="barra"><label>Excel de NQN<input type="file" id="nq-f" accept=".xlsx,.xls"></label><button type="button" class="btn" data-n="leer">Leer y comparar</button></div><div id="nq-prev" style="margin-top:10px"></div></div></div>`;
+        <div class="barra"><label>Excel de Neuquén<input type="file" id="nq-f" accept=".xlsx,.xls"></label><button type="button" class="btn" data-n="leer">Leer y comparar</button></div><div id="nq-prev" style="margin-top:10px"></div></div></div>`;
       $('nq-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     async function leer() {
@@ -94,6 +82,7 @@
         const L = N.unir(resumen ? N.leer(resumen, hoja(/^hoja1$/), hoy) : null, rec || oc ? N.leerLiquidacion(rec, oc, hoy) : null);
         if (!resumen && !rec && !oc) L.errores.push('No encuentro ninguna hoja conocida: «Resumen Quincenal» (jornales y quincenas) o «NQN An 4H» / «NQN An OC» (liquidación de Tango). Hojas del archivo: ' + wb.SheetNames.join(', ') + '.');
         if (L.errores.length) { pv.innerHTML = '<div class="est mal">' + L.errores.map(esc).join('<br>') + '</div>'; return; }
+        L.quincenas = [];   // los totales de cada quincena son liquidaciones reales, no escala: no se cargan acá
         est.leido = L; est.cmp = N.comparar(L, { meses: est.meses, quincenas: est.quin }); previa();
       } catch (e) { pv.innerHTML = '<div class="est mal">No pude leer el archivo: ' + esc(e.message) + '</div>'; }
     }
@@ -132,11 +121,11 @@
       } catch (e) { m.className = 'est mal'; m.textContent = 'No se pudo guardar: ' + e.message; }
     }
     function exportar() {
-      if (!est.g1) return; const L = Tabla._logica, wb = XLSX.utils.book_new();
-      const hoja = (g, cols, nom) => XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([cols.map(c => L.tituloPlano(c.titulo))].concat(g.filtradas().map(f => cols.map(c => L.textoDe(c, f))))), nom);
-      hoja(est.g1, est.c1, 'Escala mensual'); hoja(est.g2, est.c2, 'Quincenas'); XLSX.writeFile(wb, 'escala_nqn.xlsx');
+      if (!est.g1) return; const L = Tabla._logica;
+      const aoa = [est.c1.map(c => (c.grupo ? c.grupo + ' ' : '') + L.tituloPlano(c.titulo))].concat(est.g1.filtradas().map(f => est.c1.map(c => L.textoDe(c, f))));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Escala Neuquén'); XLSX.writeFile(wb, 'escala_neuquen.xlsx');
     }
-    function cambio(ev) { if (ev.target.id === 'nq-dias') { est.dias = Number(ev.target.value); pintar(); } }
+    function cambio(ev) { if (ev.target.id === 'nq-meses') { est.cuantos = Number(ev.target.value); pintar(); } }
     function click(ev) {
       const b = ev.target.closest('button[data-n]'); if (!b) return; const n = b.dataset.n;
       if (n === 'cargar') abrirCargar(); else if (n === 'leer') leer(); else if (n === 'aplicar') aplicar(); else if (n === 'cerrar') { $('nq-panel').innerHTML = ''; est.leido = null; }
