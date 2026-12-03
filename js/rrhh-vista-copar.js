@@ -38,9 +38,10 @@
     async function cargar() {
       try {
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
-        const [base, meses, coef, emp, lineas] = await Promise.all([traerTodo(sb, 'rrhh_copar_base', '*', ['mes', 'proyecto', 'concepto']), traerTodo(sb, 'rrhh_copar_mes', '*', ['mes']), traerTodo(sb, 'rrhh_copar_coef', '*', ['categoria']), traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,categoria,activo', ['legajo']), traerTodo(sb, 'rrhh_copar_linea', '*', ['proyecto', 'concepto']).catch(() => [])]);
+        const [base, meses, coef, emp, lineas] = await Promise.all([traerTodo(sb, 'rrhh_copar_base', '*', ['mes', 'proyecto', 'concepto']), traerTodo(sb, 'rrhh_copar_mes', '*', ['mes']), traerTodo(sb, 'rrhh_copar_coef', '*', ['categoria']), traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,categoria,categoria_efectivo,activo', ['legajo']).catch(() => traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,categoria,activo', ['legajo'])), traerTodo(sb, 'rrhh_copar_linea', '*', ['proyecto', 'concepto']).catch(() => [])]);
         est.lineasTot = new Map(lineas.map(l => [l.proyecto + '\u0001' + l.concepto, Number(l.total_usd)]));
         est.base = base; est.meses = new Map(meses.map(m => [m.mes, m])); est.coefs = Object.fromEntries(coef.map(c => [c.categoria, Number(c.coef)])); est.emp = emp;
+        est.descCat = new Map(); try { (await traerTodo(sb, 'rrhh_categorias', '*', ['codigo'])).forEach(c => est.descCat.set(String(c.codigo).toUpperCase(), c.descripcion)); } catch (e) { /* sin catálogo de categorías: se usa la categoría de Tango del padrón */ }
         est.liq = new Map(); try { (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,importe', ['legajo'], { periodo: est.mes, descripcion: 'Coparticipación Ope.' })).forEach(r => est.liq.set(r.legajo, (est.liq.get(r.legajo) || 0) + Number(r.importe))); } catch (e) { /* sin liquidación importada */ }
       } catch (e) { $('cp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_18_copar_operarios.sql</code> en Supabase?</div>'; return; }
       est.form = null; pintar();
@@ -64,7 +65,9 @@
     }
     function resultado() {
       const f = est.form, tc = numPlano(f.tc), aj = numPlano(f.ajuste), cf = new Set(Object.keys(est.coefs).map(C.clave));
-      const personas = est.emp.filter(e => e.activo !== false && e.categoria && cf.has(C.clave(e.categoria))).map(e => ({ legajo: e.legajo, categoria: e.categoria }));
+      // la categoría de copar de cada persona es su categoría de EFECTIVO de la pantalla Categorías (si la cambian allá, se actualiza acá); si no tiene o no tiene coeficiente, la del padrón de Tango
+      const catDe = e => { const d = e.categoria_efectivo ? (est.descCat || new Map()).get(String(e.categoria_efectivo).toUpperCase()) : null; return d && cf.has(C.clave(d)) ? d : e.categoria; };
+      const personas = est.emp.filter(e => e.activo !== false && catDe(e) && cf.has(C.clave(catDe(e)))).map(e => ({ legajo: e.legajo, categoria: catDe(e) }));
       return C.calcular({ filas: est.base, mes: est.mes, estado: f.estado, tc: Number.isNaN(tc) ? null : tc, ajusteUsd: Number.isNaN(aj) ? 0 : aj, coefs: est.coefs, personas });
     }
     function pintarCalcTabla() {
@@ -73,13 +76,13 @@
         <b>Copar de operarios:</b> $ ${ars(r.total)} · <b>redondeado a miles:</b> $ ${ars(r.totalRedondeado)} · <b>Liquidado en Tango:</b> ${est.liq.size ? '$ ' + ars(liqTotal) + ' · <b>diferencia:</b> $ ' + ars(r.total - liqTotal) : '<i>no hay liquidación importada de este mes</i>'}
         ${!Object.keys(est.coefs).length ? '<br><span style="color:#a15c00">⚠ Cargá los coeficientes en la pestaña Coeficientes.</span>' : ''}${!r.baseUsd ? '<br><span style="color:#a15c00">⚠ No hay facturación proyectada para este mes (pestaña Proyección de facturación).</span>' : ''}</div></div>`;
       const filas = r.filas.map(x => ({ ...x, persona: nom.get(x.legajo) || '(sin padrón)', liq: est.liq.has(x.legajo) ? est.liq.get(x.legajo) : null }));
-      const cols = [{ k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
+      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
         { k: 'cat', titulo: 'Categoría de copar', cls: 'izq', min: 150, texto: f => f.categoria }, { k: 'coef', titulo: 'Coef.', tipo: 'n', min: 64, texto: f => (f.coef * 100).toLocaleString('es-AR', { maximumFractionDigits: 4 }) + ' %', valor: f => f.coef },
         { k: 'imp', titulo: 'Copar', tipo: 'n', min: 92, texto: f => ars(f.importe), valor: f => f.importe }, { k: 'red', titulo: 'Redondeado\na miles', tipo: 'n', min: 96, texto: f => ars(f.redondeado), valor: f => f.redondeado }, { k: 'liq', titulo: 'Liquidado\nen Tango', tipo: 'n', min: 92, texto: f => (f.liq == null ? '' : ars(f.liq)), valor: f => f.liq || 0 },
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 84, texto: f => (f.liq == null ? '' : ars(f.importe - f.liq)), valor: f => (f.liq == null ? 0 : f.importe - f.liq) }];
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('cp-tabla'), id: 'copar-calculo-v1', columnas: cols, esc, compacta: true, filaAttrs: f => (f.liq != null && Math.abs(f.importe - f.liq) > 1 ? 'style="background:#fbf6e6"' : ''), vacio: 'No hay operarios con categoría de copar. Revisá las categorías y los coeficientes.',
-        pie: rows => ['TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.importe, 0)), ars(rows.reduce((s, f) => s + f.redondeado, 0)), ars(rows.reduce((s, f) => s + (f.liq || 0), 0)), ars(rows.reduce((s, f) => s + (f.liq == null ? 0 : f.importe - f.liq), 0))] });
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.importe, 0)), ars(rows.reduce((s, f) => s + f.redondeado, 0)), ars(rows.reduce((s, f) => s + (f.liq || 0), 0)), ars(rows.reduce((s, f) => s + (f.liq == null ? 0 : f.importe - f.liq), 0))] });
       est.grid.render(filas);
     }
     async function proponerTc() {

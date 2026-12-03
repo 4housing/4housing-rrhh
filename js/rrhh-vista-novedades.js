@@ -239,13 +239,14 @@
           .filter(p => p.tipo && p.m50 + p.m100 > 0);
         const cols = [
           { k: 'fecha', titulo: 'Fecha', cls: 'izq', sticky: true, min: 84, texto: f => DIAS3[new Date(f.fecha + 'T12:00:00').getDay()] + ' ' + dmy(f.fecha).slice(0, 5), valor: f => f.fecha },
-          { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => nombreCorto(est.nombres.get(f.legajo) || '(sin padrón)'), html: f => '<span title="' + esc(f.legajo + ' · ' + (est.nombres.get(f.legajo) || '')) + '">' + esc(nombreCorto(est.nombres.get(f.legajo) || '(sin padrón)')) + '</span>', valor: f => est.nombres.get(f.legajo) || '' },
+          { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => nombreCorto(est.nombres.get(f.legajo) || '(sin padrón)'), html: f => '<span title="' + esc(f.legajo + ' · ' + (est.nombres.get(f.legajo) || '')) + '">' + esc(nombreCorto(est.nombres.get(f.legajo) || '(sin padrón)')) + '</span>', valor: f => est.nombres.get(f.legajo) || '' },
           { k: 'tipo', titulo: 'Tipo\nde día', cls: 'izq', min: 84 },
           { k: 'm50', titulo: 'Extra\n50 % (h)', tipo: 'n', min: 84, texto: f => horasTxt(f.m50), valor: f => f.m50 }, { k: 'm100', titulo: 'Extra\n100 % (h)', tipo: 'n', min: 90, texto: f => horasTxt(f.m100), valor: f => f.m100 },
           { k: 'tot', titulo: 'Total\n(h)', tipo: 'n', min: 80, texto: f => horasTxt(f.m50 + f.m100), valor: f => f.m50 + f.m100 }];
         cols.forEach(c => { c.fijo = true; });
         ef.grid = Tabla.crear({ el: $('ef-tabla'), id: 'novedades-efectivo-v1', columnas: cols, esc, compacta: true, vacio: 'No hay horas de efectivo aprobadas en este mes. Se aprueban en Fichadas → Aprobar extras.',
-          pie: rows => ['', 'TOTAL · ' + rows.length + ' días', '', horasTxt(rows.reduce((s, f) => s + f.m50, 0)), horasTxt(rows.reduce((s, f) => s + f.m100, 0)), horasTxt(rows.reduce((s, f) => s + f.m50 + f.m100, 0))] });
+          pie: rows => ['', '', 'TOTAL · ' + rows.length + ' días', '', horasTxt(rows.reduce((s, f) => s + f.m50, 0)), horasTxt(rows.reduce((s, f) => s + f.m100, 0)), horasTxt(rows.reduce((s, f) => s + f.m50 + f.m100, 0))] });
         ef.grid.render(ef.filas);
       } catch (e) { $('ef-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '</div>'; }
     }
