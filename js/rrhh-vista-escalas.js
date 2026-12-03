@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const GRUPOS = { operario: 'Escala Operarios', administrativo: 'Escala Administrativos' };
+  const GRUPOS = { operario: 'Escala Operarios', administrativo: 'Escala Administrativos', nqn: 'NQN' };
     const nomMes = p => MESES[+p.slice(5) - 1] + ' ' + p.slice(2, 4);
   const fmt = (n, d) => n == null || !Number.isFinite(n) ? '' : n.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
   const mon = v => v == null || !Number.isFinite(v) ? '' : '$' + fmt(v, 2);   // pesos siempre con dos decimales
@@ -30,10 +30,11 @@
     const puedeEditar = PERM.editar.has('costos');
     const est = { grupo: 'operario', campo: 'valor_hora', meses: 4, desc: new Map(), coefs: {}, leido: null, cmp: [], verIguales: false, escCat: [], adic: [], cierres: [], hayCierre: true, idx: new Map(), ipcOk: true, grid: null, cols: null, prop: null };
     const $ = id => document.getElementById(id);
+    const nqn = root.RRHHVistaNqn.crear({ sb, esc, XLSX, Tabla, Nqn: root.RRHHNqn, puedeEditar, $, msg: (t, c) => msg(t, c) });
     const attr = t => esc(t).replace(/"/g, '&quot;');
     $main.innerHTML = `
       <div class="barra" id="es-tabs"></div>
-      <div class="est" id="es-est" style="margin-bottom:8px"></div><div id="es-barra"></div><div id="es-tabla" class="es-centro"></div><div id="es-tabla2" class="es-centro"></div><div id="es-panel"></div><p class="nota" id="es-nota"></p>`;
+      <div class="est" id="es-est" style="margin-bottom:8px"></div><div id="es-barra"></div><div id="es-nqn"></div><div id="es-tabla" class="es-centro"></div><div id="es-tabla2" class="es-centro"></div><div id="es-panel"></div><p class="nota" id="es-nota"></p>`;
     const msg = (t, c) => { const e = $('es-est'); e.className = 'est ' + (c || ''); e.innerHTML = t || ''; };
     const campos = () => est.grupo === 'operario' ? [['valor_hora', 'Valor hora']] : [['sueldo_recibo', 'Sueldo recibo (neto)']];
         const cierresDe = g => est.cierres.filter(c => c.grupo === g);
@@ -60,6 +61,10 @@
 
     function pintar() {
       $('es-tabs').innerHTML = Object.entries(GRUPOS).map(([k, v]) => '<button type="button" class="btn' + (k === est.grupo ? '' : ' sec') + '" data-g="' + k + '">' + v + '</button>').join('');
+      const nq = est.grupo === 'nqn';   // la solapa NQN tiene su propia pantalla (rrhh-vista-nqn.js)
+      ['es-barra', 'es-tabla', 'es-tabla2', 'es-nota'].forEach(i => { $(i).hidden = nq; }); $('es-nqn').hidden = !nq;
+      if (nq) { $('es-barra').innerHTML = ''; $('es-tabla').innerHTML = ''; $('es-tabla2').innerHTML = ''; $('es-nota').innerHTML = ''; nqn.pintar(); return; }
+      $('es-nqn').innerHTML = '';
       if (!campos().some(c => c[0] === est.campo)) est.campo = campos()[0][0];
       const todos = [...new Set(est.escCat.filter(x => x.grupo === est.grupo).map(x => x.periodo))].sort();
       const pers = est.meses > 0 ? todos.slice(-est.meses) : todos;
@@ -254,7 +259,8 @@
       est.prop = null; $('es-panel').innerHTML = ''; await cargar(); msg('Listo: ' + nomMes(p.mes) + ' quedó aprobado y cerrado.', 'ok');
     }
 
-    $('es-tabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-g]'); if (b) { est.grupo = b.dataset.g; est.meses = est.grupo === 'operario' ? 4 : 2; $('es-panel').innerHTML = ''; est.prop = null; pintar(); } });
+    $('es-tabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-g]'); if (b) { est.grupo = b.dataset.g; est.meses = est.grupo === 'operario' ? 4 : 2; $('es-panel').innerHTML = ''; est.prop = null; if (est.grupo === 'nqn') { msg(''); nqn.cargar().then(pintar); } else pintar(); } });
+    $('es-nqn').addEventListener('click', nqn.click);
     $('es-barra').addEventListener('change', ev => { if (ev.target.id === 'es-campo') { est.campo = ev.target.value; pintar(); } else if (ev.target.id === 'es-meses') { est.meses = Number(ev.target.value); pintar(); } });
     $('es-barra').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
