@@ -55,6 +55,16 @@ test('calcular: días reconocidos distintos de la ley se marcan con ✘ y mandan
   assert.strictEqual(q.ley, 28); assert.strictEqual(q.ok, true);       // si la fecha real da lo mismo, pasa a ✔
 });
 
+test('calcular: los días del año son los de Tango (no se fuerzan a la ley) y el tilde avisa si no coinciden', () => {
+  const tango28 = [an(901, 2030, { disp_conv: 28 })];
+  const [a] = calc({ empleados: [emp(901)], anios: tango28 });                       // la ley da 21, Tango cargó 28
+  assert.strictEqual(a.ley, 21); assert.strictEqual(a.tango, 28); assert.strictEqual(a.dias, 28); assert.strictEqual(a.ok, false);
+  const [b] = calc({ empleados: [emp(901)], anios: [an(901, 2030, { disp_conv: 21 })] }); assert.strictEqual(b.ok, true);
+  const [c] = calc({ empleados: [emp(901)], anios: tango28, planes: { 901: { dias_reconocidos: 21 } } }); assert.strictEqual(c.dias, 21); assert.strictEqual(c.ok, true);   // lo reconocido manda sobre Tango
+  const [d] = calc({ empleados: [emp(901)], anios: [an(901, 2029, { disp_conv: 21 })] }); assert.strictEqual(d.tango, null); assert.strictEqual(d.dias, 21);   // año sin cargar en Tango: se proyecta con la ley
+  const [e] = calc({ empleados: [emp(901)], anios: [an(901, 2030, { disp_conv: 14, disp_adic: 7 })] }); assert.strictEqual(e.tango, 21);   // convenio + adicionales
+});
+
 test('calcular: fecha base = ajustada, o alta original, o última alta (en ese orden)', () => {
   const e = emp(901, { alta_original: '2008-02-02', ultima_alta: '2022-03-01' });
   assert.strictEqual(calc({ empleados: [e] })[0].fuente, 'Alta original'); assert.strictEqual(calc({ empleados: [e] })[0].base, '2008-02-02');

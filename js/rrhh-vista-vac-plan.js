@@ -58,8 +58,8 @@
 
     function tabla() {
       const A = p.anio, filas = p.filas = armarFilas();
-      const ico = ok => (ok ? '<span style="color:#1e8e3e;font-weight:700;font-size:15px" title="Los días por ley coinciden con los días que se usan para ' + A + '">✔</span>'
-        : '<span style="color:#c5221f;font-weight:700;font-size:15px" title="Los días por ley no coinciden con los días que se usan para ' + A + '">✘</span>');
+      const ico = f => (f.ok ? '<span style="color:#1e8e3e;font-weight:700;font-size:15px" title="Los días por ley (' + f.ley + ') coinciden con los días ' + A + ' (' + f.dias + ')">✔</span>'
+        : '<span style="color:#c5221f;font-weight:700;font-size:15px" title="Los días por ley (' + f.ley + ') no coinciden con los días ' + A + ' (' + f.dias + ')">✘</span>');
       const cols = [
         ...(puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', min: 34, fijo: true, texto: () => '', html: f => '<button type="button" class="btn-mini" data-ed="' + f.legajo + '" title="Editar la fecha base o los días reconocidos">✎</button>' }] : []),
         { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 38, fijo: true, texto: f => String(f.legajo) },
@@ -67,7 +67,7 @@
         { k: 'base', titulo: 'Ingreso\nbase', cls: 'izq', min: 66, fijo: true, texto: f => dmyc(f.base), valor: f => f.base || '',
           html: f => '<span style="cursor:help" title="' + esc('Fecha base: ' + dmy(f.base) + ' · Fuente: ' + f.fuente + (f.antiguedad ? ' · Antigüedad al 31/12/' + A + ': ' + f.antiguedad : '')) + '">' + esc(dmyc(f.base)) + (f.fuente !== 'Tango' ? ' <span style="color:#8a6d00">' + (f.fuente === 'Ajustada' ? '✎' : '●') + '</span>' : '') + '</span>' },
         { k: 'ley', titulo: 'Días\nley', tipo: 'n', min: 40, fijo: true, texto: f => dec(f.ley), valor: f => f.ley },
-        { k: 'ok', titulo: 'Ok', cls: 'izq', min: 34, fijo: true, texto: f => (f.ok ? '✔' : '✘'), html: f => ico(f.ok) },
+        { k: 'ok', titulo: 'Ok', cls: 'izq', min: 34, fijo: true, texto: f => (f.ok ? '✔' : '✘'), html: f => ico(f) },
         { k: 'pend', titulo: A - 1 + '\npend.', tipo: 'n', min: 44, fijo: true, texto: f => dec(f.pendiente), valor: f => f.pendiente },
         { k: 'dias', titulo: 'Días\n' + A, tipo: 'n', min: 40, fijo: true, texto: f => dec(f.dias), valor: f => f.dias, html: f => esc(dec(f.dias)) + (f.reconocidos != null ? ' <span title="Días reconocidos distintos de la ley" style="color:#8a6d00;cursor:help">*</span>' : '') },
         { k: 'tom', titulo: A + ':\ntom.', tipo: 'n', min: 44, fijo: true, texto: f => dec(f.tomados), valor: f => f.tomados },
