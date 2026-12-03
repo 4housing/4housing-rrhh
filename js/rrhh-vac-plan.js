@@ -3,7 +3,7 @@
    · leerTango(matrices) — lee el export (hojas «Vacaciones» y «Tramos») → { anios:[…], tramos:[…], avisos, errores }.
        Solo lee legajo, año de cierre, saldos/días disponibles y los tramos (desde, hasta, días, estado, tipo, período). Nada de sueldos, C.U.I.L., teléfono ni correo.
    · calcular({ empleados, planes, anios, tramos, corte, anio }) — una fila por persona, con la misma lógica de la planilla de control:
-       días por ley (según la fecha base) · pendiente al cierre del año anterior · días del año (ley o reconocidos) · tomados / planificados con cargo al año · disponible.
+       días por ley (según la fecha base) · pendiente al cierre del año anterior · días del año (los reconocidos, o los que dice Tango; si Tango aún no cargó el año, los de la ley) · tomados / planificados con cargo al año · disponible.
    · gantt({ filas, tramos, corte, desde, semanas }) — marcas por semana (1 = ya tomadas, 2 = planificadas).
    Los días «por ley» salen de RRHHVacaciones.diasDelAnio (escala general de la LCT, a validar con el contador y el convenio).
    ========================================================================== */
@@ -82,17 +82,19 @@
       const original = e.alta_original || e.ultima_alta || e.alta_tango || null, base = pl.fecha_base || original;
       const fuente = pl.fecha_base ? 'Ajustada' : e.alta_original ? 'Alta original' : 'Tango';
       const d = base ? V.diasDelAnio(base, A) : null, ley = d ? d.dias : 0;
-      const rec = pl.dias_reconocidos == null || pl.dias_reconocidos === '' ? null : Number(pl.dias_reconocidos), dias = rec != null ? rec : ley;
+      const rec = pl.dias_reconocidos == null || pl.dias_reconocidos === '' ? null : Number(pl.dias_reconocidos);
       const filas = an.get(e.legajo) || [], previas = filas.filter(x => x.anio <= A - 1), tramos = tr.get(e.legajo) || [], tPrev = tramos.filter(x => x.anio <= A - 1);
       const primera = filas.length ? Math.min(...filas.map(x => x.anio)) : null, ini = primera != null && primera <= A - 1 ? filas.filter(x => x.anio === primera) : [];
       const dispPrev = suma(previas, x => x.disp_conv + x.disp_adic), iniConv = suma(ini, x => x.saldo_ant_conv), iniAdic = suma(ini, x => x.saldo_ant_adic);
       const delAnio = filas.filter(x => x.anio === A);
+      // días del año: lo reconocido (si se cargó) o lo que dice Tango; solo si Tango todavía no cargó el año se proyecta con los de la ley
+      const tango = delAnio.length ? suma(delAnio, x => x.disp_conv + x.disp_adic) : null, dias = rec != null ? rec : tango != null ? tango : ley;
       // ajuste: saldo anterior de adicionales que Tango trae en el año y que no sale de lo que quedó sin tomar de los años anteriores (p. ej. antigüedad reconocida cargada a mano)
       const adicPrev = suma(previas, x => x.disp_adic) + iniAdic - suma(tPrev.filter(x => norm(x.tipo) === 'adicionales'), x => x.dias);
       const ajuste = delAnio.length ? Math.max(0, suma(delAnio, x => x.saldo_ant_adic) - Math.max(0, adicPrev)) : 0;
       const pendiente = dispPrev + iniConv + iniAdic - suma(tPrev, x => x.dias) + ajuste;
       const delA = tramos.filter(x => x.anio === A), tomados = suma(delA.filter(x => x.hasta <= o.corte), x => x.dias), planificados = suma(delA.filter(x => x.hasta > o.corte), x => x.dias);
-      out.push({ legajo: e.legajo, nombre: e.nombre, corto: nombreCorto(e.nombre), base, fuente, antiguedad: d ? d.antiguedad.anios + ' a ' + d.antiguedad.meses + ' m' : '', ley, reconocidos: rec, dias, ok: ley === dias, pendiente, tomados, planificados, disponible: pendiente + dias - tomados - planificados, ajuste });
+      out.push({ legajo: e.legajo, nombre: e.nombre, corto: nombreCorto(e.nombre), base, fuente, antiguedad: d ? d.antiguedad.anios + ' a ' + d.antiguedad.meses + ' m' : '', ley, reconocidos: rec, tango, dias, ok: ley === dias, pendiente, tomados, planificados, disponible: pendiente + dias - tomados - planificados, ajuste });
     }
     return out.sort((a, b) => a.legajo - b.legajo);
   }
