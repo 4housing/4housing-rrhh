@@ -39,7 +39,7 @@
         est.personas = await traerTodo(sb, 'rrhh_empleados', ['legajo']);
         est.hayColumnas = est.personas.length ? 'categoria_recibo' in est.personas[0] : true;
         try { est.catalogo = await traerTodo(sb, 'rrhh_categorias', ['codigo']); est.hayTabla = true; } catch (e) { est.catalogo = []; est.hayTabla = false; }
-        try { est.mix = await traerTodo(sb, 'rrhh_categoria_mix', ['recibo', 'efectivo']); est.hayMix = true; } catch (e) { est.mix = []; est.hayMix = false; }
+        try { est.mix = (await traerTodo(sb, 'rrhh_categoria_mix', ['id'])).sort((a, b) => (a.orden == null ? 1e9 : a.orden) - (b.orden == null ? 1e9 : b.orden) || a.id - b.id); est.hayMix = true; } catch (e) { est.mix = []; est.hayMix = false; }
       } catch (e) { $('ct-tabla').innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
       pintar();
     }
@@ -71,8 +71,8 @@
       const cols = [
         { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 52, fijo: true, texto: f => String(f.legajo) },
         { k: 'nombre', titulo: 'Persona', cls: 'izq', sticky: true, min: 118, fijo: true, texto: f => nombreCorto(f.nombre), valor: f => f.nombre, html: f => '<span title="' + attr(f.nombre + (f.avisos.length ? ' — ' + f.avisos.join(' · ') : '')) + '">' + esc(nombreCorto(f.nombre)) + '</span>' },
-        { k: 'rec', titulo: 'Categoría\nrecibo', cls: 'izq', min: 150, fijo: true, texto: f => (f.rec ? desc(f.rec) : ''), html: f => '<span title="' + attr(f.rec || 'sin categoría') + '">' + esc(f.rec ? desc(f.rec) : '—') + '</span>' },
-        { k: 'efe', titulo: 'Categoría\nefectivo', cls: 'izq', min: 150, fijo: true, texto: f => (f.efe ? desc(f.efe) : ''), html: f => '<span title="' + attr(f.efe || 'sin categoría') + '">' + esc(f.efe ? desc(f.efe) : '—') + '</span>' },
+        { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', min: 150, fijo: true, texto: f => (f.rec ? desc(f.rec) : ''), html: f => '<span title="' + attr(f.rec || 'sin categoría') + '">' + esc(f.rec ? desc(f.rec) : '—') + '</span>' },
+        { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 150, fijo: true, texto: f => (f.efe ? desc(f.efe) : ''), html: f => '<span title="' + attr(f.efe || 'sin categoría') + '">' + esc(f.efe ? desc(f.efe) : '—') + '</span>' },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: f => GR[f.grupo] || '' },
         { k: 'familia', titulo: 'Familia', cls: 'izq', min: 112, fijo: true, texto: f => f.familia },
         { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: f => (puedeEditar && est.hayTabla && est.hayColumnas ? '<button type="button" class="btn-mini" data-ed="' + f.legajo + '">Editar</button>' : '') }];
@@ -86,13 +86,15 @@
     const opciones = (sel, sistema) => '<option value="">— sin categoría —</option>' + est.catalogo.filter(c => c.activa || c.codigo === sel).sort((a, b) => (b[sistema] ? 1 : 0) - (a[sistema] ? 1 : 0) || a.codigo.localeCompare(b.codigo))
       .map(c => '<option value="' + attr(c.codigo) + '"' + (c.codigo === sel ? ' selected' : '') + '>' + esc(c.codigo + ' — ' + c.descripcion + (c[sistema] ? '' : ' (no es de este sistema)')) + '</option>').join('')
       + (sel && !est.catalogo.some(c => c.codigo === sel) ? '<option value="' + attr(sel) + '" selected>' + esc(sel + ' (no está en el catálogo)') + '</option>' : '');
+    /** Las combinaciones nuevas van al final del catálogo (solo si la base ya tiene la columna «orden», sql/rrhh_30). */
+    const ordenNuevo = () => (est.mix.some(x => 'orden' in x) ? { orden: est.mix.reduce((n, x) => Math.max(n, x.orden || 0), 0) + 1 } : {});
     /** Si la combinación de la persona todavía no está en el mix vigente, la agrega (activa). Devuelve un texto para avisar, o ''. */
     async function asegurarMix(p) {
       const rec = Cat.codigo(p.categoria_recibo), efe = Cat.codigo(p.categoria_efectivo);
       if (!est.hayMix || (!rec && !efe) || est.mix.some(x => x.recibo === rec && x.efectivo === efe)) return '';
       const par = { categoria_recibo: rec, categoria_efectivo: efe };
       try {
-        const { data, error } = await sb.from('rrhh_categoria_mix').insert({ recibo: rec, efectivo: efe, grupo: Cat.grupoDe(par, cat(), []) || null, familia: Cat.familiaDe(par, cat(), []) || null, activa: true, actualizado_en: new Date().toISOString(), actualizado_por: est.uid }).select();
+        const { data, error } = await sb.from('rrhh_categoria_mix').insert({ ...ordenNuevo(), recibo: rec, efectivo: efe, grupo: Cat.grupoDe(par, cat(), []) || null, familia: Cat.familiaDe(par, cat(), []) || null, activa: true, actualizado_en: new Date().toISOString(), actualizado_por: est.uid }).select();
         if (error) throw new Error(error.message);
         est.mix.push(data[0]); return 'Se agregó al Catálogo la combinación nueva <b>' + esc(desc(rec) + ' + ' + desc(efe)) + '</b> (revisá su grupo y familia).';
       } catch (e) { return 'No pude agregar la combinación al Catálogo: ' + esc(e.message); }
@@ -207,7 +209,7 @@
       const fila = { grupo: $('cx-grupo').value || null, familia: fam || null, activa: $('cx-act').checked, actualizado_en: new Date().toISOString(), actualizado_por: est.uid };
       m.className = 'est'; m.textContent = 'Guardando…';
       try {
-        const q = nueva ? sb.from('rrhh_categoria_mix').insert({ ...fila, recibo: rec, efectivo: efe }).select() : sb.from('rrhh_categoria_mix').update(fila).eq('id', Number(id)).select();
+        const q = nueva ? sb.from('rrhh_categoria_mix').insert({ ...fila, recibo: rec, efectivo: efe, ...ordenNuevo() }).select() : sb.from('rrhh_categoria_mix').update(fila).eq('id', Number(id)).select();
         const { data, error } = await q; if (error) throw new Error(error.message);
         if (nueva) est.mix.push(data[0]); else { const i = est.mix.findIndex(k => String(k.id) === String(id)); if (i >= 0) est.mix[i] = data[0]; }
         pintar();
