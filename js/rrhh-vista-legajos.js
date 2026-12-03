@@ -27,7 +27,7 @@
     titulo('Legajos', 'Altas, antigüedad y días de vacaciones que corresponden: para que RRHH los revise y ajuste');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los legajos hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('config');
-    const hoy = new Date(), est = { filas: [], anio: hoy.getFullYear(), grid: null, uid: null, abierto: null, hayColumnas: true, solo: 'todos' };
+    const hoy = new Date(), est = { filas: [], anio: hoy.getFullYear(), grid: null, uid: null, abierto: null, hayColumnas: true, solo: 'activos' };
     const $ = id => document.getElementById(id);
     const attr = t => esc(t).replace(/"/g, '&quot;');
 
@@ -79,6 +79,7 @@
         + 'Fondo amarillo = falta la fecha de alta o la última alta no coincide con Tango (⚠, el cursor muestra la fecha de Tango). ' + (puedeEditar ? 'Tocá <b>Editar</b> para ajustar las altas.' : 'Para editar las altas hace falta permiso de «Editar» en la sección de configuración (se pide a dirección en el portal).');
     }
     $('lg-anio').addEventListener('change', ev => { const n = Number(ev.target.value); if (n >= 2000 && n <= 2100) { est.anio = n; pintar(); } });
+    $('lg-solo').value = est.solo;
     $('lg-solo').addEventListener('change', ev => { est.solo = ev.target.value; pintar(); });
 
     function abrir(leg) {

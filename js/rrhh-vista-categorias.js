@@ -23,7 +23,7 @@
     titulo('Categorías', 'Catálogo unificado y las dos categorías de cada persona (recibo y efectivo), con su familia');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las categorías hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('config');
-    const est = { tab: 'personas', personas: [], catalogo: [], uid: null, solo: 'todos', soloCat: 'todas', hayTabla: true, hayColumnas: true, mix: [], hayMix: true, soloMix: 'todas', grid: null, cols: null, leido: null };
+    const est = { tab: 'personas', personas: [], catalogo: [], uid: null, solo: 'activos', soloCat: 'activas', hayTabla: true, hayColumnas: true, mix: [], hayMix: true, soloMix: 'activas', grid: null, cols: null, leido: null };
     const $ = id => document.getElementById(id);
     const attr = t => esc(t).replace(/"/g, '&quot;');
     $main.innerHTML = `
