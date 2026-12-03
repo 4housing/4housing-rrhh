@@ -175,8 +175,8 @@
 
   /**
    * Parte de un conjunto de fichadas: agrupa por legajo y fecha y aplica el horario de cada legajo.
-   * entrada: { fichadas:[{legajo,fecha,hora}], legajos: Map(legajo → {horario, unidad, habilitado, alta?, egreso?}), horarios: Map(código → definición), feriados:Set('AAAA-MM-DD'), desde, hasta }
-   * Incluye los días sin fichadas de quienes están habilitados y tienen horario (ausentes).
+   * entrada: { fichadas:[{legajo,fecha,hora}], legajos: Map(legajo → {horario, unidad, habilitado, alta?, egreso?}), horarios: Map(código → definición), feriados:Set('AAAA-MM-DD'), desde, hasta, ultimaFecha? }
+   * Incluye los días sin fichadas de quienes están habilitados y tienen horario (ausentes), pero solo hasta ultimaFecha (la última fecha con fichadas cargadas; si se omite, todo el período).
    */
   function armarPartes(o) {
     const porDia = new Map();
@@ -193,6 +193,7 @@
         const feriado = esFeriado(o.feriados, horario, fecha);
         const dow = diaSemana(fecha);
         if (!horas.length && ((cfg.alta && fecha < cfg.alta) || (cfg.egreso && fecha > cfg.egreso))) continue;     // fuera del período en que trabajó (antes del alta o después del egreso): no se espera que ficheé
+        if (!horas.length && o.ultimaFecha !== undefined && fecha > o.ultimaFecha) continue;     // todavía no se cargó el txt de ese día: no se puede decir que faltó
         if (!horas.length) {
           const hay = horario && (((feriado && horario.feriados ? horario.feriados[dow] : horario.dias[dow]) || []).some(t => /^NORMAL/i.test(t.tipo)));
           if (!hay || feriado) continue;                                   // sin fichadas y sin obligación de trabajar: no hay parte

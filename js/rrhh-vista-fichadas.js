@@ -144,7 +144,7 @@
       const efectivas = est.fichadas.filter(f => !f.anulada);
       const legajos = new Map([...est.legajos].map(([k, v]) => [k, { ...v, ...(est.vigencia && est.vigencia.get(k) || {}) }]));
       for (const f of efectivas) if (!legajos.has(f.legajo)) legajos.set(f.legajo, { horario: null, unidad: 30, habilitado: true });   // con fichadas pero sin configurar: se ve como «sin horario»
-      est.partes = F.armarPartes({ fichadas: efectivas, legajos, horarios: est.horarios, feriados: est.feriados, desde, hasta }).map(p => {
+      est.partes = F.armarPartes({ fichadas: efectivas, legajos, horarios: est.horarios, feriados: est.feriados, desde, hasta, ultimaFecha: est.fichadas.reduce((m, f) => (f.fecha > m ? f.fecha : m), '') }).map(p => {
         const rev = est.dias.get(p.legajo + '|' + p.fecha), codigos = codigosDe(p.legajo + '|' + p.fecha), c = F.clasificar(p, codigos, rev ? rev.resolucion : null);
         const revisado = !!(rev && rev.estado === 'revisado');
         const dia = est.fichadas.filter(f => f.legajo === p.legajo && f.fecha === p.fecha);

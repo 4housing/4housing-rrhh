@@ -330,3 +330,14 @@ test('armarPartes: antes del alta y después del egreso no se espera que fichee 
   assert.deepEqual(dias(2), ['2030-03-04', '2030-03-05']);                   // hasta el egreso
   assert.equal(dias(3).length, 5);                                           // sin fechas: como siempre
 });
+
+test('armarPartes: con ultimaFecha, los días posteriores sin fichadas no se marcan ausentes', () => {
+  const fich = [{ legajo: 1, fecha: '2026-03-02', hora: '08:00' }, { legajo: 1, fecha: '2026-03-02', hora: '17:00' }];
+  const legajos = new Map([[1, { horario: 'H' }], [3, { horario: 'H' }]]);
+  const o = { fichadas: fich, legajos, horarios: new Map([['H', HOR]]), feriados: new Set(), desde: '2026-03-02', hasta: '2026-03-06' };
+  const con = F.armarPartes({ ...o, ultimaFecha: '2026-03-02' });
+  assert.deepEqual(con.filter(x => x.legajo === 3).map(x => x.fecha), ['2026-03-02']);           // ausente el 2 (ya cargado), nada después
+  assert.equal(con.filter(x => x.legajo === 1).length, 1);
+  assert.equal(F.armarPartes(o).filter(x => x.legajo === 3).length, 5);                            // sin el dato: como siempre
+  assert.equal(F.armarPartes({ ...o, fichadas: [], ultimaFecha: '' }).length, 0);                  // nada cargado: no hay partes
+});
