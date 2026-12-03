@@ -1,5 +1,5 @@
 /* ==========================================================================
-   RRHH · pantalla «Categorías»: catálogo unificado (recibo + efectivo) y las dos categorías de cada persona, con su familia (opcional).
+   RRHH · pantalla «Categorías»: catálogo unificado (recibo + efectivo) y las dos categorías de cada persona, con su departamento.
    Se monta con RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat, Tabla, titulo }).
    Necesita sql/rrhh_27_categorias.sql y sql/rrhh_29_categoria_mix.sql (solapa «Catálogo»). Ver: sección «liquidación». Editar: sección «config».
    Importar de Tango lee solo número de legajo y código de categoría de los Excel de Legajos (recibo y efectivo): no guarda ningún dato personal.
@@ -7,7 +7,6 @@
 (function (root) {
   'use strict';
   const nombreCorto = n => { const m = /^([^,]+),\s*(\S+)/.exec(n || ''); return m ? m[1].trim() + ', ' + (m[2].length > 3 ? m[2].slice(0, 3) + '.' : m[2]) : (n || ''); };
-  const DEPTO = { 'GERENCIA ADMIN Y FINANZAS': 'Admin y Finanzas', 'GERENCIA COMERCIAL': 'Comercial', 'GERENCIA TECNICA': 'Técnica', 'GERENCIA COMPRAS Y LOGISTICA': 'Compras y Logística', 'GERENCIA OPERACIONES': 'Operaciones' };   // mismo texto que Legajos: los dos leen rrhh_empleados.departamento
   async function traerTodo(sb, tabla, orden) {
     const out = [];
     for (let desde = 0; ; desde += 1000) {
@@ -20,7 +19,7 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Cat, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Cat, Persona: PE, Tabla, titulo } = ctx;
     titulo('Categorías', 'Catálogo unificado y las dos categorías de cada persona (recibo y efectivo), con su departamento');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las categorías hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('config');
@@ -61,7 +60,7 @@
     function filasPersonas() {
       const m = cat();
       return est.personas.map(p => ({ ...p, rec: Cat.codigo(p.categoria_recibo), efe: Cat.codigo(p.categoria_efectivo), etiqueta: Cat.etiqueta(p.categoria_recibo, p.categoria_efectivo),
-        familia: Cat.familiaDe(p, m, est.mix), grupo: Cat.grupoDe(p, m, est.mix), avisos: Cat.estadoDe(p, m, est.mix), activo: !p.fecha_egreso }))
+        grupo: Cat.grupoDe(p, m, est.mix), avisos: Cat.estadoDe(p, m, est.mix), activo: !p.fecha_egreso }))
         .filter(f => est.solo === 'todos' || (est.solo === 'activos' ? f.activo : f.activo && f.avisos.length));
     }
     function pintarPersonas() {
@@ -75,7 +74,7 @@
         { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', min: 150, fijo: true, texto: f => (f.rec ? desc(f.rec) : ''), html: f => '<span title="' + attr(f.rec || 'sin categoría') + '">' + esc(f.rec ? desc(f.rec) : '—') + '</span>' },
         { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 150, fijo: true, texto: f => (f.efe ? desc(f.efe) : ''), html: f => '<span title="' + attr(f.efe || 'sin categoría') + '">' + esc(f.efe ? desc(f.efe) : '—') + '</span>' },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: f => GR[f.grupo] || '' },
-        { k: 'depto', titulo: 'Departamento', cls: 'izq', min: 112, fijo: true, texto: f => DEPTO[f.departamento] || f.departamento || '' },
+        { k: 'depto', titulo: 'Departamento', cls: 'izq', min: 112, fijo: true, texto: f => PE.deptoTxt(f.departamento) },
         { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: f => (puedeEditar && est.hayTabla && est.hayColumnas ? '<button type="button" class="btn-mini" data-ed="' + f.legajo + '">Editar</button>' : '') }];
       est.cols = cols;
       est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-personas-v1', compacta: true, columnas: cols, esc, filaAttrs: f => (f.avisos.length ? 'style="background:#fbf6e6"' : (!f.activo ? 'style="color:#8a8776"' : '')), pie: rows => ['', 'TOTAL · ' + rows.length + ' personas', '', '', '', '', ''] });
@@ -95,9 +94,9 @@
       if (!est.hayMix || (!rec && !efe) || est.mix.some(x => x.recibo === rec && x.efectivo === efe)) return '';
       const par = { categoria_recibo: rec, categoria_efectivo: efe };
       try {
-        const { data, error } = await sb.from('rrhh_categoria_mix').insert({ ...ordenNuevo(), recibo: rec, efectivo: efe, grupo: Cat.grupoDe(par, cat(), []) || null, familia: Cat.familiaDe(par, cat(), []) || null, activa: true, actualizado_en: new Date().toISOString(), actualizado_por: est.uid }).select();
+        const { data, error } = await sb.from('rrhh_categoria_mix').insert({ ...ordenNuevo(), recibo: rec, efectivo: efe, grupo: Cat.grupoDe(par, cat(), []) || null, activa: true, actualizado_en: new Date().toISOString(), actualizado_por: est.uid }).select();
         if (error) throw new Error(error.message);
-        est.mix.push(data[0]); return 'Se agregó al Catálogo la combinación nueva <b>' + esc(desc(rec) + ' + ' + desc(efe)) + '</b> (revisá su grupo y familia).';
+        est.mix.push(data[0]); return 'Se agregó al Catálogo la combinación nueva <b>' + esc(desc(rec) + ' + ' + desc(efe)) + '</b> (revisá su grupo).';
       } catch (e) { return 'No pude agregar la combinación al Catálogo: ' + esc(e.message); }
     }
     function abrirPersona(leg) {
@@ -178,36 +177,33 @@
         { k: 'cefe', titulo: 'Código\nefectivo', cls: 'izq', min: 72, fijo: true, texto: x => x.efectivo, valor: x => x.efectivo },
         { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 190, fijo: true, texto: x => desc(x.efectivo), valor: x => desc(x.efectivo) },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: x => GR[x.grupo] || '' },
-        { k: 'familia', titulo: 'Familia', cls: 'izq', min: 120, fijo: true, texto: x => x.familia || '' },
         { k: 'activa', titulo: 'Activo', cls: 'izq', min: 52, fijo: true, texto: x => (x.activa ? 'Sí' : 'No') },
         { k: 'personas', titulo: 'Personas', tipo: 'n', min: 62, fijo: true, texto: x => String(x.personas), valor: x => x.personas },
         { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: x => (puedeEditar && est.hayMix ? '<button type="button" class="btn-mini" data-mix="' + x.id + '">Editar</button>' : '') }];
       est.cols = cols;
       const filas = est.mix.map(x => ({ ...x, personas: conteoMix(x) })).filter(x => est.soloMix === 'todas' || x.activa);
-      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-mix-v1', compacta: true, columnas: cols, esc, filaAttrs: x => (!x.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', '', '', String(rows.reduce((n, x) => n + x.personas, 0)), ''] });
+      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-mix-v1', compacta: true, columnas: cols, esc, filaAttrs: x => (!x.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', '', String(rows.reduce((n, x) => n + x.personas, 0)), ''] });
       est.grid.render(filas);
-      $('ct-nota').innerHTML = '<b>Cómo leerlo:</b> cada fila es una combinación posible de categoría de <b>recibo</b> y de <b>efectivo</b>; de ahí toma cada persona su grupo y su familia. <b>Activo = Sí</b> es una combinación que se puede usar. «No aplica» = la persona no tiene categoría en ese sistema. '
-        + 'Si al editar una persona (o al leer Tango) aparece una combinación que no está, <b>se agrega sola</b> acá. Una combinación <b>no se borra</b>: se desactiva. El grupo y la familia de las combinaciones iniciales son una propuesta editable.';
+      $('ct-nota').innerHTML = '<b>Cómo leerlo:</b> cada fila es una combinación posible de categoría de <b>recibo</b> y de <b>efectivo</b>; de ahí toma cada persona su grupo (el mismo que se ve en Legajos). <b>Activo = Sí</b> es una combinación que se puede usar. «No aplica» = la persona no tiene categoría en ese sistema. '
+        + 'Si al editar una persona (o al leer Tango) aparece una combinación que no está, <b>se agrega sola</b> acá. Una combinación <b>no se borra</b>: se desactiva. El grupo de las combinaciones iniciales es una propuesta editable.';
     }
     function abrirMix(id) {
-      const x = id ? est.mix.find(k => String(k.id) === String(id)) : { id: '', recibo: '', efectivo: '', grupo: '', familia: '', activa: true }; if (!x) return;
-      const nueva = !id, fams = [...new Set([...Cat.FAMILIAS, ...est.mix.map(k => k.familia).filter(Boolean)])];
+      const x = id ? est.mix.find(k => String(k.id) === String(id)) : { id: '', recibo: '', efectivo: '', grupo: '', activa: true }; if (!x) return;
+      const nueva = !id;
       const opt = (sel, sis) => '<option value="">No aplica</option>' + est.catalogo.filter(c => (c.activa && c[sis]) || c.codigo === sel).sort((a, b) => a.codigo.localeCompare(b.codigo)).map(c => '<option value="' + attr(c.codigo) + '"' + (c.codigo === sel ? ' selected' : '') + '>' + esc(c.descripcion + ' (' + c.codigo + ')') + '</option>').join('');
       $('ct-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>${nueva ? 'Nueva combinación' : esc(desc(x.recibo)) + ' + ' + esc(desc(x.efectivo))}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar</button></div><div class="card-b">
         <div class="barra"><label>Categoría de recibo<select id="cx-rec" style="min-width:230px"${nueva ? '' : ' disabled'}>${opt(x.recibo, 'en_recibo')}</select></label>
         <label>Categoría de efectivo<select id="cx-efe" style="min-width:230px"${nueva ? '' : ' disabled'}>${opt(x.efectivo, 'en_efectivo')}</select></label>
         <label>Grupo<select id="cx-grupo"><option value="">—</option>${Object.entries(Cat.GRUPOS).map(([k, v]) => '<option value="' + k + '"' + (x.grupo === k ? ' selected' : '') + '>' + v + '</option>').join('')}</select></label>
-        <label>Familia (opcional)<input type="text" id="cx-fam" list="cx-fams" maxlength="40" size="20" value="${attr(x.familia || '')}"><datalist id="cx-fams">${fams.map(f => '<option value="' + attr(f) + '">').join('')}</datalist></label>
         <label style="flex-direction:row;gap:6px"><input type="checkbox" id="cx-act"${x.activa ? ' checked' : ''}> Activo</label><button type="button" class="btn" data-c="guardarmix" data-id="${attr(x.id)}">Guardar</button></div>
         <div class="est" id="ct-msg" style="margin-top:8px"></div></div></div>`;
       $('ct-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     async function guardarMix(id) {
-      const m = $('ct-msg'), nueva = !id, rec = Cat.codigo($('cx-rec').value), efe = Cat.codigo($('cx-efe').value), fam = $('cx-fam').value.trim();
+      const m = $('ct-msg'), nueva = !id, rec = Cat.codigo($('cx-rec').value), efe = Cat.codigo($('cx-efe').value);
       if (!rec && !efe) { m.className = 'est mal'; m.textContent = 'Elegí al menos una de las dos categorías.'; return; }
-      if (fam.length > 40) { m.className = 'est mal'; m.textContent = 'La familia es demasiado larga (máximo 40 caracteres).'; return; }
       if (nueva && est.mix.some(k => k.recibo === rec && k.efectivo === efe)) { m.className = 'est mal'; m.textContent = 'Esa combinación ya existe.'; return; }
-      const fila = { grupo: $('cx-grupo').value || null, familia: fam || null, activa: $('cx-act').checked, actualizado_en: new Date().toISOString(), actualizado_por: est.uid };
+      const fila = { grupo: $('cx-grupo').value || null, activa: $('cx-act').checked, actualizado_en: new Date().toISOString(), actualizado_por: est.uid };
       m.className = 'est'; m.textContent = 'Guardando…';
       try {
         const q = nueva ? sb.from('rrhh_categoria_mix').insert({ ...fila, recibo: rec, efectivo: efe, ...ordenNuevo() }).select() : sb.from('rrhh_categoria_mix').update(fila).eq('id', Number(id)).select();
@@ -228,7 +224,6 @@
         { k: 'descripcion', titulo: 'Descripción', cls: 'izq', min: 200, fijo: true, texto: c => c.descripcion },
         { k: 'sistema', titulo: 'Sistema', cls: 'izq', min: 70, fijo: true, texto: sistemaTxt },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: c => GR[c.grupo] || '' },
-        { k: 'familia', titulo: 'Familia', cls: 'izq', min: 120, fijo: true, texto: c => c.familia || '' },
         { k: 'activa', titulo: 'Activa', cls: 'izq', min: 56, fijo: true, texto: c => (c.activa ? 'Sí' : 'No') },
         { k: 'personas', titulo: 'Personas', tipo: 'n', min: 62, fijo: true, texto: c => String(c.personas), valor: c => c.personas },
         { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: c => (puedeEditar && est.hayTabla ? '<button type="button" class="btn-mini" data-cat="' + attr(c.codigo) + '">Editar</button>' : '') }];
@@ -236,20 +231,18 @@
       const orden = []; for (const x of est.mix) for (const c of [x.recibo, x.efectivo]) if (c && !orden.includes(c)) orden.push(c);   // el orden del Catálogo: primero los códigos en el orden en que aparecen ahí
       const pos = c => { const i = orden.indexOf(c); return i < 0 ? 1e6 : i; };
       const filas = est.catalogo.map(c => ({ ...c, personas: conteo(c.codigo) })).filter(c => est.soloCat === 'todas' || c.activa).sort((a, b) => pos(a.codigo) - pos(b.codigo) || a.codigo.localeCompare(b.codigo));
-      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-catalogo-v1', compacta: true, columnas: cols, esc, filaAttrs: c => (!c.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', '', String(rows.reduce((n, c) => n + c.personas, 0)), ''] });
+      est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-catalogo-v1', compacta: true, columnas: cols, esc, filaAttrs: c => (!c.activa ? 'style="color:#8a8776"' : ''), pie: rows => ['TOTAL · ' + rows.length, '', '', '', '', String(rows.reduce((n, c) => n + c.personas, 0)), ''] });
       est.grid.render(filas);
-      $('ct-nota').innerHTML = '<b>Cómo leerlo:</b> una sola lista con las categorías de las dos bases de Tango. <b>Sistema</b> dice dónde existe cada código (recibo, efectivo o ambos). El <b>grupo</b> y la <b>familia</b> son una propuesta editable: la familia es opcional y sirve para agrupar en los reportes. '
+      $('ct-nota').innerHTML = '<b>Cómo leerlo:</b> una sola lista con las categorías de las dos bases de Tango. <b>Sistema</b> dice dónde existe cada código (recibo, efectivo o ambos). El <b>grupo</b> es una propuesta editable. '
         + 'Una categoría <b>no se borra</b>: se desactiva («NO USAR»). Las personas de dirección tienen su propia categoría (DIR) para poder liquidarles también el efectivo.';
     }
     function abrirCategoria(codigo) {
-      const c = codigo ? est.catalogo.find(x => x.codigo === codigo) : { codigo: '', descripcion: '', en_recibo: true, en_efectivo: true, grupo: '', familia: '', activa: true };
+      const c = codigo ? est.catalogo.find(x => x.codigo === codigo) : { codigo: '', descripcion: '', en_recibo: true, en_efectivo: true, grupo: '', activa: true };
       const nueva = !codigo;
-      const fams = [...new Set([...Cat.FAMILIAS, ...est.catalogo.map(x => x.familia).filter(Boolean)])];
       $('ct-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>${nueva ? 'Nueva categoría' : esc(c.codigo) + ' · ' + esc(c.descripcion)}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar</button></div><div class="card-b">
         <div class="barra"><label>Código<input type="text" id="cc-cod" maxlength="20" size="12" value="${attr(c.codigo)}"${nueva ? '' : ' disabled'}></label>
         <label>Descripción<input type="text" id="cc-desc" maxlength="80" size="30" value="${attr(c.descripcion)}"></label>
-        <label>Grupo<select id="cc-grupo"><option value="">—</option>${Object.entries(Cat.GRUPOS).map(([k, v]) => '<option value="' + k + '"' + (c.grupo === k ? ' selected' : '') + '>' + v + '</option>').join('')}</select></label>
-        <label>Familia (opcional)<input type="text" id="cc-fam" list="cc-fams" maxlength="40" size="20" value="${attr(c.familia || '')}"><datalist id="cc-fams">${fams.map(f => '<option value="' + attr(f) + '">').join('')}</datalist></label></div>
+        <label>Grupo<select id="cc-grupo"><option value="">—</option>${Object.entries(Cat.GRUPOS).map(([k, v]) => '<option value="' + k + '"' + (c.grupo === k ? ' selected' : '') + '>' + v + '</option>').join('')}</select></label></div>
         <div class="barra"><label style="flex-direction:row;gap:6px"><input type="checkbox" id="cc-rec"${c.en_recibo ? ' checked' : ''}> Existe en recibo (4Commerce)</label>
         <label style="flex-direction:row;gap:6px"><input type="checkbox" id="cc-efe"${c.en_efectivo ? ' checked' : ''}> Existe en efectivo (Orden de Compra)</label>
         <label style="flex-direction:row;gap:6px"><input type="checkbox" id="cc-act"${c.activa ? ' checked' : ''}> Activa</label><button type="button" class="btn" data-c="guardarcat" data-nueva="${nueva ? '1' : ''}">Guardar</button></div>
@@ -258,7 +251,7 @@
     }
     async function guardarCategoria(nueva) {
       const m = $('ct-msg');
-      const fila = { codigo: Cat.codigo($('cc-cod').value), descripcion: $('cc-desc').value.trim(), en_recibo: $('cc-rec').checked, en_efectivo: $('cc-efe').checked, grupo: $('cc-grupo').value || null, familia: $('cc-fam').value.trim() || null, activa: $('cc-act').checked };
+      const fila = { codigo: Cat.codigo($('cc-cod').value), descripcion: $('cc-desc').value.trim(), en_recibo: $('cc-rec').checked, en_efectivo: $('cc-efe').checked, grupo: $('cc-grupo').value || null, activa: $('cc-act').checked };
       const errs = Cat.validarCategoria(fila); if (errs.length) { m.className = 'est mal'; m.textContent = errs.join(' '); return; }
       if (nueva && est.catalogo.some(c => c.codigo === fila.codigo)) { m.className = 'est mal'; m.textContent = 'Ya existe una categoría con ese código.'; return; }
       m.className = 'est'; m.textContent = 'Guardando…';
