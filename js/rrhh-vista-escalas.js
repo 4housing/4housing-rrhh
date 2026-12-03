@@ -7,7 +7,7 @@
 (function (root) {
   'use strict';
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-  const GRUPOS = { operario: 'Operarios', administrativo: 'Administrativos' };
+  const GRUPOS = { operario: 'Escala Operarios', administrativo: 'Escala Administrativos' };
   const fechaMes = p => '01/' + p.slice(5) + '/' + p.slice(0, 4);
   const nomMes = p => MESES[+p.slice(5) - 1] + ' ' + p.slice(2, 4);
   const fmt = (n, d) => n == null || !Number.isFinite(n) ? '' : n.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -33,9 +33,9 @@
     const attr = t => esc(t).replace(/"/g, '&quot;');
     $main.innerHTML = `
       <div class="barra" id="es-tabs"></div>
-      <div class="est" id="es-est" style="margin-bottom:8px"></div><div id="es-barra"></div><div id="es-tabla"></div><div id="es-panel"></div><p class="nota" id="es-nota"></p>`;
+      <div class="est" id="es-est" style="margin-bottom:8px"></div><div id="es-barra"></div><div id="es-tabla"></div><div id="es-tabla2"></div><div id="es-panel"></div><p class="nota" id="es-nota"></p>`;
     const msg = (t, c) => { const e = $('es-est'); e.className = 'est ' + (c || ''); e.innerHTML = t || ''; };
-    const campos = () => est.grupo === 'operario' ? [['valor_hora', 'Valor hora']] : [['sueldo_recibo', 'Sueldo de recibo'], ['copar', 'Coparticipación']];
+    const campos = () => est.grupo === 'operario' ? [['valor_hora', 'Valor hora']] : [['sueldo_recibo', 'Sueldo de recibo']];
     const decimales = () => est.campo === 'valor_hora' ? 2 : 0;
     const cierresDe = g => est.cierres.filter(c => c.grupo === g);
     const cerrado = (g, p) => cierresDe(g).some(c => c.periodo === p);
@@ -63,21 +63,43 @@
       const pers = est.meses > 0 ? todos.slice(-est.meses) : todos;
       $('es-barra').innerHTML = '<div class="barra">'
         + (campos().length > 1 ? '<label>Mostrar<select id="es-campo">' + campos().map(c => '<option value="' + c[0] + '"' + (c[0] === est.campo ? ' selected' : '') + '>' + c[1] + '</option>').join('') + '</select></label>' : '')
-        + '<label>Meses<select id="es-meses">' + [[4, 'Últimos 4'], [6, 'Últimos 6'], [12, 'Últimos 12'], [24, 'Últimos 24'], [0, 'Todos']].map(o => '<option value="' + o[0] + '"' + (o[0] === est.meses ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
+        + '<label>Meses<select id="es-meses">' + [[2, 'Últimos 2'], [4, 'Últimos 4'], [6, 'Últimos 6'], [12, 'Últimos 12'], [24, 'Últimos 24'], [0, 'Todos']].map(o => '<option value="' + o[0] + '"' + (o[0] === est.meses ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></label>'
         + '<button type="button" class="btn sec" id="es-limpiar">Limpiar filtros</button><button type="button" class="btn sec" id="es-ajustar">Ajustar columnas</button><button type="button" class="btn sec" id="es-xlsx">Exportar a Excel</button>'
         + (puedeEditar ? '<button type="button" class="btn" id="es-actualizar">Actualizar la escala…</button>' : '') + '</div>';
       const m = G.matriz(est.escCat, est.grupo, pers, est.campo), d = decimales();
-      const nom = c => est.desc.get(String(c).toUpperCase()) || c;
-      const cols = [{ k: 'categoria', titulo: 'Descripción de categoría', tipo: 'txt', sticky: true, min: 150, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria), html: f => '<span title="' + attr(f.categoria) + '">' + esc(nom(f.categoria)) + '</span>' }];
+      const nom = c => est.desc.get(String(c).toUpperCase()) || c, cats = G.ordenar(m.categorias, est.grupo);
+      const filaDe = new Map(est.escCat.filter(x => x.grupo === est.grupo).map(x => [x.categoria + '|' + x.periodo, x]));
+      const n = (c, p, k) => { const r = filaDe.get(c + '|' + p), v = r && r[k] != null ? Number(r[k]) : null; return Number.isFinite(v) ? v : null; };
+      const totalNeto = (c, p) => { const a = n(c, p, 'sueldo_recibo'); return a == null ? null : a + (n(c, p, 'copar') || 0); };
+      const pctDe = (f, c, p) => { const a = f(c, p), b = f(c, G.anterior(p)); return a != null && b ? a / b - 1 : null; };
+      const cols = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria },
+        { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', sticky: true, min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) }];
+      const pc = v => (v == null ? '' : fmt(v * 100, 2) + '%');
       for (const p of m.periodos) {
-        cols.push({ k: p, titulo: fechaMes(p) + (cerrado(est.grupo, p) ? ' 🔒' : ''), tipo: 'n', min: 78, fijo: true, valor: f => m.celda(f.categoria, p).valor, texto: f => fmt(m.celda(f.categoria, p).valor, d) },
-          { k: p + '%', titulo: '%', tipo: 'n', min: 50, fijo: true, valor: f => m.celda(f.categoria, p).pct, texto: f => { const c = m.celda(f.categoria, p).pct; return c == null ? '' : fmt(c * 100, 2) + '%'; } });
+        const t = fechaMes(p) + (cerrado(est.grupo, p) ? ' 🔒' : '');
+        if (est.grupo === 'operario') cols.push({ k: p, titulo: t, tipo: 'n', min: 78, fijo: true, valor: f => m.celda(f.categoria, p).valor, texto: f => fmt(m.celda(f.categoria, p).valor, d) },
+          { k: p + '%', titulo: '%', tipo: 'n', min: 54, fijo: true, valor: f => m.celda(f.categoria, p).pct, texto: f => pc(m.celda(f.categoria, p).pct) });
+        else cols.push({ k: p + 's', titulo: 'Sueldo recibo\n' + t, tipo: 'n', min: 92, fijo: true, valor: f => n(f.categoria, p, 'sueldo_recibo'), texto: f => fmt(n(f.categoria, p, 'sueldo_recibo'), 0) },
+          { k: p + 'c', titulo: 'Copar\n' + t, tipo: 'n', min: 84, fijo: true, valor: f => n(f.categoria, p, 'copar'), texto: f => fmt(n(f.categoria, p, 'copar'), 0) },
+          { k: p + 't', titulo: 'Sueldo total neto\n' + t, tipo: 'n', min: 98, fijo: true, valor: f => totalNeto(f.categoria, p), texto: f => fmt(totalNeto(f.categoria, p), 0) },
+          { k: p + 'b', titulo: 'Bruto recibo\n' + t, tipo: 'n', min: 92, fijo: true, valor: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? null : v / 0.83; }, texto: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? '' : fmt(v / 0.83, 0); } },
+          { k: p + '%', titulo: '%', tipo: 'n', min: 54, fijo: true, valor: f => pctDe(totalNeto, f.categoria, p), texto: f => pc(pctDe(totalNeto, f.categoria, p)) });
       }
       est.cols = cols;
-      est.grid = Tabla.crear({ el: $('es-tabla'), id: 'escalas-grilla-v1-' + est.grupo + est.campo, compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length + ' categorías'].concat(m.periodos.flatMap(() => ['', ''])) });
-      est.grid.render(m.categorias.map(c => ({ categoria: c })));
+      est.grid = Tabla.crear({ el: $('es-tabla'), id: 'escalas-grilla-v2-' + est.grupo, compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length, 'categorías'].concat(cols.slice(2).map(() => '')) });
+      est.grid.render(cats.map(c => ({ categoria: c })));
+      // Operarios: el adicional por hora (ACFA) y el presentismo (PRES) vigentes de cada categoría
+      $('es-tabla2').innerHTML = '';
+      if (est.grupo === 'operario' && todos.length) {
+        const ult = todos[todos.length - 1];
+        const cols2 = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria }, { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) },
+          { k: 'acfa', titulo: 'ACFA\n(adicional por hora)', tipo: 'n', min: 110, fijo: true, valor: f => f.acfa, texto: f => fmt(f.acfa, 2) }, { k: 'pres', titulo: 'PRES\n(presentismo)', tipo: 'n', min: 100, fijo: true, valor: f => f.pres, texto: f => fmt(f.pres, 0) }];
+        est.grid2 = Tabla.crear({ el: $('es-tabla2'), id: 'escalas-acfa-v1', compacta: true, columnas: cols2, esc, pie: rows => ['TOTAL · ' + rows.length, '', '', ''] });
+        est.grid2.render(cats.map(c => { const ad = H.vigenteAdicional(est.adic || [], c, ult), r = H.vigente(est.escCat, 'operario', c, ult); return { categoria: c, acfa: ad ? Number(ad.adicional_hora) : null, pres: r && r.presentismo != null ? Number(r.presentismo) : null }; }));
+        $('es-tabla2').insertAdjacentHTML('afterbegin', '<h3 style="margin:18px 0 6px;font-size:14px">ACFA y presentismo vigentes (' + fechaMes(ult) + ')</h3>');
+      }
       const uc = cierresDe(est.grupo).map(c => c.periodo).sort().pop(), ult = ultimoMes(est.grupo);
-      $('es-nota').innerHTML = '<b>Cómo leerlo:</b> cada mes tiene dos columnas: el valor de la categoría (con la fecha del mes) y el <b>%</b> que subió contra el mes anterior. El 🔒 marca un mes <b>cerrado</b> (aprobado por RRHH: ya no se puede modificar). '
+      $('es-nota').innerHTML = '<b>Cómo leerlo:</b> en operarios, cada mes tiene el valor hora (bruto UOM) y el <b>%</b> que subió contra el mes anterior; en administrativos, el sueldo de recibo, la coparticipación, el sueldo total neto (recibo + copar), el bruto de recibo (sueldo ÷ 0,83) y el % de variación del total. El 🔒 marca un mes <b>cerrado</b> (aprobado por RRHH: ya no se puede modificar). '
         + (ult ? 'Último mes cargado: <b>' + nomMes(ult) + '</b>' + (uc ? ' · último cierre: <b>' + nomMes(uc) + '</b>' : ' · todavía no se cerró ningún mes desde acá') + '. ' : '')
         + 'Los meses anteriores a este sistema se cargaron desde el Excel y quedan como historia aunque no tengan 🔒.' + (puedeEditar ? '' : ' Para actualizar hace falta permiso de «Editar» en «Costos».');
     }
@@ -140,7 +162,7 @@
       est.prop = null; $('es-panel').innerHTML = ''; await cargar(); msg('Listo: ' + nomMes(p.mes) + ' quedó aprobado y cerrado.', 'ok');
     }
 
-    $('es-tabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-g]'); if (b) { est.grupo = b.dataset.g; $('es-panel').innerHTML = ''; est.prop = null; pintar(); } });
+    $('es-tabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-g]'); if (b) { est.grupo = b.dataset.g; est.meses = est.grupo === 'operario' ? 4 : 2; $('es-panel').innerHTML = ''; est.prop = null; pintar(); } });
     $('es-barra').addEventListener('change', ev => { if (ev.target.id === 'es-campo') { est.campo = ev.target.value; pintar(); } else if (ev.target.id === 'es-meses') { est.meses = Number(ev.target.value); pintar(); } });
     $('es-barra').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;

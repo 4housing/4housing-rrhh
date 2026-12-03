@@ -55,5 +55,14 @@
     };
     return { categorias: cats, periodos: pers, celda };
   }
-  return { periodoDeIpc, ipcDePeriodo, anterior, siguiente, indiceIpc, variacion, acumulado, ventanaIpc, matriz };
+  /** El orden de las categorías como las lista RRHH (por código de Tango); las que no están en la lista van al final, en el orden en que vengan. */
+  const ORDEN = {
+    operario: ['OP', 'OPC', 'MOF', 'OPE', 'OEM', 'OFI', 'OFM', 'OMS', 'LIM', 'SPROC1', 'SPROC2', 'SPROC3', 'SPROY1', 'SPROY2', 'SPROY3'],
+    administrativo: ['CEO', 'GER', 'TRA', 'PPT', 'INT I', 'INT II', 'INT III', 'AVZ I', 'AVZ II', 'COO I', 'COO II', 'COO III', 'COO IV', 'COO V']
+  };
+  function ordenar(categorias, grupo) {
+    const lista = ORDEN[grupo] || [], pos = c => { const i = lista.indexOf(String(c).trim().toUpperCase()); return i < 0 ? 1e6 : i; };
+    return (categorias || []).map((c, i) => [c, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map(x => x[0]);
+  }
+  return { ordenar, periodoDeIpc, ipcDePeriodo, anterior, siguiente, indiceIpc, variacion, acumulado, ventanaIpc, matriz };
 });
