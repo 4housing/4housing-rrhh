@@ -64,5 +64,27 @@
     const lista = ORDEN[grupo] || [], pos = c => { const i = lista.indexOf(String(c).trim().toUpperCase()); return i < 0 ? 1e6 : i; };
     return (categorias || []).map((c, i) => [c, i]).sort((a, b) => pos(a[0]) - pos(b[0]) || a[1] - b[1]).map(x => x[0]);
   }
-  return { ordenar, periodoDeIpc, ipcDePeriodo, anterior, siguiente, indiceIpc, variacion, acumulado, ventanaIpc, matriz };
+  /**
+   * Administrativos: la categoría es la misma en las dos liquidaciones (recibo y efectivo), aunque Tango use otro código en cada una
+   * (ej.: TRA en recibo y TRAINEE en efectivo, misma descripción). La escala se guarda con el código de RECIBO: las filas con el código solo-efectivo
+   * se pasan a ese código y, si el mes ya tiene fila con el código de recibo, esa gana. En operarios no se unifica (el efectivo es otra cosa: grupos de copar).
+   * cats = filas de rrhh_categorias { codigo, descripcion, en_recibo, en_efectivo, grupo }.
+   */
+  const sd = x => String(x == null ? '' : x).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+  function codigoRecibo(cats) {
+    const m = new Map();
+    for (const c of cats || []) if (c.grupo === 'administrativo' && !c.en_recibo && c.en_efectivo) {
+      const r = (cats || []).find(x => x.grupo === 'administrativo' && x.en_recibo && x.codigo !== c.codigo && sd(x.descripcion) === sd(c.descripcion));
+      if (r) m.set(sd(c.codigo), r.codigo);
+    }
+    return m;
+  }
+  function unificar(escCat, cats) {
+    const m = codigoRecibo(cats); if (!m.size) return escCat;
+    const out = [], hay = new Set(), alias = [];
+    for (const f of escCat) { const a = f.grupo === 'administrativo' && m.get(sd(f.categoria)); if (a) alias.push([f, a]); else { out.push(f); hay.add(f.grupo + '|' + sd(f.categoria) + '|' + f.periodo); } }
+    for (const [f, a] of alias) { const k = f.grupo + '|' + sd(a) + '|' + f.periodo; if (!hay.has(k)) { hay.add(k); out.push({ ...f, categoria: a }); } }
+    return out;
+  }
+  return { unificar, codigoRecibo, ordenar, periodoDeIpc, ipcDePeriodo, anterior, siguiente, indiceIpc, variacion, acumulado, ventanaIpc, matriz };
 });

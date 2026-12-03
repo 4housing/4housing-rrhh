@@ -34,6 +34,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_28_escalas_cierre.sql` | Cierre mensual de escalas: tabla `rrhh_escala_cierre` (quién aprobó qué mes, con qué % de IPC y redondeo), disparadores que impiden modificar un mes cerrado y la función `rrhh_escala_cerrar` (guarda los valores del mes y lo cierra en una sola operación). Correr ANTES de publicar la pantalla nueva de Escalas. |
 | `rrhh_29_categoria_mix.sql` | Catálogo de combinaciones posibles «categoría de recibo + categoría de efectivo» (`rrhh_categoria_mix`) con grupo, familia y activo; la persona toma su grupo y familia de su combinación. Solo códigos de categoría, sin sueldos ni personas. Requiere rrhh_27. |
 | `rrhh_30_mix_orden.sql` | Columna `orden` en `rrhh_categoria_mix`: el orden por defecto del catálogo de combinaciones (el de la lista de RRHH); las nuevas van al final. Requiere rrhh_29. |
+| `rrhh_31_trainee_unificar.sql` | Unifica la categoría Trainee de administrativos en la escala (TRA de recibo y TRAINEE de efectivo son la misma): mueve las filas de TRAINEE a TRA. Se corre a mano, después de la consulta de control del encabezado. |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.
