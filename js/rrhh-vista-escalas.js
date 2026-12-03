@@ -101,9 +101,13 @@
         est.grid2.render(cats.map(c => { const ad = H.vigenteAdicional(est.adic || [], c, ult), r = H.vigente(est.escCat, 'operario', c, ult); return { categoria: c, acfa: ad ? Number(ad.adicional_hora) : null, pres: r && r.presentismo != null ? Number(r.presentismo) : null }; }));
         $('es-tabla2').insertAdjacentHTML('afterbegin', '<h3 style="margin:18px 0 6px;font-size:14px">ACFA y presentismo vigentes (' + ult.replace('-', '') + ')</h3>');
       }
+      // control de baches: meses sin valor entre el primero que tiene cada categoría y el último mes cargado del grupo
+      const hay = new Set(est.escCat.filter(x => x.grupo === est.grupo).map(x => x.categoria + '|' + x.periodo)), baches = [];
+      for (const c of G.ordenar(m.categorias, est.grupo)) { const ps = todos.filter(p => hay.has(c + '|' + p)), falt = ps.length ? todos.filter(p => p > ps[0] && !hay.has(c + '|' + p)) : []; if (falt.length) baches.push('<b>' + esc(c) + '</b>: ' + falt.map(p => p.replace('-', '')).join(', ')); }
       const uc = cierresDe(est.grupo).map(c => c.periodo).sort().pop(), ult = ultimoMes(est.grupo);
       $('es-nota').innerHTML = '<b>Cómo leerlo:</b> en operarios, cada mes tiene el valor hora (bruto UOM) y el <b>%</b> que subió contra el mes anterior; en administrativos, el sueldo de recibo, la coparticipación, el sueldo total neto (recibo + copar), el bruto de recibo (sueldo ÷ 0,83) y el % de variación del total. El 🔒 marca un mes <b>cerrado</b> (aprobado por RRHH: ya no se puede modificar). '
         + (ult ? 'Último mes cargado: <b>' + nomMes(ult) + '</b>' + (uc ? ' · último cierre: <b>' + nomMes(uc) + '</b>' : ' · todavía no se cerró ningún mes desde acá') + '. ' : '')
+        + (baches.length ? '<br><span style="color:#9a6a12"><b>Meses sin valor cargado</b> (celdas en blanco): ' + baches.join(' · ') + '. Cargalos con «Cargar escalas desde Excel…».</span><br>' : '')
         + 'Los meses anteriores a este sistema se cargaron desde el Excel y quedan como historia aunque no tengan 🔒.' + (puedeEditar ? '' : ' Para actualizar hace falta permiso de «Editar» en «Costos».');
     }
 
