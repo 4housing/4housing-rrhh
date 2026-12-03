@@ -6,7 +6,7 @@
      · autoajuste de todas las columnas la primera vez y con el botón «Ajustar columnas»
      · los anchos se recuerdan por tabla en este navegador (localStorage, opcional: si no se puede, se sigue sin recordar)
      · contador «N de M filas» y «Limpiar filtros»; el total (pie) se recalcula sobre lo que queda filtrado
-   Cada columna: { k, titulo, grupo?, tipo:'txt'|'n'|'p', cls?, sticky?, min?, anchoMin?, fijo?, valor(f)?, texto(f)?, html(f)? }
+   Cada columna: { k, titulo, grupo?, grupoCls?, tipo:'txt'|'n'|'p', cls?, sticky?, min?, anchoMin?, fijo?, valor(f)?, texto(f)?, html(f)? }
      fijo = el autoajuste usa siempre `min` (ni achica ni agranda). anchoMin = ancho que el autoajuste nunca achica (columnas de botones o casillas: su texto es vacío y no se puede medir)
      valor  = lo que se usa para ordenar · texto = lo que se muestra y se usa en el filtro · html = lo que se pinta
    La parte lógica (ordenar/filtrar) no toca el DOM y se prueba aparte (test/tabla.test.js).
@@ -152,8 +152,8 @@
       const hayGrupos = cols.some(c => c.grupo);
       let h1 = '';
       if (hayGrupos) {
-        const gs = []; cols.forEach(c => { const g = gs[gs.length - 1]; if (g && g.t === (c.grupo || '')) g.n++; else gs.push({ t: c.grupo || '', n: 1 }); });
-        h1 = '<tr>' + gs.map(g => '<th class="g" colspan="' + g.n + '">' + esc(g.t) + '</th>').join('') + '</tr>';
+        const gs = []; cols.forEach(c => { const g = gs[gs.length - 1]; if (g && g.t === (c.grupo || '')) g.n++; else gs.push({ t: c.grupo || '', n: 1, cls: c.grupoCls || '' }); });
+        h1 = '<tr>' + gs.map(g => '<th class="g' + (g.cls ? ' ' + g.cls : '') + '" colspan="' + g.n + '">' + esc(g.t) + '</th>').join('') + '</tr>';
       }
       let izq = 0;
       const h2 = '<tr' + (hayGrupos ? ' class="h2"' : '') + '>' + cols.map((c, i) => {

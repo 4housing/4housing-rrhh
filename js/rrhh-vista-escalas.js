@@ -8,9 +8,9 @@
   'use strict';
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const GRUPOS = { operario: 'Escala Operarios', administrativo: 'Escala Administrativos' };
-  const fechaMes = p => '01/' + p.slice(5) + '/' + p.slice(0, 4);
-  const nomMes = p => MESES[+p.slice(5) - 1] + ' ' + p.slice(2, 4);
+    const nomMes = p => MESES[+p.slice(5) - 1] + ' ' + p.slice(2, 4);
   const fmt = (n, d) => n == null || !Number.isFinite(n) ? '' : n.toLocaleString('es-AR', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const mon = v => v == null || !Number.isFinite(v) ? '' : '$' + fmt(v, 2);   // pesos siempre con dos decimales
   const fpct = x => x == null ? '' : (x >= 0 ? '+' : '') + fmt(x * 100, 1) + ' %';
   const aNum = s => { const n = Number(String(s == null ? '' : s).trim().replace(/\./g, '').replace(',', '.')); return String(s).trim() === '' || !Number.isFinite(n) ? null : n; };
   async function traerTodo(sb, tabla, orden) {
@@ -24,7 +24,7 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Hist: H, Grilla: G, Excel: EX, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Hist: H, Grilla: G, Excel: EX, Paritaria: PU, Tabla, titulo } = ctx;
     titulo('Escalas salariales', 'Evolución mes a mes por categoría, IPC de Compras y actualización con cierre mensual');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver las escalas hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('costos');
@@ -33,11 +33,10 @@
     const attr = t => esc(t).replace(/"/g, '&quot;');
     $main.innerHTML = `
       <div class="barra" id="es-tabs"></div>
-      <div class="est" id="es-est" style="margin-bottom:8px"></div><div id="es-barra"></div><div id="es-tabla"></div><div id="es-tabla2"></div><div id="es-panel"></div><p class="nota" id="es-nota"></p>`;
+      <div class="est" id="es-est" style="margin-bottom:8px"></div><div id="es-barra"></div><div id="es-tabla" class="es-centro"></div><div id="es-tabla2" class="es-centro"></div><div id="es-panel"></div><p class="nota" id="es-nota"></p>`;
     const msg = (t, c) => { const e = $('es-est'); e.className = 'est ' + (c || ''); e.innerHTML = t || ''; };
-    const campos = () => est.grupo === 'operario' ? [['valor_hora', 'Valor hora']] : [['sueldo_recibo', 'Sueldo de recibo']];
-    const decimales = () => est.campo === 'valor_hora' ? 2 : 0;
-    const cierresDe = g => est.cierres.filter(c => c.grupo === g);
+    const campos = () => est.grupo === 'operario' ? [['valor_hora', 'Valor hora']] : [['sueldo_recibo', 'Sueldo recibo (neto)']];
+        const cierresDe = g => est.cierres.filter(c => c.grupo === g);
     const cerrado = (g, p) => cierresDe(g).some(c => c.periodo === p);
     const ultimoMes = g => { const m = est.escCat.filter(x => x.grupo === g).map(x => x.periodo).sort(); return m.length ? m[m.length - 1] : null; };
 
@@ -68,7 +67,7 @@
         + '<button type="button" class="btn sec" id="es-limpiar">Limpiar filtros</button><button type="button" class="btn sec" id="es-ajustar">Ajustar columnas</button><button type="button" class="btn sec" id="es-xlsx">Exportar a Excel</button>'
         + (puedeEditar && EX ? '<button type="button" class="btn sec" id="es-cargar">Cargar escalas desde Excel…</button>' : '')
         + (puedeEditar ? '<button type="button" class="btn" id="es-actualizar">Actualizar la escala…</button>' : '') + '</div>';
-      const m = G.matriz(est.escCat, est.grupo, pers, est.campo), d = decimales();
+      const m = G.matriz(est.escCat, est.grupo, pers, est.campo);
       const nom = c => est.desc.get(String(c).toUpperCase()) || c, cats = G.ordenar(m.categorias, est.grupo);
       const filaDe = new Map(est.escCat.filter(x => x.grupo === est.grupo).map(x => [x.categoria + '|' + x.periodo, x]));
       const n = (c, p, k) => { const r = filaDe.get(c + '|' + p), v = r && r[k] != null ? Number(r[k]) : null; return Number.isFinite(v) ? v : null; };
@@ -77,16 +76,18 @@
       const cols = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria, valor: f => f.categoria },
         { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', sticky: true, min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) }];
       const pc = v => (v == null ? '' : fmt(v * 100, 2) + '%');
-      for (const p of m.periodos) {
-        const t = fechaMes(p) + (cerrado(est.grupo, p) ? ' 🔒' : '');
-        if (est.grupo === 'operario') cols.push({ k: p, titulo: t, tipo: 'n', min: 78, fijo: true, valor: f => m.celda(f.categoria, p).valor, texto: f => fmt(m.celda(f.categoria, p).valor, d) },
-          { k: p + '%', titulo: '%', tipo: 'n', min: 54, fijo: true, valor: f => m.celda(f.categoria, p).pct, texto: f => pc(m.celda(f.categoria, p).pct) });
-        else cols.push({ k: p + 's', titulo: 'Sueldo recibo\n' + t, tipo: 'n', min: 92, fijo: true, valor: f => n(f.categoria, p, 'sueldo_recibo'), texto: f => fmt(n(f.categoria, p, 'sueldo_recibo'), 0) },
-          { k: p + 'c', titulo: 'Copar\n' + t, tipo: 'n', min: 84, fijo: true, valor: f => n(f.categoria, p, 'copar'), texto: f => fmt(n(f.categoria, p, 'copar'), 0) },
-          { k: p + 't', titulo: 'Sueldo total neto\n' + t, tipo: 'n', min: 98, fijo: true, valor: f => totalNeto(f.categoria, p), texto: f => fmt(totalNeto(f.categoria, p), 0) },
-          { k: p + 'b', titulo: 'Bruto recibo\n' + t, tipo: 'n', min: 92, fijo: true, valor: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? null : v / 0.83; }, texto: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? '' : fmt(v / 0.83, 0); } },
-          { k: p + '%', titulo: '%', tipo: 'n', min: 54, fijo: true, valor: f => pctDe(totalNeto, f.categoria, p), texto: f => pc(pctDe(totalNeto, f.categoria, p)) });
-      }
+      m.periodos.forEach((p, ip) => {
+        // cada mes lleva su cartel arriba (AAAAMM) y un fondo propio, así se ve de un vistazo qué columnas son de cuál
+        const g = p.replace('-', '') + (cerrado(est.grupo, p) ? ' 🔒' : ''), a = 'mes' + (ip % 2 ? 'b' : 'a'), base = { grupo: g, grupoCls: a, fijo: true };
+        const c1 = (k, extra) => Object.assign({ k, tipo: 'n', cls: a + (extra ? ' ' + extra : '') }, base);
+        if (est.grupo === 'operario') cols.push(Object.assign(c1(p, 'mini'), { titulo: 'Valor\nhora', min: 92, valor: f => m.celda(f.categoria, p).valor, texto: f => mon(m.celda(f.categoria, p).valor) }),
+          Object.assign(c1(p + '%'), { titulo: '%', min: 58, valor: f => m.celda(f.categoria, p).pct, texto: f => pc(m.celda(f.categoria, p).pct) }));
+        else cols.push(Object.assign(c1(p + 's', 'mini'), { titulo: 'Sueldo recibo\n(neto)', min: 100, valor: f => n(f.categoria, p, 'sueldo_recibo'), texto: f => mon(n(f.categoria, p, 'sueldo_recibo')) }),
+          Object.assign(c1(p + 'c'), { titulo: 'Copar', min: 92, valor: f => n(f.categoria, p, 'copar'), texto: f => mon(n(f.categoria, p, 'copar')) }),
+          Object.assign(c1(p + 't'), { titulo: 'Sueldo total\nneto', min: 104, valor: f => totalNeto(f.categoria, p), texto: f => mon(totalNeto(f.categoria, p)) }),
+          Object.assign(c1(p + 'b'), { titulo: 'Bruto\nrecibo', min: 100, valor: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? null : v / 0.83; }, texto: f => { const v = n(f.categoria, p, 'sueldo_recibo'); return v == null ? '' : mon(v / 0.83); } }),
+          Object.assign(c1(p + '%'), { titulo: '%', min: 58, valor: f => pctDe(totalNeto, f.categoria, p), texto: f => pc(pctDe(totalNeto, f.categoria, p)) }));
+      });
       est.cols = cols;
       est.grid = Tabla.crear({ el: $('es-tabla'), id: 'escalas-grilla-v2-' + est.grupo, compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length, 'categorías'].concat(cols.slice(2).map(() => '')) });
       est.grid.render(cats.map(c => ({ categoria: c })));
@@ -95,10 +96,10 @@
       if (est.grupo === 'operario' && todos.length) {
         const ult = todos[todos.length - 1];
         const cols2 = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria, valor: f => f.categoria }, { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) },
-          { k: 'acfa', titulo: 'ACFA\n(adicional por hora)', tipo: 'n', min: 110, fijo: true, valor: f => f.acfa, texto: f => fmt(f.acfa, 2) }, { k: 'pres', titulo: 'PRES\n(presentismo)', tipo: 'n', min: 100, fijo: true, valor: f => f.pres, texto: f => fmt(f.pres, 0) }];
+          { k: 'acfa', titulo: 'ACFA\n(adicional por hora)', tipo: 'n', min: 110, fijo: true, valor: f => f.acfa, texto: f => mon(f.acfa) }, { k: 'pres', titulo: 'PRES\n(presentismo)', tipo: 'n', min: 100, fijo: true, valor: f => f.pres, texto: f => mon(f.pres) }];
         est.grid2 = Tabla.crear({ el: $('es-tabla2'), id: 'escalas-acfa-v1', compacta: true, columnas: cols2, esc, pie: rows => ['TOTAL · ' + rows.length, '', '', ''] });
         est.grid2.render(cats.map(c => { const ad = H.vigenteAdicional(est.adic || [], c, ult), r = H.vigente(est.escCat, 'operario', c, ult); return { categoria: c, acfa: ad ? Number(ad.adicional_hora) : null, pres: r && r.presentismo != null ? Number(r.presentismo) : null }; }));
-        $('es-tabla2').insertAdjacentHTML('afterbegin', '<h3 style="margin:18px 0 6px;font-size:14px">ACFA y presentismo vigentes (' + fechaMes(ult) + ')</h3>');
+        $('es-tabla2').insertAdjacentHTML('afterbegin', '<h3 style="margin:18px 0 6px;font-size:14px">ACFA y presentismo vigentes (' + ult.replace('-', '') + ')</h3>');
       }
       const uc = cierresDe(est.grupo).map(c => c.periodo).sort().pop(), ult = ultimoMes(est.grupo);
       $('es-nota').innerHTML = '<b>Cómo leerlo:</b> en operarios, cada mes tiene el valor hora (bruto UOM) y el <b>%</b> que subió contra el mes anterior; en administrativos, el sueldo de recibo, la coparticipación, el sueldo total neto (recibo + copar), el bruto de recibo (sueldo ÷ 0,83) y el % de variación del total. El 🔒 marca un mes <b>cerrado</b> (aprobado por RRHH: ya no se puede modificar). '
@@ -140,7 +141,7 @@
         { k: 'tipo', titulo: 'Qué', cls: 'izq', min: 100, fijo: true, texto: f => TIPOS[f.tipo] + (f.tipo === 'escala' ? ' ' + (f.grupo === 'operario' ? 'operarios' : 'adm.') : '') },
         { k: 'cod', titulo: 'Código', cls: 'izq', min: 80, fijo: true, texto: f => f.categoria, valor: f => f.categoria },
         { k: 'cat', titulo: 'Categoría', cls: 'izq', min: 150, fijo: true, texto: f => descDe(f.categoria), valor: f => descDe(f.categoria) },
-        { k: 'mes', titulo: 'Mes', cls: 'izq', min: 84, fijo: true, texto: f => (f.periodo ? fechaMes(f.periodo) : '—'), valor: f => f.periodo || '' },
+        { k: 'mes', titulo: 'Mes', cls: 'izq', min: 84, fijo: true, texto: f => (f.periodo ? f.periodo.replace('-', '') : '—'), valor: f => f.periodo || '' },
         { k: 'campo', titulo: 'Dato', cls: 'izq', min: 90, fijo: true, texto: f => ({ valor_hora: 'Valor hora', sueldo_recibo: 'Sueldo recibo', copar: 'Copar', adicional_hora: 'ACFA', presentismo: 'PRES', coeficiente: '% facturación' })[f.campo] || f.campo },
         { k: 'antes', titulo: 'Antes', tipo: 'n', min: 90, fijo: true, valor: f => f.antes, texto: f => (f.tipo === 'copar' ? (f.antes == null ? '' : fmt(f.antes * 100, 4) + ' %') : fmt(f.antes, f.campo === 'valor_hora' || f.campo === 'adicional_hora' ? 2 : 0)) },
         { k: 'desp', titulo: 'Después', tipo: 'n', min: 90, fijo: true, valor: f => f.despues, texto: f => (f.tipo === 'copar' ? fmt(f.despues * 100, 4) + ' %' : fmt(f.despues, f.campo === 'valor_hora' || f.campo === 'adicional_hora' ? 2 : 0)) },
@@ -175,19 +176,30 @@
 
     /* ---------- actualizar ---------- */
     function abrirActualizar() {
-      const g = est.grupo, ult = ultimoMes(g); if (!ult) { msg('No hay una escala cargada para ' + GRUPOS[g].toLowerCase() + ': cargala primero desde el Excel (Escalas individuales).', 'av'); return; }
+      const g = est.grupo, ult = ultimoMes(g); if (!ult) { msg('No hay una escala cargada para ' + (g === 'operario' ? 'operarios' : 'administrativos') + ': cargala primero con «Cargar escalas desde Excel…».', 'av'); return; }
       const w = G.ventanaIpc(est.idx, cierresDe(g).sort((a, b) => a.periodo.localeCompare(b.periodo)).pop() || null), nuevo = G.siguiente(ult), per = w.periodos || [];
       const opts = sel => per.map(p => '<option value="' + p + '"' + (p === sel ? ' selected' : '') + '>' + nomMes(p) + '</option>').join('');
-      $('es-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Actualizar la escala de ${esc(GRUPOS[g].toLowerCase())}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar panel</button></div><div class="card-b">
+      $('es-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Actualizar la escala de ${g === 'operario' ? 'operarios' : 'administrativos'}</h3><button type="button" class="btn sec" data-c="cerrar">Cerrar panel</button></div><div class="card-b">
         <div class="barra"><label>Mes nuevo<input type="month" id="ac-mes" value="${nuevo}"></label>
-        <label>IPC desde (mes ya aplicado)<select id="ac-desde">${opts(w.desde)}</select></label>
-        <label>IPC hasta<select id="ac-hasta">${opts(w.hasta)}</select></label>
+        ${g === 'operario' && PU ? '<label>Criterio<select id="ac-crit"><option value="uom">Paritaria UOM</option><option value="ipc">IPC de Compras</option></select></label>' : ''}
+        <label id="ac-l-d">IPC desde (mes ya aplicado)<select id="ac-desde">${opts(w.desde)}</select></label>
+        <label id="ac-l-h">IPC hasta<select id="ac-hasta">${opts(w.hasta)}</select></label>
         <label>% a aplicar<input type="text" id="ac-pct" size="7" inputmode="decimal"></label>
         <label>Redondeo<input type="text" id="ac-red" size="7" value="${g === 'operario' ? '0,01' : '1000'}" inputmode="decimal"></label>
         <button type="button" class="btn sec" data-c="calcular">Calcular</button></div>
         <p class="nota" id="ac-ipc"></p><div class="est" id="ac-msg"></div><div id="ac-tabla"></div><div id="ac-acc"></div></div></div>`;
-      est.alDia = !!w.alDia; ipcCambio(); if ($('ac-pct').value) calcular();
+      est.alDia = !!w.alDia; if ($('ac-crit') && !PU.pctDeMes(nuevo).cubierto) $('ac-crit').value = 'ipc'; critCambio(); if ($('ac-pct').value) calcular();
       $('es-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    const esUom = () => !!$('ac-crit') && $('ac-crit').value === 'uom';
+    /** operarios: el % sale del acta de la paritaria UOM (mismo % para todas las categorías); si no, del IPC */
+    function critCambio() {
+      const u = esUom(); ['ac-l-d', 'ac-l-h'].forEach(i => { $(i).hidden = u; });
+      if (!u) return ipcCambio();
+      const r = PU.pctDeMes($('ac-mes').value);
+      if (!r.cubierto) { $('ac-pct').value = ''; $('ac-ipc').innerHTML = '<b>Este mes no está en el ' + esc(r.acta) + '.</b> Cuando UOM firme una paritaria nueva, escribí el % de su primer tramo a mano (o elegí el criterio IPC).'; return; }
+      $('ac-pct').value = fmt(r.pct * 100, 2);
+      $('ac-ipc').innerHTML = '<b>Paritaria UOM (' + esc(r.acta) + '): ' + (r.tramo ? 'este mes arranca un tramo con ' + fmt(r.pct * 100, 2) + ' %' : 'este mes no tiene aumento: los valores se mantienen') + '.</b> UOM aplica el mismo % a todas las categorías (los básicos de la planilla del acta); LIM y los supervisores acompañan con ese mismo %. Es una propuesta: podés cambiar el % o cada valor.';
     }
     function ipcCambio() {
       const d = $('ac-desde').value, h = $('ac-hasta').value, a = d && h ? G.acumulado(est.idx, d, h) : null;
@@ -206,12 +218,12 @@
       const ult = ultimoMes(g), r = H.proponerMes({ escCat: est.escCat, adic: est.adic, grupo: g, mes, pct: pct / 100, unidad: red > 0 ? red : 0, base: 'mes', mesBase: ult });
       est.prop = { grupo: g, mes, pct, red: red > 0 ? red : (g === 'operario' ? 0.01 : 1000), filas: r.filas, fuente: r.fuente };
       if (r.sinFuente.length) { m.className = 'est av'; m.textContent = 'Sin valor en ' + nomMes(r.fuente) + ' (no se calculan): ' + r.sinFuente.join(', '); }
-      const op = g === 'operario', d = op ? 2 : 0, inp = (k, c, v) => '<input type="text" data-k="' + k + '" data-cat="' + attr(c) + '" value="' + fmt(v, d) + '" size="10" style="text-align:right" inputmode="decimal">';
+      const op = g === 'operario', d = 2, inp = (k, c, v) => '<input type="text" data-k="' + k + '" data-cat="' + attr(c) + '" value="' + fmt(v, d) + '" size="10" style="text-align:right" inputmode="decimal">';
       const cols = [{ k: 'categoria', titulo: 'Categoría', tipo: 'txt', sticky: true, min: 70, fijo: true }]
-        .concat(op ? [{ k: 'anterior', titulo: nomMes(r.fuente), tipo: 'n', min: 70, texto: f => fmt(f.anterior, d) }, { k: 'valor_hora', titulo: 'Nuevo<br>valor hora', tipo: 'n', min: 90, valor: f => f.valor_hora, texto: f => fmt(f.valor_hora, d), html: f => inp('valor_hora', f.categoria, f.valor_hora) },
-          { k: 'adicional', titulo: 'Adicional<br>por hora', tipo: 'n', min: 80, valor: f => f.adicional, texto: f => fmt(f.adicional, d), html: f => inp('adicional', f.categoria, f.adicional) }, { k: 'presentismo', titulo: 'Presentismo', tipo: 'n', min: 80, valor: f => f.presentismo, texto: f => fmt(f.presentismo, 2), html: f => inp('presentismo', f.categoria, f.presentismo) }]
-          : [{ k: 'anteriorSueldo', titulo: 'Sueldo<br>' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorSueldo, 0) }, { k: 'sueldo_recibo', titulo: 'Nuevo<br>sueldo recibo', tipo: 'n', min: 95, valor: f => f.sueldo_recibo, texto: f => fmt(f.sueldo_recibo, 0), html: f => inp('sueldo_recibo', f.categoria, f.sueldo_recibo) },
-            { k: 'anteriorCopar', titulo: 'Copar<br>' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorCopar, 0) }, { k: 'copar', titulo: 'Nuevo<br>copar', tipo: 'n', min: 90, valor: f => f.copar, texto: f => fmt(f.copar, 0), html: f => inp('copar', f.categoria, f.copar) }]);
+        .concat(op ? [{ k: 'anterior', titulo: nomMes(r.fuente), tipo: 'n', min: 70, texto: f => fmt(f.anterior, d) }, { k: 'valor_hora', titulo: 'Nuevo\nvalor hora', tipo: 'n', min: 90, valor: f => f.valor_hora, texto: f => fmt(f.valor_hora, d), html: f => inp('valor_hora', f.categoria, f.valor_hora) },
+          { k: 'adicional', titulo: 'Adicional\npor hora', tipo: 'n', min: 80, valor: f => f.adicional, texto: f => fmt(f.adicional, d), html: f => inp('adicional', f.categoria, f.adicional) }, { k: 'presentismo', titulo: 'Presentismo', tipo: 'n', min: 80, valor: f => f.presentismo, texto: f => fmt(f.presentismo, 2), html: f => inp('presentismo', f.categoria, f.presentismo) }]
+          : [{ k: 'anteriorSueldo', titulo: 'Sueldo recibo (neto)\n' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorSueldo, 0) }, { k: 'sueldo_recibo', titulo: 'Nuevo sueldo recibo\n(neto)', tipo: 'n', min: 95, valor: f => f.sueldo_recibo, texto: f => fmt(f.sueldo_recibo, 0), html: f => inp('sueldo_recibo', f.categoria, f.sueldo_recibo) },
+            { k: 'anteriorCopar', titulo: 'Copar\n' + nomMes(r.fuente), tipo: 'n', min: 80, texto: f => fmt(f.anteriorCopar, 0) }, { k: 'copar', titulo: 'Nuevo\ncopar', tipo: 'n', min: 90, valor: f => f.copar, texto: f => fmt(f.copar, 0), html: f => inp('copar', f.categoria, f.copar) }]);
       const grid = Tabla.crear({ el: $('ac-tabla'), id: 'escalas-propuesta-v1-' + g, compacta: true, columnas: cols, esc, pie: rows => ['TOTAL · ' + rows.length].concat(cols.slice(1).map(() => '')) });
       grid.render(r.filas);
       $('ac-acc').innerHTML = '<div class="barra" style="margin-top:10px"><label>Nota (opcional)<input type="text" id="ac-nota" size="40" maxlength="200"></label><button type="button" class="btn" data-c="aprobar"' + (est.hayCierre ? '' : ' disabled') + '>Aprobar y cerrar ' + esc(nomMes(mes)) + '</button></div>'
@@ -223,10 +235,10 @@
       for (const f of filas) for (const inp of document.querySelectorAll('#ac-tabla input[data-cat]')) if (inp.dataset.cat === f.categoria) f[inp.dataset.k] = aNum(inp.value);
       const campoPrincipal = p.grupo === 'operario' ? 'valor_hora' : 'sueldo_recibo';
       const mal = filas.filter(f => !(f[campoPrincipal] > 0)); if (mal.length) { m.className = 'est mal'; m.textContent = 'Revisá los valores nuevos de: ' + mal.map(f => f.categoria).join(', '); return; }
-      if (!confirm('Vas a cerrar ' + nomMes(p.mes) + ' de la escala de ' + GRUPOS[p.grupo].toLowerCase() + ' con ' + fmt(p.pct, 2) + ' %.\n\nUn mes cerrado ya no se puede modificar. ¿Aprobar?')) return;
-      const d = $('ac-desde').value, h = $('ac-hasta').value;
+      if (!confirm('Vas a cerrar ' + nomMes(p.mes) + ' de la escala de ' + (p.grupo === 'operario' ? 'operarios' : 'administrativos') + ' con ' + fmt(p.pct, 2) + ' %.\n\nUn mes cerrado ya no se puede modificar. ¿Aprobar?')) return;
+      const d = esUom() ? '' : $('ac-desde').value, h = esUom() ? '' : $('ac-hasta').value;
       m.className = 'est'; m.textContent = 'Guardando…';
-      const { error } = await sb.rpc('rrhh_escala_cerrar', { p_grupo: p.grupo, p_periodo: p.mes, p_filas: filas, p_pct: p.pct, p_ipc_desde: d ? G.ipcDePeriodo(d) : null, p_ipc_hasta: h ? G.ipcDePeriodo(h) : null, p_redondeo: p.red, p_nota: ($('ac-nota').value || '').trim() || null });
+      const { error } = await sb.rpc('rrhh_escala_cerrar', { p_grupo: p.grupo, p_periodo: p.mes, p_filas: filas, p_pct: p.pct, p_ipc_desde: d ? G.ipcDePeriodo(d) : null, p_ipc_hasta: h ? G.ipcDePeriodo(h) : null, p_redondeo: p.red, p_nota: ($('ac-nota').value || '').trim() || (esUom() ? 'Paritaria UOM · ' + PU.pctDeMes(p.mes).acta : null) });
       if (error) { m.className = 'est mal'; m.textContent = 'No se pudo cerrar: ' + error.message + (/function|schema cache/i.test(error.message) ? ' (¿se corrió sql/rrhh_28_escalas_cierre.sql?)' : ''); return; }
       est.prop = null; $('es-panel').innerHTML = ''; await cargar(); msg('Listo: ' + nomMes(p.mes) + ' quedó aprobado y cerrado.', 'ok');
     }
@@ -237,11 +249,11 @@
       const b = ev.target.closest('button'); if (!b) return;
       if (b.id === 'es-limpiar' && est.grid) est.grid.limpiarFiltros(); else if (b.id === 'es-ajustar' && est.grid) est.grid.ajustar(); else if (b.id === 'es-actualizar') abrirActualizar(); else if (b.id === 'es-cargar') abrirCargar();
       else if (b.id === 'es-xlsx' && est.grid && est.cols) {
-        const L = Tabla._logica, aoa = [est.cols.map(c => L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => est.cols.map(c => L.textoDe(c, f))));
+        const L = Tabla._logica, aoa = [est.cols.map(c => (c.grupo ? c.grupo.replace(' 🔒', '') + ' ' : '') + L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => est.cols.map(c => L.textoDe(c, f))));
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Escala ' + GRUPOS[est.grupo]); XLSX.writeFile(wb, 'escala_' + est.grupo + '_' + est.campo + '.xlsx');
       }
     });
-    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
+    $('es-panel').addEventListener('change', ev => { if (ev.target.id === 'cx-iguales') { est.verIguales = ev.target.checked; pintarPrevia(); return; } if (ev.target.id === 'ac-crit' || (ev.target.id === 'ac-mes' && esUom())) { critCambio(); if ($('ac-pct').value) calcular(); return; } if (ev.target.id === 'ac-desde' || ev.target.id === 'ac-hasta') { ipcCambio(); if ($('ac-pct').value) calcular(); } });
     $('es-panel').addEventListener('click', ev => {
       const b = ev.target.closest('button[data-c]'); if (!b) return; const c = b.dataset.c;
       if (c === 'cerrar') { $('es-panel').innerHTML = ''; est.prop = null; } else if (c === 'calcular') calcular(); else if (c === 'aprobar') aprobar(); else if (c === 'leerxl') leerExcel(); else if (c === 'aplicarxl') aplicarExcel();
