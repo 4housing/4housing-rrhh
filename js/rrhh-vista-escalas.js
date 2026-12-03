@@ -260,7 +260,7 @@
     }
 
     $('es-tabs').addEventListener('click', ev => { const b = ev.target.closest('button[data-g]'); if (b) { est.grupo = b.dataset.g; est.meses = est.grupo === 'operario' ? 4 : 2; $('es-panel').innerHTML = ''; est.prop = null; if (est.grupo === 'nqn') { msg(''); nqn.cargar().then(pintar); } else pintar(); } });
-    $('es-nqn').addEventListener('click', nqn.click);
+    $('es-nqn').addEventListener('click', nqn.click); $('es-nqn').addEventListener('change', nqn.cambio);
     $('es-barra').addEventListener('change', ev => { if (ev.target.id === 'es-campo') { est.campo = ev.target.value; pintar(); } else if (ev.target.id === 'es-meses') { est.meses = Number(ev.target.value); pintar(); } });
     $('es-barra').addEventListener('click', ev => {
       const b = ev.target.closest('button'); if (!b) return;
