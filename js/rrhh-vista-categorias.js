@@ -7,6 +7,7 @@
 (function (root) {
   'use strict';
   const nombreCorto = n => { const m = /^([^,]+),\s*(\S+)/.exec(n || ''); return m ? m[1].trim() + ', ' + (m[2].length > 3 ? m[2].slice(0, 3) + '.' : m[2]) : (n || ''); };
+  const DEPTO = { 'GERENCIA ADMIN Y FINANZAS': 'Admin y Finanzas', 'GERENCIA COMERCIAL': 'Comercial', 'GERENCIA TECNICA': 'Técnica', 'GERENCIA COMPRAS Y LOGISTICA': 'Compras y Logística', 'GERENCIA OPERACIONES': 'Operaciones' };   // mismo texto que Legajos: los dos leen rrhh_empleados.departamento
   async function traerTodo(sb, tabla, orden) {
     const out = [];
     for (let desde = 0; ; desde += 1000) {
@@ -20,7 +21,7 @@
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Cat, Tabla, titulo } = ctx;
-    titulo('Categorías', 'Catálogo unificado y las dos categorías de cada persona (recibo y efectivo), con su familia');
+    titulo('Categorías', 'Catálogo unificado y las dos categorías de cada persona (recibo y efectivo), con su departamento');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las categorías hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('config');
     const est = { tab: 'personas', personas: [], catalogo: [], uid: null, solo: 'activos', soloCat: 'activas', hayTabla: true, hayColumnas: true, mix: [], hayMix: true, soloMix: 'activas', grid: null, cols: null, leido: null };
@@ -74,13 +75,13 @@
         { k: 'rec', titulo: 'Categoría 4H\n(recibo)', cls: 'izq', min: 150, fijo: true, texto: f => (f.rec ? desc(f.rec) : ''), html: f => '<span title="' + attr(f.rec || 'sin categoría') + '">' + esc(f.rec ? desc(f.rec) : '—') + '</span>' },
         { k: 'efe', titulo: 'Categoría 4H OC\n(efectivo)', cls: 'izq', min: 150, fijo: true, texto: f => (f.efe ? desc(f.efe) : ''), html: f => '<span title="' + attr(f.efe || 'sin categoría') + '">' + esc(f.efe ? desc(f.efe) : '—') + '</span>' },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 92, fijo: true, texto: f => GR[f.grupo] || '' },
-        { k: 'familia', titulo: 'Familia', cls: 'izq', min: 112, fijo: true, texto: f => f.familia },
+        { k: 'depto', titulo: 'Departamento', cls: 'izq', min: 112, fijo: true, texto: f => DEPTO[f.departamento] || f.departamento || '' },
         { k: 'acc', titulo: '', cls: 'izq', min: 56, fijo: true, texto: () => '', html: f => (puedeEditar && est.hayTabla && est.hayColumnas ? '<button type="button" class="btn-mini" data-ed="' + f.legajo + '">Editar</button>' : '') }];
       est.cols = cols;
       est.grid = Tabla.crear({ el: $('ct-tabla'), id: 'categorias-personas-v1', compacta: true, columnas: cols, esc, filaAttrs: f => (f.avisos.length ? 'style="background:#fbf6e6"' : (!f.activo ? 'style="color:#8a8776"' : '')), pie: rows => ['', 'TOTAL · ' + rows.length + ' personas', '', '', '', '', ''] });
       est.grid.render(filasPersonas());
       $('ct-nota').innerHTML = '<b>Cómo leerlo:</b> cada persona tiene <b>dos categorías</b>: la de <b>recibo</b> (4Commerce: de ahí sale el valor hora y el sueldo de recibo) y la de <b>efectivo</b> (Orden de Compra: en operarios INTERMED1, INTERMED2, SUPERV1, SUPERV2 y MAES son los grupos de coparticipación). '
-        + 'El <b>grupo</b> y la <b>familia</b> salen de la combinación recibo + efectivo de la solapa «Catálogo». Fondo amarillo = falta alguna categoría o la combinación no está (o está inactiva) en el catálogo; el detalle está en el cursor sobre el nombre.'
+        + 'El <b>grupo</b> sale de la combinación recibo + efectivo de la solapa «Catálogo»; el <b>departamento</b> es el mismo dato que se ve en Legajos (viene de Tango). Fondo amarillo = falta alguna categoría o la combinación no está (o está inactiva) en el catálogo; el detalle está en el cursor sobre el nombre.'
         + (puedeEditar ? '' : ' Para editar hace falta permiso de «Editar» en «Configuración».');
     }
     const opciones = (sel, sistema) => '<option value="">— sin categoría —</option>' + est.catalogo.filter(c => c.activa || c.codigo === sel).sort((a, b) => (b[sistema] ? 1 : 0) - (a[sistema] ? 1 : 0) || a.codigo.localeCompare(b.codigo))
