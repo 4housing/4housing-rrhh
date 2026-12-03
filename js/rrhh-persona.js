@@ -3,7 +3,7 @@
    Una sola fuente por dato, para que nunca se vea distinto en dos lugares:
    · legajo y nombre: rrhh_empleados (padrón de Tango).
    · departamento: rrhh_empleados.departamento (viene de Tango; no se edita en la app) → deptoTxt().
-   · grupo (Dirección / Administrativo / Operario): sale de la categoría de la persona (recibo + efectivo) según el Catálogo de Categorías → grupoDe().
+   · grupo (Dirección / Administrativo / Operario / Operario NQN): el que se le asignó a mano a la persona (rrhh_empleados.grupo, se edita en Legajos); si no tiene, sale de su categoría (recibo + efectivo) según el Catálogo de Categorías → grupoDe().
      Ya no se deduce del departamento: si una persona no tiene categoría asignada, su grupo queda en blanco hasta que se la asignen.
    Lógica pura (sin DOM) salvo cargarCategorias, que lee las dos tablas del catálogo.
    ========================================================================== */
@@ -23,5 +23,5 @@
     let catalogo = [], mix = []; try { catalogo = await todo('rrhh_categorias', ['codigo']); } catch (e) { catalogo = []; } try { mix = await todo('rrhh_categoria_mix', ['id']); } catch (e) { mix = []; }
     return { catalogo, mix };
   }
-  return { DEPTO, deptoTxt, nombreCorto, grupoDe, grupoTxt, cargarCategorias };
+  return { GRUPOS: (Cat && Cat.GRUPOS) || {}, DEPTO, deptoTxt, nombreCorto, grupoDe, grupoTxt, cargarCategorias };
 });

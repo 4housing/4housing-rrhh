@@ -5,7 +5,7 @@
    · etiqueta(recibo, efectivo)        — «SPROY2 · SUPERV1» en una sola columna (si son iguales, una sola; si falta una, «—»).
    · mixDe(persona, mix)               — la combinación recibo + efectivo de la persona dentro del mix (rrhh_categoria_mix), o null.
    · familiaDe(persona, catalogo, mix) — la familia de la combinación del mix; si no está, la de la categoría de recibo y, si no tiene, la de efectivo.      — la familia de la categoría de recibo y, si no tiene, la de efectivo.
-   · grupoDe(persona, catalogo, mix)   — operario / administrativo / dirección según el catálogo (recibo primero).
+   · grupoDe(persona, catalogo, mix)   — el grupo asignado a mano a la persona (p.grupo) o, si no tiene, el del catálogo (recibo primero).
    · proponer(personas, leido, campo)  — qué cambiaría al cargar las categorías que leyó de Tango (solo legajos que ya están en el padrón).
    · estadoDe(persona, catalogo)       — avisos: sin categoría, categoría fuera del catálogo o marcada «NO USAR».
    · validarCategoria(c)               — errores de una categoría del catálogo antes de guardarla.
@@ -54,6 +54,7 @@
     return (r && r.familia) || (e && e.familia) || '';
   }
   function grupoDe(p, catalogo, mix) {
+    if (p && p.grupo && GRUPOS[p.grupo]) return p.grupo;   // el grupo que se le asignó a mano a la persona (Legajos → Editar) manda sobre el de su categoría
     const x = mixDe(p, mix); if (x && x.grupo) return x.grupo;
     const m = mapa(catalogo), r = m.get(codigo(p.categoria_recibo)), e = m.get(codigo(p.categoria_efectivo));
     return (r && r.grupo) || (e && e.grupo) || '';
