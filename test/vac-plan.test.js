@@ -104,3 +104,23 @@ test('gantt: marca las semanas con vacaciones ya tomadas (1) y planificadas (2)'
   assert.deepStrictEqual(g.filas[1].celdas, [0, 0, 0, 0]);
   assert.ok(/04\/12 al 10\/12 \(5 d\)/.test(g.filas[0].detalle[1]));
 });
+
+test('tramosDePedidos: cuentan los pedidos vigentes que Tango todavía no tiene', () => {
+  const q = (o) => ({ legajo: 901, desde: '2030-12-14', hasta: '2030-12-20', dias: 5, estado: 'pedido', ...o });
+  const t = P.tramosDePedidos([q({}), q({ id: 2, estado: 'aprobado', desde: '2031-02-01', hasta: '2031-02-07' }), q({ estado: 'rechazado' }), q({ estado: 'cancelado' }), q({ desde: '2029-03-01', hasta: '2029-03-05' })], [], 2030);
+  assert.deepStrictEqual(t.map(x => [x.desde, x.hasta, x.dias, x.anio, x.origen]), [['2030-12-14', '2030-12-20', 5, 2030, 'pedido'], ['2031-02-01', '2031-02-07', 5, 2030, 'pedido']]);
+  const dup = P.tramosDePedidos([q({})], [tr(901, 2030, '2030-12-16', '2030-12-22', 5)], 2030);        // Tango ya lo trae (se superpone): no se cuenta dos veces
+  assert.deepStrictEqual(dup, []);
+  assert.strictEqual(P.tramosDePedidos([q({})], [tr(902, 2030, '2030-12-14', '2030-12-20', 5)], 2030).length, 1);   // otro legajo no lo tapa
+});
+
+test('un pedido impacta en planificados, en disponible y en el Gantt', () => {
+  const anios = [an(901, 2030, { disp_conv: 21 })];
+  const base = calc({ empleados: [emp(901)], anios })[0];
+  const ped = P.tramosDePedidos([{ legajo: 901, desde: '2030-12-14', hasta: '2030-12-20', dias: 5, estado: 'pedido' }, { legajo: 901, desde: '2030-11-10', hasta: '2030-11-14', dias: 3, estado: 'aprobado' }], [], 2030);
+  const con = calc({ empleados: [emp(901)], anios, tramos: ped })[0];
+  assert.strictEqual(con.planificados, base.planificados + 5); assert.strictEqual(con.tomados, base.tomados + 3);   // 14/12 es posterior al corte (03/12); 10/11 ya pasó
+  assert.strictEqual(con.disponible, base.disponible - 8);
+  const g = P.gantt({ filas: [{ legajo: 901 }], corte: '2030-12-03', desde: '2030-12-02', semanas: 3, tramos: ped });
+  assert.deepStrictEqual(g.filas[0].celdas, [0, 3, 3]);   // el pedido del 14 al 20 toca dos semanas
+});
