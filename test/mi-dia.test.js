@@ -21,6 +21,8 @@ test('armarDias: tarea, ausente, vacaciones, feriado, fin de semana y sin plan',
   const d = M.armarDias(resp, '2026-11-02', 8), por = f => d.find(x => x.fecha === f);
   assert.strictEqual(d.length, 8);
   assert.deepStrictEqual([por('2026-11-02').estado, por('2026-11-02').tareas[0].proyecto, por('2026-11-02').tareas[0].tarea], ['trabaja', 'Obra X', 'Montaje · Paneles']);
+  const t = M.armarDias({ detalle: [{ fecha: '2026-11-02', proyecto_nombre: 'Obra X', estacion: 'montaje', subtarea: 'Montaje en obra, Nivelación,  unión de módulos', horas: 8 }] }, '2026-11-02', 1)[0].tareas[0];
+  assert.strictEqual(t.estacion, 'Montaje'); assert.deepStrictEqual(t.subtareas, ['Montaje en obra', 'Nivelación', 'Unión de módulos']);
   assert.strictEqual(por('2026-11-03').estado, 'ausente');
   assert.strictEqual(por('2026-11-04').estado, 'sin_plan');
   assert.deepStrictEqual([por('2026-11-05').estado, por('2026-11-05').texto], ['no_disp', 'Vacaciones']);

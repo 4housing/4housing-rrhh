@@ -37,7 +37,8 @@
     if (error) { main.innerHTML = '<p class="err">' + esc(/habilitado/.test(error.message) ? 'Tu usuario todavía no está habilitado. Avisá a RRHH.' : 'No se pudo cargar tu día. Probá de nuevo más tarde.') + '</p>'; return; }
     const dias = M.armarDias(data, desde, 7);
     main.innerHTML = '<p class="nota">Legajo ' + esc(data.legajo) + ' · próximos 7 días</p>' + dias.map((d, i) => '<div class="dia ' + d.estado + (i === 0 ? ' hoy' : '') + '"><h3>' + esc(d.titulo) + (i === 0 ? '<span class="hoyT">hoy</span>' : '') + '</h3>'
-      + d.tareas.map(t => '<div class="tarea"><b>' + esc(t.proyecto || 'Sin proyecto') + '</b><span>' + esc(t.tarea || '') + (t.horas ? ' · ' + esc(t.horas) + ' h' : '') + '</span></div>').join('')
+      + d.tareas.map(t => '<div class="tarea"><b>' + esc(t.proyecto || 'Sin proyecto') + '</b>' + (t.estacion ? '<span class="est">' + esc(t.estacion) + (t.horas ? ' · ' + esc(t.horas) + ' h' : '') + '</span>' : (t.horas ? '<span class="est">' + esc(t.horas) + ' h</span>' : ''))
+        + (t.subtareas && t.subtareas.length ? '<ul>' + t.subtareas.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>').join('')
       + (d.texto ? '<div class="nota" style="margin:0">' + esc(d.texto) + '</div>' : '') + '</div>').join('');
   }
 

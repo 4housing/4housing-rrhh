@@ -11,6 +11,7 @@
   const dow = iso => new Date(iso + 'T12:00:00Z').getUTCDay();
   /** «lun 02/11» */
   const diaTxt = iso => DIAS[dow(iso)] + ' ' + iso.slice(8, 10) + '/' + iso.slice(5, 7);
+  const mayus = s => { s = String(s == null ? '' : s).trim(); return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; };
   const legajoOk = v => /^\d{1,6}$/.test(String(v == null ? '' : v).trim()) && Number(v) > 0;
   /** Correo interno con el que se crea el usuario en Supabase Auth. */
   const emailDe = v => legajoOk(v) ? 'l' + Number(v) + '@operarios.interno' : null;
@@ -29,7 +30,7 @@
     const out = [];
     for (let i = 0; i < n; i++) {
       const fecha = sumar(desde, i), g = dow(fecha), filas = det.filter(d => d.fecha === fecha);
-      const tareas = filas.filter(d => !d.ausente).map(d => ({ proyecto: d.proyecto_nombre || null, tarea: [d.estacion, d.subtarea].filter(Boolean).join(' · ') || null, horas: d.horas == null ? null : Number(d.horas) }));
+      const tareas = filas.filter(d => !d.ausente).map(d => ({ proyecto: d.proyecto_nombre || null, tarea: [d.estacion, d.subtarea].filter(Boolean).join(' · ') || null, estacion: mayus(d.estacion), subtareas: String(d.subtarea || '').split(',').map(x => mayus(x.trim())).filter(Boolean), horas: d.horas == null ? null : Number(d.horas) }));
       const dis = nd.find(x => x.desde <= fecha && (x.hasta || x.desde) >= fecha), f = fer.get(fecha);
       let estado, texto = '';
       if (dis) { estado = 'no_disp'; texto = dis.tipo || 'No disponible'; }
