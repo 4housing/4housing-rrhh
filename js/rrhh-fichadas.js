@@ -206,7 +206,7 @@
 
   /* ------------------------ qué amerita una decisión ------------------------ */
   // Códigos de novedad que justifican (o ya resuelven) un día sin fichadas.
-  const JUSTIFICACION = { HSENF: 'Enfermedad', LICART: 'Licencia por ART', HSJUS: 'Horas justificadas', HSJUSVA: 'Horas justificadas', VACJOR: 'Vacaciones', VACM: 'Vacaciones',
+  const JUSTIFICACION = { HSENF: 'Enfermedad', LICART: 'Licencia por ART', HSJUS: 'Horas justificadas', HSJUSVA: 'Horas justificadas', VACJOR: 'Vacaciones', VACM: 'Vacaciones', VACPED: 'Vacaciones (pedido sin aprobar)',
     HSINJ: 'Ausencia injustificada (ya cargada)', LICSSDO: 'Licencia sin goce', LICCUIFAM: 'Licencia por cuidado familiar', MATERNIDAD: 'Maternidad', MATRIMONIO: 'Matrimonio', MATRIM: 'Matrimonio',
     NACIMIENTO: 'Nacimiento', PATERNIDAD: 'Paternidad', GREMIAL: 'Licencia gremial', FALLECIM: 'Fallecimiento', EXAMEN: 'Examen', 'MÉDICO': 'Médico', TRAMITE: 'Trámite', SANGRE: 'Donación de sangre', MUDANZA: 'Mudanza', TEMPORAL: 'Temporal', EXCEDENCIA: 'Excedencia' };
   const ACCION = ['ausente', 'fichada_unica', 'mas_de_dos', 'sin_horario', 'dia_sin_horario', 'revisar_feriado', 'salida_temprana', 'tarde'];
@@ -301,7 +301,7 @@
   const duracion = min => (min % 30 === 0 ? horasCal(min) + ' h' : (min >= 60 ? Math.floor(min / 60) + ' h ' + (min % 60) + ' min' : min + ' min'));
   /**
    * Qué se ve en la celda de una persona y un día del calendario. p: parte con { pagado, marcas, n, esperadoMin, justificacion, codigos }.
-   * → { texto, clase: 'ok'|'vac'|'justificada'|'injustificada'|'unica'|'fer'|'vacio', extras:'+1,5 h 50 % · +2 h 100 %', menos:'−1 h' }
+   * → { texto, clase: 'ok'|'vac'|'vacped'|'justificada'|'injustificada'|'unica'|'fer'|'vacio', extras:'+1,5 h 50 % · +2 h 100 %', menos:'−1 h' }
    */
   /**
    * Cómo se reparten las extras de un día según cómo se pagan (pedido de administración):
@@ -326,7 +326,7 @@
   function ausentismoDia(p) {
     const cero = { inj: 0, just: 0, vac: 0 }, esp = p.esperadoMin || 0;
     if (!esp || (p.marcas || []).includes('feriado')) return cero;
-    if (p.marcas.includes('ausente')) { const k = celdaCalendario(p).clase; return k === 'vac' ? { ...cero, vac: esp } : k === 'justificada' ? { ...cero, just: esp } : { ...cero, inj: esp }; }
+    if (p.marcas.includes('ausente')) { const k = celdaCalendario(p).clase; return k === 'vac' || k === 'vacped' ? { ...cero, vac: esp } : k === 'justificada' ? { ...cero, just: esp } : { ...cero, inj: esp }; }
     if (p.n === 1) return cero;
     const falta = Math.max(0, esp - ((p.pagado && p.pagado['NORMAL 1']) || 0));
     return p.resolucion === 'justificada' ? { ...cero, just: falta } : { ...cero, inj: falta };
@@ -336,6 +336,7 @@
     const extras = [e50 ? '+' + duracion(e50) + ' 50 %' : '', e100 ? '+' + duracion(e100) + ' 100 %' : ''].filter(Boolean).join(' · ');
     if (p.marcas.includes('ausente')) {
       if (cods.some(c => c === 'VACJOR' || c === 'VACM')) return { texto: 'Vac.', clase: 'vac', extras: '', menos: '' };
+      if (cods.includes('VACPED')) return { texto: 'Vac.', clase: 'vacped', extras: '', menos: '' };      // pedido de vacaciones todavía sin novedad generada (naranja)
       if (cods.includes('HSENF')) return { texto: 'Enf.', clase: 'justificada', extras: '', menos: '' };
       if (cods.includes('LICART')) return { texto: 'ART', clase: 'justificada', extras: '', menos: '' };
       if (!cods.includes('HSINJ') && (p.justificacion || p.resolucion === 'justificada')) return { texto: 'Aus J.', clase: 'justificada', extras: '', menos: '' };
