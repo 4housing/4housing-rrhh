@@ -3,7 +3,8 @@
   'use strict';
   const CONFIG = { SUPABASE_URL: 'https://wcpkpwxhqdcdljfwzcmy.supabase.co', SUPABASE_ANON_KEY: 'sb_publishable_08decRYdCRUdtO5zogvJVg_VEBCN9pf' };
   const M = window.RRHHMiDia, main = document.getElementById('md-main'), salir = document.getElementById('md-salir');
-  const sb = window.__SB || window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY);
+  // Sesión PROPIA de esta pantalla (storageKey distinta): si en el mismo celular está abierta otra app del portal con una cuenta de personal, no se mezclan ni se cierran entre sí.
+  const sb = window.__SB || window.supabase.createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, { auth: { storageKey: 'sb-4housing-mi-dia' } });
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const hoyIso = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
 
