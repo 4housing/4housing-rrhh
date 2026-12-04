@@ -65,6 +65,16 @@
     return f;
   }
   /** Novedad para Delta: UNA sola por pedido, con la fecha de inicio y la cantidad de DÍAS CORRIDOS (VACJOR 6 desde el 13/10 = del 13 al 18), como Delta las informa. Devuelve { novedades, errores }. */
+  /**
+   * Vacaciones que ya están cargadas por otra vía y se superponen con [desde, hasta]: tramos del export de Tango ({desde, hasta}) y novedades de vacaciones
+   * (Delta o app: {fecha, cantidad} = fecha de inicio + días corridos). → [{ fuente, desde, hasta }] ordenado por fecha.
+   */
+  function solapes(desde, hasta, fuentes) {
+    const f = fuentes || {}, rangos = [];
+    (f.tramos || []).forEach(t => rangos.push({ fuente: 'Tango', desde: t.desde, hasta: t.hasta }));
+    (f.novedades || []).forEach(n => { const h = hastaDe(n.fecha, Math.max(1, Number(n.cantidad) || 1)); if (h) rangos.push({ fuente: n.fuente || 'Novedades', desde: n.fecha, hasta: h }); });
+    return rangos.filter(r => r.desde <= hasta && r.hasta >= desde).sort((a, b) => (a.desde < b.desde ? -1 : 1));
+  }
   function novedadesDePedido(ped) {
     const errores = [];
     if (ped.estado !== 'aprobado') errores.push('El pedido tiene que estar aprobado.');
@@ -154,5 +164,5 @@
     const d = String(departamento || '').toUpperCase();
     return !d ? null : /OPERACIONES/.test(d) ? 'operario' : 'administrativo';
   }
-  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, hastaDe, reincorporacion, novedadesDePedido, resumen, antiguedad, diasPorAntiguedad, diasDelAnio, ESCALA_LEY, grupoDe };
+  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, hastaDe, reincorporacion, solapes, novedadesDePedido, resumen, antiguedad, diasPorAntiguedad, diasDelAnio, ESCALA_LEY, grupoDe };
 });

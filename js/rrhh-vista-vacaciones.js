@@ -104,6 +104,14 @@
         const errs = V.validarPedido(p); if (errs.length) { msg(errs.join(' '), 'mal'); return false; }
         const sup = est.pedidos.find(x => x.empresa === p.empresa && x.legajo === p.legajo && ['pedido', 'aprobado_jefe', 'aprobado'].includes(x.estado) && x.desde <= p.hasta && x.hasta >= p.desde);
         if (sup && !window.confirm('Ya hay un pedido de ese legajo (' + dmy(sup.desde) + ' al ' + dmy(sup.hasta) + ', ' + V.ESTADOS[sup.estado] + ') que se superpone. ¿Cargar igual?')) return false;
+        // Vacaciones que ya figuran por otra vía (export de Tango, novedades de Delta ya importadas, novedades de la app): se avisa para no duplicarlas.
+        const d0 = new Date(Date.parse(p.desde + 'T12:00:00Z') - 70 * 86400000).toISOString().slice(0, 10);
+        const [tr, nd, nc] = await Promise.all([
+          sb.from('rrhh_vac_tango_tramos').select('desde,hasta').eq('legajo', p.legajo).lte('desde', p.hasta).gte('hasta', p.desde),
+          sb.from('rrhh_novedades').select('fecha,cantidad').eq('legajo', p.legajo).in('cod_novedad', ['VACJOR', 'VACM']).gte('fecha', d0).lte('fecha', p.hasta),
+          sb.from('rrhh_novedades_carga').select('fecha,cantidad').eq('legajo', p.legajo).in('codigo', ['VACJOR', 'VACM']).gte('fecha', d0).lte('fecha', p.hasta)]);
+        const sol = V.solapes(p.desde, p.hasta, { tramos: tr.data || [], novedades: (nd.data || []).map(x => ({ ...x, fuente: 'Novedades de Delta' })).concat((nc.data || []).map(x => ({ ...x, fuente: 'Novedades de la app' }))) });
+        if (sol.length && !window.confirm('Ese legajo ya tiene vacaciones cargadas que se superponen con estas fechas: ' + sol.map(r => r.fuente + ' ' + dmy(r.desde) + ' al ' + dmy(r.hasta)).join(' · ') + '.\n\nSi cargás el pedido igual, pueden quedar duplicadas. ¿Cargar igual?')) return false;
         const { data, error } = await sb.from('rrhh_vac_pedidos').insert(p).select(); if (error) throw new Error(error.message);
         est.pedidos.push(data[0]); ['va-dias', 'va-obs'].forEach(i => { $(i).value = ''; }); calcularPedido(); pintar();
       }, 'Pedido cargado.');

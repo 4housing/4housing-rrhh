@@ -15,7 +15,7 @@
 --
 -- Supuestos (verificar): la empresa del pedido (4H / 4H_OC) se toma de la última liquidación del legajo (si no hay, 4H);
 --   el código es VACJOR para jornalizados y VACM para el resto. RRHH puede corregir ambos desde Vacaciones.
--- Reversible: drop function public.rrhh_aut_decidir(text, uuid, boolean, text), public.rrhh_aut_listar(), public.rrhh_op_cancelar(text, uuid),
+-- Reversible: drop function public.rrhh_vac_ya_cargada(integer, date, date), public.rrhh_aut_decidir(text, uuid, boolean, text), public.rrhh_aut_listar(), public.rrhh_op_cancelar(text, uuid),
 --   public.rrhh_op_mis_solicitudes(), public.rrhh_op_avisar_ausencia(date, time, time, text, text), public.rrhh_op_solicitar_vacaciones(date, numeric, text);
 --   drop table public.rrhh_avisos_ausencia; alter table public.rrhh_vac_pedidos drop column origen;
 -- =====================================================================
@@ -62,6 +62,19 @@ language sql stable as $$ select (now() at time zone 'America/Argentina/Buenos_A
 revoke all on function public.rrhh_hoy_ar() from public, anon;
 grant execute on function public.rrhh_hoy_ar() to authenticated;
 
+-- ¿El legajo ya tiene vacaciones cargadas que toquen ese rango? Mira las tres fuentes: el export de Tango (tramos), las novedades de Delta ya importadas
+-- y las novedades cargadas en la app. Una novedad de vacaciones = fecha de inicio + cantidad de días corridos. Uso interno (no se expone al operario).
+create or replace function public.rrhh_vac_ya_cargada(p_leg integer, p_desde date, p_hasta date)
+returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.rrhh_vac_tango_tramos t where t.legajo = p_leg and t.desde <= p_hasta and t.hasta >= p_desde)
+      or exists (select 1 from public.rrhh_novedades n where n.legajo = p_leg and n.cod_novedad in ('VACJOR', 'VACM')
+                  and n.fecha <= p_hasta and n.fecha + (greatest(ceil(coalesce(n.cantidad, 1)), 1)::integer - 1) >= p_desde)
+      or exists (select 1 from public.rrhh_novedades_carga c where c.legajo = p_leg and c.codigo in ('VACJOR', 'VACM')
+                  and c.fecha <= p_hasta and c.fecha + (greatest(ceil(coalesce(c.cantidad, 1)), 1)::integer - 1) >= p_desde)
+$$;
+revoke all on function public.rrhh_vac_ya_cargada(integer, date, date) from public, anon, authenticated;
+
 -- ---------------------------------------------------------------------
 -- Operario: pedir vacaciones (fecha de inicio + días corridos; el último día lo calcula la base)
 -- ---------------------------------------------------------------------
@@ -84,6 +97,9 @@ begin
   v_hasta := p_desde + (p_dias::integer - 1);
   if exists (select 1 from public.rrhh_vac_pedidos x where x.legajo = v_leg and x.estado in ('pedido', 'aprobado_jefe', 'aprobado') and x.desde <= v_hasta and x.hasta >= p_desde) then
     raise exception 'Ya tenés vacaciones pedidas que se superponen con esas fechas.';
+  end if;
+  if public.rrhh_vac_ya_cargada(v_leg, p_desde, v_hasta) then
+    raise exception 'Esas fechas se superponen con vacaciones que ya están cargadas. Si es un error, avisá a RRHH.';
   end if;
   if (select count(*) from public.rrhh_vac_pedidos x where x.legajo = v_leg and x.origen = 'operario' and x.estado = 'pedido') >= 5 then
     raise exception 'Tenés demasiados pedidos pendientes. Esperá a que se resuelvan.';
@@ -115,6 +131,10 @@ begin
   if (p_desde is null) <> (p_hasta is null) then raise exception 'Completá la hora de inicio y la de fin, o dejá las dos vacías si es el día entero.'; end if;
   if p_desde is not null and p_hasta <= p_desde then raise exception 'La hora de fin tiene que ser posterior a la de inicio.'; end if;
   if p_motivo is null or p_motivo not in ('tramite', 'salud', 'familiar', 'otro') then raise exception 'Elegí un motivo.'; end if;
+  if public.rrhh_vac_ya_cargada(v_leg, p_fecha, p_fecha)
+     or exists (select 1 from public.rrhh_vac_pedidos x where x.legajo = v_leg and x.estado in ('pedido', 'aprobado_jefe', 'aprobado') and x.desde <= p_fecha and x.hasta >= p_fecha) then
+    raise exception 'Ese día ya figura de vacaciones.';
+  end if;
   if p_comentario is not null and length(p_comentario) > 200 then raise exception 'El comentario pasa los 200 caracteres.'; end if;
   if exists (select 1 from public.rrhh_avisos_ausencia a where a.legajo = v_leg and a.fecha = p_fecha and a.estado in ('pendiente', 'autorizada')
               and (a.hora_desde is null or p_desde is null or (a.hora_desde < p_hasta and a.hora_hasta > p_desde))) then
@@ -248,7 +268,7 @@ commit;
 --   (verificar antes que existe esa restricción única; si el insert falla por eso, avisame.)
 -- =====================================================================
 
--- Verificación (solo lectura): 1 tabla, 1 columna y 7 funciones
+-- Verificación (solo lectura): 1 tabla, 1 columna y 8 funciones
 select (select count(*) from information_schema.tables where table_schema = 'public' and table_name = 'rrhh_avisos_ausencia') as tabla_1_esperada,
        (select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'rrhh_vac_pedidos' and column_name = 'origen') as columna_1_esperada,
-       (select count(*) from pg_proc where proname in ('rrhh_hoy_ar', 'rrhh_op_solicitar_vacaciones', 'rrhh_op_avisar_ausencia', 'rrhh_op_mis_solicitudes', 'rrhh_op_cancelar', 'rrhh_aut_listar', 'rrhh_aut_decidir')) as funciones_7_esperadas;
+       (select count(*) from pg_proc where proname in ('rrhh_hoy_ar', 'rrhh_vac_ya_cargada', 'rrhh_op_solicitar_vacaciones', 'rrhh_op_avisar_ausencia', 'rrhh_op_mis_solicitudes', 'rrhh_op_cancelar', 'rrhh_aut_listar', 'rrhh_aut_decidir')) as funciones_8_esperadas;
