@@ -28,7 +28,7 @@
   function normalizarPedido(p) {
     const desde = String(p.desde || '').trim();
     return { empresa: String(p.empresa || '').trim(), legajo: Number(p.legajo), anio: p.anio === '' || p.anio == null ? Number(desde.slice(0, 4)) : Number(p.anio), desde, hasta: String(p.hasta || '').trim(), dias: num(p.dias),
-      codigo: String(p.codigo || '').trim().toUpperCase(), cantidad: num(p.cantidad), observaciones: p.observaciones == null ? null : (String(p.observaciones).trim() || null) };
+      codigo: String(p.codigo || '').trim().toUpperCase(), cantidad: num(p.dias), observaciones: p.observaciones == null ? null : (String(p.observaciones).trim() || null) };
   }
   function validarPedido(p) {
     const e = [];
@@ -38,7 +38,6 @@
     if (!Number.isInteger(p.anio) || p.anio < 2000 || p.anio > 2100) e.push('El año del saldo no es válido.');
     if (!(p.dias > 0) || p.dias > 366) e.push('Escribí cuántos días son (más de 0).'); else if (!medio(p.dias)) e.push('Los días se cargan de a medio día (0,5).');
     if (!p.codigo) e.push('Falta el código (VACJOR o VACM).'); else if (p.codigo.length > 30) e.push('El código es demasiado largo.');
-    if (!(p.cantidad > 0)) e.push('Escribí la cantidad de cada novedad diaria (lo que lleva cada día de vacaciones en Delta).');
     if (p.observaciones && p.observaciones.length > 200) e.push('Las observaciones pasan los 200 caracteres.');
     return e;
   }
@@ -54,14 +53,24 @@
     const fer = feriados instanceof Set ? feriados : new Set(feriados || []);
     return rango(desde, hasta).filter(f => { const d = diaSemana(f); return d >= 1 && d <= 5 && !fer.has(f); });
   }
-  /** Novedades diarias (una por fecha) para Delta. Devuelve { novedades, errores }. */
-  function novedadesDePedido(ped, fechas) {
-    const errores = [], u = [...new Set(fechas)].sort();
-    if (!u.length) errores.push('No hay fechas elegidas.');
-    if (u.some(f => f < ped.desde || f > ped.hasta)) errores.push('Hay fechas fuera del período del pedido.');
+  const sumarDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  /** Último día de unas vacaciones: los días son corridos (incluyen sábados, domingos y feriados): desde + días − 1. */
+  const hastaDe = (desde, dias) => (fechaOk(desde || '') && Number(dias) > 0 ? sumarDias(desde, Math.ceil(Number(dias)) - 1) : null);
+  /** Primer día hábil (lunes a viernes, sin feriados cargados) posterior a «hasta»: cuándo se reincorpora. */
+  function reincorporacion(hasta, feriados) {
+    if (!fechaOk(hasta || '')) return null;
+    const fer = feriados instanceof Set ? feriados : new Set(feriados || []);
+    let f = sumarDias(hasta, 1);
+    for (let i = 0; i < 40 && (diaSemana(f) === 0 || diaSemana(f) === 6 || fer.has(f)); i++) f = sumarDias(f, 1);
+    return f;
+  }
+  /** Novedad para Delta: UNA sola por pedido, con la fecha de inicio y la cantidad de DÍAS CORRIDOS (VACJOR 6 desde el 13/10 = del 13 al 18), como Delta las informa. Devuelve { novedades, errores }. */
+  function novedadesDePedido(ped) {
+    const errores = [];
     if (ped.estado !== 'aprobado') errores.push('El pedido tiene que estar aprobado.');
     if (ped.novedades_generadas_en) errores.push('Las novedades de este pedido ya se generaron.');
-    return { errores, novedades: errores.length ? [] : u.map(f => ({ empresa: ped.empresa, fecha: f, legajo: ped.legajo, codigo: ped.codigo, cantidad: Number(ped.cantidad), valor: 0, observaciones: 'Vacaciones' + (ped.observaciones ? ' · ' + ped.observaciones : ''), origen: 'vacaciones', vac_pedido: ped.id })) };
+    if (!(Number(ped.dias) > 0)) errores.push('El pedido no tiene días.');
+    return { errores, novedades: errores.length ? [] : [{ empresa: ped.empresa, fecha: ped.desde, legajo: ped.legajo, codigo: ped.codigo, cantidad: Number(ped.dias), valor: 0, observaciones: 'Vacaciones' + (ped.observaciones ? ' · ' + ped.observaciones : ''), origen: 'vacaciones', vac_pedido: ped.id }] };
   }
   /**
    * Saldo por persona y año, con el criterio de administración: los días de cada año se cargan **aparte** y las vacaciones se toman **primero del año más viejo**
@@ -77,7 +86,7 @@
     for (const x of saldos) get(x.empresa, x.legajo).saldos.push({ anio: x.anio, dias: Number(x.dias), nota: x.nota || null });
     for (const x of pedidos) get(x.empresa, x.legajo).pedidos.push(x);
     const nPorPedido = new Map();
-    for (const n of novedades || []) if (n.vac_pedido) nPorPedido.set(n.vac_pedido, (nPorPedido.get(n.vac_pedido) || 0) + 1);
+    for (const n of novedades || []) if (n.vac_pedido) nPorPedido.set(n.vac_pedido, (nPorPedido.get(n.vac_pedido) || 0) + Number(n.cantidad || 0));   // días que informan las novedades del pedido
     const fechaTxt = f => f.split('-').reverse().join('/'), out = [];
     for (const per of personas.values()) {
       const anios = per.saldos.slice().sort((a, b) => a.anio - b.anio).map(x => ({ ...x, aprobados: 0, pendientes: 0 })), control = [];
@@ -92,7 +101,7 @@
       for (const p of ord.filter(x => x.estado === 'aprobado')) {
         if (anios.length) tomar(anios, 'aprobados', Number(p.dias));
         if (!p.novedades_generadas_en) control.push('Aprobado sin novedades generadas (' + fechaTxt(p.desde) + ')');
-        else { const n = nPorPedido.get(p.id) || 0; if (n !== Number(p.dias)) control.push('Novedades (' + n + ') ≠ días del pedido (' + String(Number(p.dias)).replace('.', ',') + ') del ' + fechaTxt(p.desde)); }
+        else { const n = nPorPedido.get(p.id) || 0; if (n !== Number(p.dias)) control.push('Las novedades informan ' + String(n).replace('.', ',') + ' días y el pedido del ' + fechaTxt(p.desde) + ' dice ' + String(Number(p.dias)).replace('.', ',')); }
       }
       for (const p of ord.filter(x => x.estado === 'pedido' || x.estado === 'aprobado_jefe')) if (anios.length) tomar(anios, 'pendientes', Number(p.dias));
       const total = anios.reduce((n, x) => n + x.dias, 0), apr = anios.reduce((n, x) => n + x.aprobados, 0), pen = anios.reduce((n, x) => n + x.pendientes, 0);
@@ -145,5 +154,5 @@
     const d = String(departamento || '').toUpperCase();
     return !d ? null : /OPERACIONES/.test(d) ? 'operario' : 'administrativo';
   }
-  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, novedadesDePedido, resumen, antiguedad, diasPorAntiguedad, diasDelAnio, ESCALA_LEY, grupoDe };
+  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, hastaDe, reincorporacion, novedadesDePedido, resumen, antiguedad, diasPorAntiguedad, diasDelAnio, ESCALA_LEY, grupoDe };
 });

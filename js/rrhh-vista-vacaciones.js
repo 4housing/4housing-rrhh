@@ -46,7 +46,7 @@
         if (!est.uid && sb.auth && sb.auth.getUser) { const u = await sb.auth.getUser(); est.uid = u && u.data && u.data.user ? u.data.user.id : null; }
         const [sal, ped, nv, emp, fer] = await Promise.all([
           traerTodo(sb, 'rrhh_vac_saldos', '*', ['anio', 'legajo']), traerTodo(sb, 'rrhh_vac_pedidos', '*', ['desde', 'legajo', 'id']),
-          traerTodo(sb, 'rrhh_novedades_carga', 'id,vac_pedido', ['id'], q => q.not('vac_pedido', 'is', null)),
+          traerTodo(sb, 'rrhh_novedades_carga', 'id,vac_pedido,cantidad', ['id'], q => q.not('vac_pedido', 'is', null)),
           traerTodo(sb, 'rrhh_empleados', '*', ['legajo']), traerTodo(sb, 'rrhh_feriados', '*', ['fecha'])]);
         Object.assign(est, { saldos: sal, pedidos: ped, novVac: nv, empleados: emp, nombres: new Map(emp.map(e => [e.legajo, e.nombre])), feriados: new Set(fer.map(f => f.fecha)) });
       } catch (e) { $('va-tabla').innerHTML = '<div class="empty">No pude cargar las vacaciones: ' + esc(e.message) + '<br>¿Se corrieron <code>sql/rrhh_07_novedades.sql</code> y <code>sql/rrhh_08_vacaciones.sql</code> en Supabase?</div>'; return; }
@@ -60,12 +60,12 @@
         ? `<div class="card"><div class="card-h"><h3>Cargar un pedido de vacaciones</h3></div><div class="card-b"><div class="barra">
             <label>Empresa<select id="va-empresa">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
             <label>Persona<span id="va-persona"></span></label>
-            <label>Desde<input type="date" id="va-desde"></label><label>Hasta<input type="date" id="va-hasta"></label>
-            <label>Días (los escribís vos)<input type="text" id="va-dias" inputmode="decimal" style="width:70px"></label>
+            <label>Desde<input type="date" id="va-desde"></label>
+            <label>Días corridos<input type="text" id="va-dias" inputmode="decimal" style="width:70px"></label>
             <label>Código<select id="va-codigo" style="min-width:110px"></select></label>
-            <label>Cantidad por día<input type="text" id="va-cant" inputmode="decimal" style="width:70px" placeholder="p. ej. 8"></label>
             <label>Observaciones<input type="text" id="va-obs" maxlength="200" size="24"></label><button type="button" class="btn" id="va-agregar">Cargar pedido</button></div>
-            <p class="nota" style="margin-bottom:0">El pedido nace en «Pedido». Después se registra la aprobación del jefe y la de RRHH; al aprobar, se generan las novedades en Novedades. «Cantidad por día» es lo que lleva cada día de vacaciones en Delta (para ese código).</p></div></div>`
+            <div class="est" id="va-calc" style="margin:8px 0 0"></div>
+            <p class="nota" style="margin-bottom:0">Cargá la fecha de inicio y los días corridos (incluyen sábados, domingos y feriados): la app calcula hasta cuándo es y cuándo se reincorpora. El pedido nace en «Pedido». Después se registra la aprobación del jefe y la de RRHH; al aprobar, se genera <b>una novedad</b> en Novedades, con la fecha de inicio y la cantidad de días (como las informa Delta).</p></div></div>`
         : `<div class="card"><div class="card-h"><h3>Cargar o corregir el saldo de un año</h3></div><div class="card-b"><div class="barra">
             <label>Empresa<select id="vs-empresa">${Object.entries(N.EMPRESAS).map(([k, v]) => '<option value="' + k + '">' + esc(v) + '</option>').join('')}</select></label>
             <label>Persona<span id="vs-persona"></span></label><label>Año<input type="number" id="vs-anio" value="${est.anio}" style="width:80px"></label>
@@ -73,10 +73,19 @@
             <button type="button" class="btn" id="vs-guardar">Guardar saldo</button></div>
             <p class="nota" style="margin-bottom:0">Los días que le corresponden los escribe RRHH (la pantalla «Legajos» muestra los que da la escala de la ley, para comparar). Cada año se carga aparte y las vacaciones se toman primero del año más viejo. Si ya hay un saldo de ese legajo y año, se reemplaza.</p></div></div>`;
     }
-    function enlazarFechas() {       // al elegir «Desde», «Hasta» arranca en esa misma fecha (y el calendario se abre ahí), y no puede ser anterior
-      const d = $('va-desde'), h = $('va-hasta'); if (!d || !h) return;
-      d.addEventListener('change', () => { if (!d.value) { h.min = ''; return; } h.min = d.value; if (!h.value || h.value < d.value) h.value = d.value; });
+    const DIAS3S = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], dsem = f => DIAS3S[new Date(f + 'T12:00:00Z').getUTCDay()], largo = f => dsem(f) + ' ' + dmy(f).slice(0, 5);
+    /** Con «Desde» y «Días» muestra hasta cuándo son las vacaciones y cuándo se reincorpora (primer día hábil, sin feriados). */
+    function calcularPedido() {
+      const d = $('va-desde'), n = $('va-dias'), box = $('va-calc'); if (!d || !n || !box) return;
+      const dias = Number(String(n.value).replace(',', '.')), hasta = d.value && dias > 0 ? V.hastaDe(d.value, dias) : null;
+      if (!hasta) { box.className = 'est'; box.textContent = ''; return; }
+      const reinc = V.reincorporacion(hasta, est.feriados), saltados = [];
+      for (let f = V.rango(hasta, reinc)[1]; f && f < reinc; f = V.rango(f, reinc)[1]) saltados.push(f);
+      const motivo = saltados.map(f => largo(f) + (est.feriados.has(f) ? ' (feriado)' : '')).join(', ');
+      box.className = 'est' + (saltados.some(f => est.feriados.has(f)) ? ' av' : '');
+      box.innerHTML = 'Hasta: <b>' + esc(largo(hasta)) + '/' + hasta.slice(0, 4) + '</b> · Se reincorpora: <b>' + esc(largo(reinc)) + '/' + reinc.slice(0, 4) + '</b>' + (motivo ? ' <span style="opacity:.8">(se salta ' + esc(motivo) + ')</span>' : '');
     }
+    function enlazarFechas() { ['va-desde', 'va-dias'].forEach(i => { const e = $(i); if (e) { e.addEventListener('input', calcularPedido); e.addEventListener('change', calcularPedido); } }); }
     const opcionesPersonas = () => est.empleados.map(e => ({ legajo: e.legajo, nombre: e.nombre, depto: ctx.Persona ? ctx.Persona.deptoTxt(e.departamento) : (e.departamento || ''), egresado: !!e.fecha_egreso }));
     function montarCombos() {
       const a = $('va-persona'), b = $('vs-persona');
@@ -90,12 +99,13 @@
       const b = ev.target.closest('button'); if (!b) return;
       if (b.id === 'va-agregar') accion(async () => {
         if (!est.comboVa || est.comboVa.valor() == null) { msg('Elegí una persona de la lista (escribí el legajo, el apellido o el nombre).', 'mal'); return false; }
-        const p = V.normalizarPedido({ empresa: $('va-empresa').value, legajo: est.comboVa ? est.comboVa.valor() : '', desde: $('va-desde').value, hasta: $('va-hasta').value, dias: $('va-dias').value, codigo: $('va-codigo').value, cantidad: $('va-cant').value, observaciones: $('va-obs').value });
+        const diasN = Number(String($('va-dias').value).replace(',', '.'));
+        const p = V.normalizarPedido({ empresa: $('va-empresa').value, legajo: est.comboVa ? est.comboVa.valor() : '', desde: $('va-desde').value, hasta: V.hastaDe($('va-desde').value, diasN) || '', dias: $('va-dias').value, codigo: $('va-codigo').value, observaciones: $('va-obs').value });
         const errs = V.validarPedido(p); if (errs.length) { msg(errs.join(' '), 'mal'); return false; }
         const sup = est.pedidos.find(x => x.empresa === p.empresa && x.legajo === p.legajo && ['pedido', 'aprobado_jefe', 'aprobado'].includes(x.estado) && x.desde <= p.hasta && x.hasta >= p.desde);
         if (sup && !window.confirm('Ya hay un pedido de ese legajo (' + dmy(sup.desde) + ' al ' + dmy(sup.hasta) + ', ' + V.ESTADOS[sup.estado] + ') que se superpone. ¿Cargar igual?')) return false;
         const { data, error } = await sb.from('rrhh_vac_pedidos').insert(p).select(); if (error) throw new Error(error.message);
-        est.pedidos.push(data[0]); ['va-dias', 'va-obs'].forEach(i => { $(i).value = ''; }); pintar();
+        est.pedidos.push(data[0]); ['va-dias', 'va-obs'].forEach(i => { $(i).value = ''; }); calcularPedido(); pintar();
       }, 'Pedido cargado.');
       if (b.id === 'vs-guardar') accion(async () => {
         if (!est.comboVs || est.comboVs.valor() == null) { msg('Elegí una persona de la lista (escribí el legajo, el apellido o el nombre).', 'mal'); return false; }
@@ -125,7 +135,7 @@
       pintarForm(); enlazarFechas(); montarCombos(); $('va-panel').innerHTML = '';
       if (est.vista === 'pedidos') {
         const cols = [
-          { k: 'desde', titulo: 'Desde', cls: 'izq', sticky: true, min: 90, texto: f => dmy(f.desde), valor: f => f.desde }, { k: 'hasta', titulo: 'Hasta', cls: 'izq', min: 90, texto: f => dmy(f.hasta), valor: f => f.hasta },
+          { k: 'desde', titulo: 'Desde', cls: 'izq', sticky: true, min: 90, texto: f => dmy(f.desde), valor: f => f.desde }, { k: 'hasta', titulo: 'Hasta', cls: 'izq', min: 90, texto: f => dmy(f.hasta), valor: f => f.hasta }, { k: 'reinc', titulo: 'Se reincorpora', cls: 'izq', min: 110, texto: f => dmy(V.reincorporacion(f.hasta, est.feriados)), valor: f => V.reincorporacion(f.hasta, est.feriados) || '' },
           { k: 'empresa', titulo: 'Empresa', cls: 'izq', min: 80, texto: f => (f.empresa === '4H_OC' ? '4H OC' : f.empresa) },
           { k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', min: 60, texto: f => String(f.legajo) }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 190, texto: f => nombre(f.legajo) },
           { k: 'dias', titulo: 'Días', tipo: 'n', texto: f => dec(f.dias), valor: f => Number(f.dias) }, { k: 'codigo', titulo: 'Código', cls: 'izq', min: 90 },
@@ -135,7 +145,7 @@
           { k: 'obs', titulo: 'Observaciones', cls: 'izq', min: 180, texto: f => [f.observaciones, f.motivo_rechazo ? 'Rechazo: ' + f.motivo_rechazo : ''].filter(Boolean).join(' · ') },
           { k: 'acc', titulo: '', cls: 'izq', min: 380, anchoMin: 380, texto: () => '', html: botones }];
         est.cols = cols; est.grid = Tabla.crear({ el: $('va-tabla'), id: 'vacaciones-pedidos-v1', columnas: cols, esc, filaAttrs: f => (f.estado === 'aprobado' && !f.novedades_generadas_en ? 'style="background:#fbf6e6"' : ''),
-          pie: rows => ['', '', '', '', 'TOTAL · ' + rows.length + ' pedidos', dec(rows.reduce((s, f) => s + Number(f.dias), 0)), '', '', '', '', '', ''] });
+          pie: rows => ['', '', '', '', '', 'TOTAL · ' + rows.length + ' pedidos', dec(rows.reduce((s, f) => s + Number(f.dias), 0)), '', '', '', '', '', ''] });
         est.grid.render(est.pedidos);
       } else {
         const res = V.resumen(est.saldos, est.pedidos, est.novVac).map(r => ({ ...r, persona: nombre(r.legajo) }));
@@ -171,43 +181,23 @@
         else if (a === 'rech') { const m = window.prompt('Motivo del rechazo (obligatorio):'); if (!m || !m.trim()) return; await pasar(p, 'rechazado', { motivo_rechazo: m.trim().slice(0, 200) }); }
         else if (a === 'canc') { if (!window.confirm('¿Cancelar este pedido?')) return; await pasar(p, 'cancelado'); }
         else if (a === 'borrar') { if (!window.confirm('¿Borrar este pedido?')) return; const { error } = await sb.from('rrhh_vac_pedidos').delete().eq('id', p.id); if (error) throw new Error(error.message); est.pedidos = est.pedidos.filter(x => x.id !== p.id); }
-        else if (a === 'gen') { abrirGenerar(p); return; }
+        else if (a === 'gen') { await generar(p); return; }
         pintar();
       });
     });
 
-    /* ---------------- generar las novedades de un pedido aprobado ---------------- */
-    const DIAS3 = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-    function abrirGenerar(p) {
-      const sug = new Set(V.sugerirFechas(p.desde, p.hasta, est.feriados)), todas = V.rango(p.desde, p.hasta);
-      est.gen = p.id;
-      $('va-panel').innerHTML = `<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>Generar novedades · ${esc(nombre(p.legajo))} · legajo ${p.legajo}</h3></div><div class="card-b">
-        <p class="nota" style="margin-top:0">Se genera una novedad <b>${esc(p.codigo)}</b> de <b>${dec(p.cantidad)}</b> por cada día elegido. Los días tildados son una <b>sugerencia</b> (lunes a viernes sin feriados cargados): corregilos para que coincidan con lo que Tango/Delta toma como día de vacaciones.</p>
-        <div class="barra" style="flex-wrap:wrap">${todas.map(f => `<label style="min-width:96px"><input type="checkbox" data-f="${f}" ${sug.has(f) ? 'checked' : ''}> ${DIAS3[new Date(f + 'T12:00:00Z').getUTCDay()]} ${dmy(f).slice(0, 5)}${est.feriados.has(f) ? ' (feriado)' : ''}</label>`).join('')}</div>
-        <div class="est" id="va-cuenta" style="margin:8px 0"></div>
-        <button type="button" class="btn" id="va-generar">Generar novedades</button> <button type="button" class="btn sec" id="va-gcerrar">Cerrar</button></div></div>`;
-      const cuenta = () => { const n = $('va-panel').querySelectorAll('input[data-f]:checked').length; const ok = n === Number(p.dias); $('va-cuenta').className = 'est ' + (ok ? 'ok' : 'av'); $('va-cuenta').textContent = n + ' días elegidos · el pedido dice ' + dec(p.dias) + (ok ? '' : ' → no coinciden: revisá antes de generar'); };
-      $('va-panel').addEventListener('change', cuenta); cuenta();
-      $('va-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    /* ---------------- generar la novedad de un pedido aprobado ---------------- */
+    // Delta informa las vacaciones con UNA novedad por pedido: fecha de inicio y cantidad de días corridos (el calendario de Fichadas las reparte día por día).
+    async function generar(p) {
+      const r = V.novedadesDePedido(p); if (r.errores.length) { msg(r.errores.join(' '), 'mal'); return; }
+      if (r.novedades.some(n => N.validar(N.normalizar(n)).length)) { msg('La novedad no es válida: revisá el código y los días del pedido.', 'mal'); return; }
+      if (!window.confirm('Se genera 1 novedad ' + p.codigo + ' de ' + nombre(p.legajo) + ': desde el ' + dmy(p.desde) + ', ' + dec(p.dias) + ' días corridos (hasta el ' + dmy(p.hasta) + ', se reincorpora el ' + dmy(V.reincorporacion(p.hasta, est.feriados)) + '). ¿Generar?')) return;
+      const ins = await sb.from('rrhh_novedades_carga').insert(r.novedades).select('id,vac_pedido,cantidad'); if (ins.error) throw new Error(ins.error.message);
+      est.novVac.push(...ins.data);
+      try { await pasar(p, 'aprobado', { novedades_generadas_en: new Date().toISOString(), decidido_por: p.decidido_por || est.uid }); }
+      catch (e) { msg('Se generó la novedad pero no pude marcar el pedido: ' + e.message + '. No generes de nuevo: revisá en Novedades.', 'mal'); await cargar(); return; }
+      pintar(); msg('Se generó 1 novedad pendiente de exportar (pantalla Novedades).', 'ok');
     }
-    $('va-panel').addEventListener('click', ev => {
-      const b = ev.target.closest('button'); if (!b) return;
-      if (b.id === 'va-gcerrar') { est.gen = null; $('va-panel').innerHTML = ''; return; }
-      if (b.id !== 'va-generar') return;
-      const p = est.pedidos.find(x => x.id === est.gen); if (!p) return;
-      accion(async () => {
-        const fechas = [...$('va-panel').querySelectorAll('input[data-f]:checked')].map(i => i.dataset.f);
-        const r = V.novedadesDePedido(p, fechas); if (r.errores.length) { msg(r.errores.join(' '), 'mal'); return; }
-        if (r.novedades.length !== Number(p.dias) && !window.confirm('Elegiste ' + r.novedades.length + ' días y el pedido dice ' + dec(p.dias) + '. ¿Generar igual? El control de integridad lo va a marcar.')) return;
-        if (r.novedades.some(n => N.validar(N.normalizar(n)).length)) { msg('Alguna novedad no es válida: revisá código y cantidad del pedido.', 'mal'); return; }
-        b.disabled = true;
-        const ins = await sb.from('rrhh_novedades_carga').insert(r.novedades).select('id,vac_pedido'); if (ins.error) throw new Error(ins.error.message);
-        est.novVac.push(...ins.data);
-        try { await pasar(p, 'aprobado', { novedades_generadas_en: new Date().toISOString(), decidido_por: p.decidido_por || est.uid }); }
-        catch (e) { msg('Se generaron las novedades pero no pude marcar el pedido: ' + e.message + '. No generes de nuevo: revisá en Novedades.', 'mal'); await cargar(); return; }
-        est.gen = null; pintar(); msg('Se generaron ' + r.novedades.length + ' novedades pendientes de exportar (pantalla Novedades).', 'ok');
-      });
-    });
 
     $('va-xlsx').addEventListener('click', () => {
       if (!est.grid || !est.cols) { msg('Para exportar, usá la vista «Tabla».', 'av'); return; }

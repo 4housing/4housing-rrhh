@@ -2,7 +2,7 @@
 const test = require('node:test'), assert = require('node:assert');
 const V = require('../js/rrhh-vacaciones.js'), N = require('../js/rrhh-novedades.js');
 
-const ped = (o) => ({ id: 'p1', empresa: '4H', legajo: 901, anio: 2030, desde: '2030-03-04', hasta: '2030-03-08', dias: 5, codigo: 'VACJOR', cantidad: 8, estado: 'aprobado', novedades_generadas_en: null, observaciones: null, ...o });
+const ped = (o) => ({ id: 'p1', empresa: '4H', legajo: 901, anio: 2030, desde: '2030-03-04', hasta: '2030-03-08', dias: 5, codigo: 'VACJOR', estado: 'aprobado', novedades_generadas_en: null, observaciones: null, ...o });
 
 test('saldo: normalizar y validar', () => {
   const s = V.normalizarSaldo({ empresa: '4H', legajo: '901', anio: '2030', dias: '14,5', nota: ' ' });
@@ -16,15 +16,14 @@ test('saldo: normalizar y validar', () => {
   assert.ok(V.validarSaldo({ ...s, anio: 1999 }).length);
 });
 test('pedido: normalizar toma el año de «desde» y valida', () => {
-  const p = V.normalizarPedido({ empresa: '4H', legajo: '901', desde: '2030-03-04', hasta: '2030-03-08', dias: '5', codigo: ' vacjor ', cantidad: '8', observaciones: '' });
-  assert.strictEqual(p.anio, 2030); assert.strictEqual(p.codigo, 'VACJOR'); assert.strictEqual(p.observaciones, null);
+  const p = V.normalizarPedido({ empresa: '4H', legajo: '901', desde: '2030-03-04', hasta: '2030-03-08', dias: '5', codigo: ' vacjor ', observaciones: '' });
+  assert.strictEqual(p.cantidad, 5); assert.strictEqual(p.anio, 2030); assert.strictEqual(p.codigo, 'VACJOR'); assert.strictEqual(p.observaciones, null);
   assert.deepStrictEqual(V.validarPedido(p), []);
   assert.ok(V.validarPedido({ ...p, empresa: '' }).length);
   assert.ok(V.validarPedido({ ...p, hasta: '2030-03-03' }).length);
   assert.ok(V.validarPedido({ ...p, desde: '2030-02-31' }).length);
   assert.ok(V.validarPedido({ ...p, dias: 0 }).length);
   assert.ok(V.validarPedido({ ...p, dias: NaN }).length);
-  assert.ok(V.validarPedido({ ...p, cantidad: 0 }).length);
   assert.ok(V.validarPedido({ ...p, codigo: '' }).length);
   assert.deepStrictEqual(V.validarPedido({ ...p, dias: 2.5 }), []);
 });
@@ -43,24 +42,32 @@ test('rango y fechas sugeridas: lunes a viernes sin feriados, sin depender de la
   assert.deepStrictEqual(V.sugerirFechas('2030-03-04', '2030-03-10', new Set()), ['2030-03-04', '2030-03-05', '2030-03-06', '2030-03-07', '2030-03-08']);   // 2030-03-04 es lunes
   assert.deepStrictEqual(V.sugerirFechas('2030-03-04', '2030-03-08', ['2030-03-06']), ['2030-03-04', '2030-03-05', '2030-03-07', '2030-03-08']);
 });
-test('novedadesDePedido: una por fecha, solo si está aprobado y sin generar', () => {
-  const f = V.sugerirFechas('2030-03-04', '2030-03-08', []);
-  const r = V.novedadesDePedido(ped(), f);
-  assert.deepStrictEqual(r.errores, []); assert.strictEqual(r.novedades.length, 5);
-  assert.ok(r.novedades.every(n => n.codigo === 'VACJOR' && n.cantidad === 8 && n.valor === 0 && n.origen === 'vacaciones' && n.empresa === '4H' && n.vac_pedido === 'p1' && N.validar(N.normalizar(n)).length === 0));
-  assert.ok(V.novedadesDePedido(ped({ estado: 'pedido' }), f).errores.length);
-  assert.ok(V.novedadesDePedido(ped({ novedades_generadas_en: 'x' }), f).errores.length);
-  assert.ok(V.novedadesDePedido(ped(), []).errores.length);
-  assert.ok(V.novedadesDePedido(ped(), ['2030-04-01']).errores.length);
-  assert.strictEqual(V.novedadesDePedido(ped(), [...f, ...f]).novedades.length, 5);        // sin repetidas
+test('hastaDe y reincorporacion: días corridos, el feriado en el medio no se descuenta', () => {
+  assert.strictEqual(V.hastaDe('2027-02-01', 7), '2027-02-07');
+  assert.strictEqual(V.hastaDe('2030-10-13', 6), '2030-10-18');
+  assert.strictEqual(V.hastaDe('2027-02-01', 2.5), '2027-02-03');
+  assert.strictEqual(V.hastaDe('2027-02-01', 0), null); assert.strictEqual(V.hastaDe('', 5), null);
+  assert.strictEqual(V.reincorporacion('2027-02-07', []), '2027-02-08');                       // domingo → lunes
+  assert.strictEqual(V.reincorporacion('2027-02-07', ['2027-02-08']), '2027-02-09');           // lunes feriado → martes
+  assert.strictEqual(V.reincorporacion('2027-02-05', []), '2027-02-08');                       // viernes → lunes
+  assert.strictEqual(V.reincorporacion('2027-02-03', new Set()), '2027-02-04');
+});
+test('novedadesDePedido: UNA por pedido (inicio + días corridos), solo si está aprobado y sin generar', () => {
+  const r = V.novedadesDePedido(ped());
+  assert.deepStrictEqual(r.errores, []); assert.strictEqual(r.novedades.length, 1);
+  const n = r.novedades[0];
+  assert.ok(n.codigo === 'VACJOR' && n.fecha === '2030-03-04' && n.cantidad === 5 && n.valor === 0 && n.origen === 'vacaciones' && n.empresa === '4H' && n.vac_pedido === 'p1' && N.validar(N.normalizar(n)).length === 0);
+  assert.ok(V.novedadesDePedido(ped({ estado: 'pedido' })).errores.length);
+  assert.ok(V.novedadesDePedido(ped({ novedades_generadas_en: 'x' })).errores.length);
+  assert.ok(V.novedadesDePedido(ped({ dias: 0 })).errores.length);
 });
 test('resumen: saldo, pendientes y control de integridad', () => {
   const saldos = [{ empresa: '4H', legajo: 901, anio: 2030, dias: 14 }, { empresa: '4H', legajo: 902, anio: 2030, dias: 2 }, { empresa: '4H_OC', legajo: 901, anio: 2030, dias: 20 }];
   const pedidos = [ped({ id: 'a', novedades_generadas_en: 'x' }), ped({ id: 'b', estado: 'pedido', dias: 3 }), ped({ id: 'c', legajo: 902, dias: 3 }), ped({ id: 'd', legajo: 903, dias: 1, estado: 'rechazado' })];
-  const nov = [1, 2, 3, 4].map(() => ({ vac_pedido: 'a' }));          // 4 novedades para un pedido de 5 días
+  const nov = [{ vac_pedido: 'a', cantidad: 4 }];          // la novedad informa 4 días para un pedido de 5
   const r = V.resumen(saldos, pedidos, nov), por = l => r.find(x => x.legajo === l && x.empresa === '4H');
   assert.strictEqual(por(901).restante, 9); assert.strictEqual(por(901).conPendientes, 6);
-  assert.ok(por(901).control.some(c => /Novedades \(4\)/.test(c)));
+  assert.ok(por(901).control.some(c => /novedades informan 4 días/i.test(c)));
   assert.strictEqual(por(902).restante, -1); assert.ok(por(902).control.includes('Saldo negativo')); assert.ok(por(902).control.some(c => /sin novedades generadas/i.test(c)));
   assert.ok(por(903).control.includes('Sin saldo cargado')); assert.strictEqual(por(903).restante, null);
   assert.strictEqual(r.length, 4);                                   // la misma persona en dos empresas = dos saldos
@@ -91,7 +98,7 @@ test('resumen: las vacaciones se toman del año más viejo y queda el acumulado'
   const saldos = [{ empresa: '4H', legajo: 901, anio: 2029, dias: 7 }, { empresa: '4H', legajo: 901, anio: 2030, dias: 14 }];
   const pedidos = [ped({ id: 'x1', desde: '2030-03-04', dias: 5, estado: 'aprobado', novedades_generadas_en: 't' }), ped({ id: 'x2', desde: '2030-06-03', dias: 5, estado: 'aprobado', novedades_generadas_en: 't' }),
     ped({ id: 'x3', desde: '2030-09-02', dias: 3, estado: 'pedido' })];
-  const nov = [...Array(5).fill({ vac_pedido: 'x1' }), ...Array(5).fill({ vac_pedido: 'x2' })];
+  const nov = [{ vac_pedido: 'x1', cantidad: 5 }, { vac_pedido: 'x2', cantidad: 5 }];
   const r = V.resumen(saldos, pedidos, nov), a29 = r.find(x => x.anio === 2029), a30 = r.find(x => x.anio === 2030);
   assert.deepStrictEqual([a29.aprobados, a29.restante], [7, 0]);              // 5 + 2 salen del 2029 hasta dejarlo en cero
   assert.deepStrictEqual([a30.aprobados, a30.restante], [3, 11]);            // los otros 3 salen del 2030
