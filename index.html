@@ -190,6 +190,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
       <button class="navbtn" type="button" data-vista="escalas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Escalas salariales</span></button>
       <button class="navbtn" type="button" data-vista="fichadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>Fichadas</span></button>
       <button class="navbtn" type="button" data-vista="vacaciones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Vacaciones</button>
+      <button class="navbtn" type="button" data-vista="autorizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12l4 4 10-10"/></svg>Autorizaciones</button>
       <button class="navbtn" type="button" data-vista="novedades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>Novedades</button>
       <button class="navbtn" type="button" data-vista="copar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Copar operarios</span></button>
       <button class="navbtn" type="button" data-vista="bonoproy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg><span>Bonos de proyecto</span></button>
@@ -267,6 +268,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vac-plan.js"></script>
 <script src="js/rrhh-vista-vac-plan.js"></script>
 <script src="js/rrhh-vista-vacaciones.js"></script>
+<script src="js/rrhh-vista-autorizar.js"></script>
 <script src="js/rrhh-legajos-tango.js"></script><script src="js/rrhh-vista-legajos.js"></script>
 <script src="js/rrhh-categorias.js"></script><script src="js/rrhh-persona.js"></script>
 <script src="js/rrhh-vista-categorias.js"></script>
@@ -322,8 +324,8 @@ function vistaSinSector(perfil){
 // Mismo criterio que la base (rrhh_puede_ver / rrhh_puede_editar): dirección = todo; SIN lista guardada NO se ve nada
 // (son sueldos: el valor por defecto es negar). Solo visión (lector) nunca edita. La base es la que manda; esto solo evita
 // mostrar pantallas que después no se podrían usar.
-const RRHH_SECCIONES = ['liquidacion', 'costos', 'config'];
-const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion' };
+const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'autorizar'];
+const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar' };
 const PERM = { ver: new Set(), editar: new Set() };
 function permisosRrhh(perfil, fila){
   if (perfil.es_direccion) { RRHH_SECCIONES.forEach(x => { PERM.ver.add(x); PERM.editar.add(x); }); return; }
@@ -340,7 +342,7 @@ function vistaApp(perfil, cargo, fila){
   permisosRrhh(perfil, fila);
   document.querySelectorAll('#nav .navbtn').forEach(b => { b.hidden = !PERM.ver.has(VISTA_SECCION[b.dataset.vista]); });
   document.querySelectorAll('#nav .nav-group-lbl').forEach(l => { let n = l.nextElementSibling, hay = false; while (n && !n.classList.contains('nav-group-lbl')) { if (n.classList.contains('navbtn') && !n.hidden) hay = true; n = n.nextElementSibling; } l.hidden = !hay; });
-  const primera = ['importar', 'costos', 'controles'].find(v => PERM.ver.has(VISTA_SECCION[v]));
+  const primera = ['importar', 'costos', 'controles', 'autorizar'].find(v => PERM.ver.has(VISTA_SECCION[v]));
   if (!primera) {
     pantallaAcceso('Tu usuario (<b>' + esc(perfil.nombre || perfil.email) + '</b>) tiene acceso a Recursos Humanos pero ninguna sección habilitada.<br><span style="font-size:12px;color:var(--muted)">Pedile a dirección que te tilde las secciones en la pantalla de Usuarios del portal.</span>',
       'Cerrar sesión', salir);
@@ -368,6 +370,7 @@ const VISTAS = {
   novedades: () => RRHHVistaNovedades.montar({ sb, $main, esc, PERM, XLSX, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
   fichadas: () => RRHHVistaFichadas.montar({ sb, $main, esc, PERM, XLSX, Fichadas: RRHHFichadas, Novedades: RRHHNovedades, Tabla: RRHHTabla, titulo }),
   asientos: () => RRHHVistaAsientos.montar({ sb, Proyectos: RRHHProyectos, $main, esc, PERM, XLSX, Asientos: RRHHAsientos, Tabla: RRHHTabla, titulo }),
+  autorizar: () => RRHHVistaAutorizar.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo }),
   controles: () => RRHHVistaControles.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, Control: RRHHControlNovedades, Calc: RRHHCalculo, F931Pdf: RRHHF931Pdf, cargarPdfJs, titulo }),
 };
 

@@ -43,5 +43,39 @@
     }
     return out;
   }
-  return { sumar, dow, diaTxt, legajoOk, emailDe, validarIngreso, armarDias };
+  const MOTIVOS = [['tramite', 'Trámite'], ['salud', 'Salud / médico'], ['familiar', 'Familiar'], ['otro', 'Otro']];
+  const ESTADOS = { pendiente: 'Pendiente de autorización', pedido: 'Pendiente de autorización', autorizada: 'Autorizada', aprobado: 'Autorizada', rechazada: 'Rechazada', rechazado: 'Rechazada', cancelada: 'Cancelada', cancelado: 'Cancelada' };
+  const fechaOk = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '') && new Date(f + 'T12:00:00Z').toISOString().slice(0, 10) === f;
+  const horaOk = h => /^([01]\d|2[0-3]):[0-5]\d$/.test(h || '');
+  const dmy = f => f.slice(8, 10) + '/' + f.slice(5, 7);
+  /** Pedido de vacaciones: inicio posterior a hoy + días corridos enteros. → { errores, hasta, reincorpora } (el último día lo calcula también la base). */
+  function validarVacaciones(desde, dias, hoy, feriados) {
+    const e = [], n = Number(dias);
+    if (!fechaOk(desde)) e.push('Elegí la fecha de inicio.'); else if (desde <= hoy) e.push('La fecha de inicio tiene que ser posterior a hoy.');
+    if (!Number.isInteger(n) || n < 1 || n > 60) e.push('Escribí cuántos días (entre 1 y 60).');
+    if (e.length) return { errores: e, hasta: null, reincorpora: null };
+    const hasta = sumar(desde, n - 1), fer = new Set(feriados || []);
+    let r = sumar(hasta, 1);
+    for (let i = 0; i < 40 && (dow(r) === 0 || dow(r) === 6 || fer.has(r)); i++) r = sumar(r, 1);
+    return { errores: [], hasta, reincorpora: r };
+  }
+  /** Aviso de ausencia: hoy o futuro; sin horas = día entero. Para días pasados es otro trámite. */
+  function validarAusencia(a, hoy) {
+    const e = [];
+    if (!fechaOk(a.fecha)) e.push('Elegí la fecha.'); else if (a.fecha < hoy) e.push('Para días que ya pasaron usá «Justificar una ausencia».');
+    const d = a.horaDesde || '', h = a.horaHasta || '';
+    if ((d && !h) || (!d && h)) e.push('Completá la hora de inicio y la de fin, o dejá las dos vacías si es el día entero.');
+    else if (d && (!horaOk(d) || !horaOk(h))) e.push('Las horas no son válidas.');
+    else if (d && h <= d) e.push('La hora de fin tiene que ser posterior a la de inicio.');
+    if (!MOTIVOS.some(m => m[0] === a.motivo)) e.push('Elegí un motivo.');
+    if (a.comentario && String(a.comentario).length > 200) e.push('El comentario pasa los 200 caracteres.');
+    return e;
+  }
+  /** Texto corto de una solicitud para la lista «Mis solicitudes». */
+  function resumirSolicitud(tipo, x) {
+    if (tipo === 'vacaciones') return 'Vacaciones · ' + dmy(x.desde) + ' al ' + dmy(x.hasta) + ' (' + x.dias + ' ' + (Number(x.dias) === 1 ? 'día' : 'días') + ')';
+    const m = (MOTIVOS.find(k => k[0] === x.motivo) || [0, x.motivo])[1], hh = v => String(v || '').slice(0, 5);
+    return 'Ausencia · ' + dmy(x.fecha) + ' · ' + (x.hora_desde ? hh(x.hora_desde) + ' a ' + hh(x.hora_hasta) : 'día entero') + ' · ' + m;
+  }
+  return { sumar, dow, diaTxt, legajoOk, emailDe, validarIngreso, armarDias, MOTIVOS, ESTADOS, validarVacaciones, validarAusencia, resumirSolicitud };
 });
