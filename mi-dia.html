@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#5f7a4e">
+<title>Mi día · 4housing</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root { --verde:#5f7a4e; --fondo:#f4f2ec; --tinta:#2b2b28; --suave:#6f6d66; --nar:#ffe0b3; --azul:#d6e9f8; --gris:#e8e6df; --rojo:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--fondo); color:var(--tinta); font:16px/1.4 -apple-system, system-ui, Segoe UI, Roboto, sans-serif; }
+  header { background:var(--verde); color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
+  header b { font-size:18px; } header button { background:transparent; border:1px solid #fff9; color:#fff; border-radius:8px; padding:6px 10px; }
+  main { padding:16px; max-width:520px; margin:0 auto; }
+  label { display:block; font-size:14px; color:var(--suave); margin:12px 0 4px; }
+  input { width:100%; padding:14px; font-size:18px; border:1px solid #bbb; border-radius:10px; background:#fff; }
+  .btn { width:100%; margin-top:18px; padding:14px; font-size:18px; border:0; border-radius:10px; background:var(--verde); color:#fff; }
+  .err { color:var(--rojo); margin-top:12px; } .nota { color:var(--suave); font-size:14px; margin-top:12px; }
+  .dia { background:#fff; border-radius:12px; padding:12px 14px; margin:10px 0; border-left:6px solid var(--verde); }
+  .dia.hoy { border-left-width:10px; } .dia h3 { margin:0 0 4px; font-size:16px; text-transform:capitalize; }
+  .dia.ausente, .dia.no_disp { border-left-color:#e0a030; background:#fff7ea; } .dia.feriado, .dia.libre, .dia.sin_plan { border-left-color:#bbb; color:var(--suave); }
+  .tarea b { display:block; font-size:18px; } .tarea span { color:var(--suave); font-size:14px; }
+  .hoyT { font-size:13px; background:var(--verde); color:#fff; border-radius:6px; padding:1px 6px; margin-left:6px; }
+</style>
+</head>
+<body>
+<header><b>Mi día</b><button id="md-salir" hidden>Salir</button></header>
+<main id="md-main"></main>
+<script src="js/rrhh-mi-dia.js"></script>
+<script src="js/rrhh-vista-mi-dia.js"></script>
+</body>
+</html>
