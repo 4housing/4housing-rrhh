@@ -341,3 +341,14 @@ test('armarPartes: con ultimaFecha, los días posteriores sin fichadas no se mar
   assert.equal(F.armarPartes(o).filter(x => x.legajo === 3).length, 5);                            // sin el dato: como siempre
   assert.equal(F.armarPartes({ ...o, fichadas: [], ultimaFecha: '' }).length, 0);                  // nada cargado: no hay partes
 });
+
+test('calendario: pedido pendiente = naranja, autorizado = azul; el aviso de ausencia se ve pero NO justifica', () => {
+  const dia = c => ({ pagado: {}, marcas: ['ausente'], n: 0, esperadoMin: 480, codigos: [c] });
+  assert.deepStrictEqual([F.celdaCalendario(dia('VACPED')).clase, F.celdaCalendario(dia('VACPED')).texto], ['vacped', 'Vac.']);
+  assert.strictEqual(F.celdaCalendario(dia('VACAPR')).clase, 'vac');
+  assert.strictEqual(F.celdaCalendario(dia('AVISOP')).clase, 'avisop'); assert.strictEqual(F.celdaCalendario(dia('AVISOA')).clase, 'avisoa');
+  assert.deepStrictEqual(F.ausentismoDia(dia('VACPED')), { inj: 0, just: 0, vac: 480 });      // la vacación pedida justifica el día
+  assert.deepStrictEqual(F.ausentismoDia(dia('VACAPR')), { inj: 0, just: 0, vac: 480 });
+  assert.deepStrictEqual(F.ausentismoDia(dia('AVISOA')), { inj: 480, just: 0, vac: 0 });      // el aviso, aunque esté autorizado, no justifica: lo decide RRHH
+  assert.ok(!F.JUSTIFICACION.AVISOP && !F.JUSTIFICACION.AVISOA);
+});

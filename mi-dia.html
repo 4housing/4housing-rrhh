@@ -12,6 +12,12 @@
   body { margin:0; background:var(--fondo); color:var(--tinta); font:16px/1.4 -apple-system, system-ui, Segoe UI, Roboto, sans-serif; }
   header { background:var(--verde); color:#fff; padding:14px 16px; display:flex; justify-content:space-between; align-items:center; }
   header b { font-size:18px; } header button { background:transparent; border:1px solid #fff9; color:#fff; border-radius:8px; padding:6px 10px; }
+  nav { display:flex; background:#fff; border-bottom:1px solid #ddd; position:sticky; top:0; z-index:2; } nav button { flex:1; padding:12px 4px; border:0; background:transparent; font-size:13px; color:var(--suave); border-bottom:3px solid transparent; }
+  nav button.on { color:var(--verde); font-weight:700; border-bottom-color:var(--verde); }
+  .calc { background:#fff; border-radius:10px; padding:10px 12px; margin-top:12px; } .calc:empty { display:none; }
+  select { width:100%; padding:14px; font-size:18px; border:1px solid #bbb; border-radius:10px; background:#fff; } label.chk { display:flex; gap:10px; align-items:center; font-size:16px; color:var(--tinta); } label.chk input { width:22px; height:22px; }
+  .dia.sol.pendiente, .dia.sol.pedido { border-left-color:#e0a030; } .dia.sol.autorizada, .dia.sol.aprobado { border-left-color:#3a7cc0; } .dia.sol.rechazada, .dia.sol.rechazado { border-left-color:var(--rojo); }
+  .mini { margin-top:6px; padding:8px 12px; border:1px solid #bbb; border-radius:8px; background:#fff; font-size:14px; }
   main { padding:16px; max-width:520px; margin:0 auto; }
   label { display:block; font-size:14px; color:var(--suave); margin:12px 0 4px; }
   input { width:100%; padding:14px; font-size:18px; border:1px solid #bbb; border-radius:10px; background:#fff; }
@@ -27,6 +33,7 @@
 </head>
 <body>
 <header><b>Mi día</b><button id="md-salir" hidden>Salir</button></header>
+<nav id="md-nav" hidden><button data-v="plan" class="on">Mi día</button><button data-v="vac">Vacaciones</button><button data-v="aus">Avisar falta</button><button data-v="sol">Mis pedidos</button></nav>
 <main id="md-main"></main>
 <script src="js/rrhh-mi-dia.js"></script>
 <script src="js/rrhh-vista-mi-dia.js"></script>

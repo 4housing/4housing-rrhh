@@ -107,3 +107,13 @@ test('resumen: las vacaciones se toman del año más viejo y queda el acumulado'
   assert.deepStrictEqual(r.flatMap(x => x.control), []);
 });
 
+test('solapes: vacaciones ya cargadas en Tango, Delta o la app (inicio + días corridos)', () => {
+  const f = { tramos: [{ desde: '2030-03-10', hasta: '2030-03-14' }], novedades: [{ fecha: '2030-04-01', cantidad: 6, fuente: 'Novedades de Delta' }, { fecha: '2030-05-06', cantidad: 3 }] };
+  assert.deepStrictEqual(V.solapes('2030-03-14', '2030-03-20', f).map(r => r.fuente), ['Tango']);           // toca el último día
+  assert.deepStrictEqual(V.solapes('2030-03-15', '2030-03-20', f), []);                                   // justo después
+  assert.deepStrictEqual(V.solapes('2030-04-06', '2030-04-09', f).map(r => [r.fuente, r.desde, r.hasta]), [['Novedades de Delta', '2030-04-01', '2030-04-06']]);   // 1/4 + 6 días corridos = hasta el 6/4
+  assert.deepStrictEqual(V.solapes('2030-04-07', '2030-04-09', f), []);
+  assert.deepStrictEqual(V.solapes('2030-05-08', '2030-05-08', f).map(r => r.hasta), ['2030-05-08']);      // sin fuente → «Novedades»
+  assert.deepStrictEqual(V.solapes('2030-01-01', '2030-12-31', f).length, 3);
+  assert.deepStrictEqual(V.solapes('2030-03-10', '2030-03-12', {}), []);
+});

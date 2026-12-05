@@ -30,3 +30,29 @@ test('armarDias: tarea, ausente, vacaciones, feriado, fin de semana y sin plan',
   assert.strictEqual(por('2026-11-07').estado, 'libre');
   assert.deepStrictEqual(M.armarDias(null, '2026-11-02', 1).map(x => x.estado), ['sin_plan']);
 });
+
+test('vacaciones del operario: inicio posterior a hoy, días enteros, reincorporación hábil', () => {
+  const hoy = '2026-12-04';
+  assert.strictEqual(M.validarVacaciones('2026-12-04', 5, hoy).errores.length, 1);            // hoy no vale
+  assert.strictEqual(M.validarVacaciones('', 5, hoy).errores.length, 1);
+  assert.ok(M.validarVacaciones('2026-12-10', 2.5, hoy).errores.length); assert.ok(M.validarVacaciones('2026-12-10', 0, hoy).errores.length);
+  const r = M.validarVacaciones('2027-02-01', 7, hoy);                                        // lun 01/02 + 7 días corridos = hasta dom 07/02
+  assert.deepStrictEqual([r.errores, r.hasta, r.reincorpora], [[], '2027-02-07', '2027-02-08']);
+  assert.strictEqual(M.validarVacaciones('2027-02-01', 7, hoy, ['2027-02-08']).reincorpora, '2027-02-09');   // lunes feriado
+});
+test('aviso de ausencia: hoy o futuro, horas completas o ninguna, motivo de la lista', () => {
+  const hoy = '2026-12-04', ok = { fecha: '2026-12-04', horaDesde: '', horaHasta: '', motivo: 'tramite', comentario: '' };
+  assert.deepStrictEqual(M.validarAusencia(ok, hoy), []);                                      // hoy y día entero
+  assert.deepStrictEqual(M.validarAusencia({ ...ok, horaDesde: '09:00', horaHasta: '11:30' }, hoy), []);
+  assert.ok(M.validarAusencia({ ...ok, fecha: '2026-12-03' }, hoy).some(x => /ya pasaron/.test(x)));
+  assert.ok(M.validarAusencia({ ...ok, horaDesde: '09:00' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...ok, horaDesde: '11:00', horaHasta: '09:00' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...ok, horaDesde: '9', horaHasta: '10' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...ok, motivo: '' }, hoy).length); assert.ok(M.validarAusencia({ ...ok, motivo: 'inventado' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...ok, comentario: 'x'.repeat(201) }, hoy).length);
+});
+test('resumen de solicitudes', () => {
+  assert.strictEqual(M.resumirSolicitud('vacaciones', { desde: '2027-02-01', hasta: '2027-02-07', dias: 7 }), 'Vacaciones · 01/02 al 07/02 (7 días)');
+  assert.strictEqual(M.resumirSolicitud('ausencia', { fecha: '2026-12-10', hora_desde: '09:00:00', hora_hasta: '11:30:00', motivo: 'salud' }), 'Ausencia · 10/12 · 09:00 a 11:30 · Salud / médico');
+  assert.strictEqual(M.resumirSolicitud('ausencia', { fecha: '2026-12-10', motivo: 'otro' }), 'Ausencia · 10/12 · día entero · Otro');
+});
