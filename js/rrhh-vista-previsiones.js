@@ -18,20 +18,24 @@
     titulo('Previsiones para Tango', 'Lo que hay que cargar en Tango antes de subir el .txt de fichadas');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver las previsiones hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
-    const est = { items: [], nombres: new Map(), solo: 'pend', grid: null, cols: null, uid: null };
+    const est = { items: [], nombres: new Map(), solo: 'pend', grid: null, cols: null, uid: null, per: '' };
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><p style="margin:0 0 6px"><b>Orden para depurar y subir las fichadas a Tango:</b></p>'
       + '<ol style="margin:0 0 0 18px;padding:0;font-size:13px"><li>Cargar las <b>previsiones de ausencias</b> (Control de personal → Novedades).</li><li>Cargar las <b>previsiones de anormalidades</b> (ídem, con desde/hasta fecha y hora).</li>'
       + '<li>Revisar <b>Vacaciones</b>: cargar los tramos y generar las novedades.</li><li>Recién ahí, subir el .txt (así Tango no marca anomalías).</li></ol></div></div>'
       + '<div class="barra"><button type="button" class="btn" data-f="pend">Pendientes</button> <button type="button" class="btn sec" data-f="todas">Todas</button>'
-      + '<span class="sp"></span><button type="button" class="btn sec" id="pv-xlsx">Exportar a Excel</button></div><div class="est" id="pv-msg" style="margin:8px 0"></div><div id="pv-resumen" class="nota" style="margin:0 0 6px"></div><div id="pv-tabla"></div>'
-      + '<p class="nota" style="margin-top:8px">Salen de los avisos de ausencia <b>autorizados</b> por el supervisor y de las vacaciones <b>aprobadas</b> (últimos 60 días en adelante). «Cargada» es una marca tuya: la app no consulta Tango. '
+      + '<label style="margin-left:8px">Período <select id="pv-per"></select></label><span class="sp"></span><button type="button" class="btn sec" id="pv-xlsx">Exportar a Excel</button></div><div class="est" id="pv-msg" style="margin:8px 0"></div><div id="pv-resumen" class="nota" style="margin:0 0 6px"></div><div id="pv-tabla"></div>'
+      + '<p class="nota" style="margin-top:8px">Salen de los avisos de ausencia <b>autorizados</b> por el supervisor y de las vacaciones <b>aprobadas</b> (las últimas quincenas; «Período» filtra por quincena). «Cargada» es una marca tuya: la app no consulta Tango. '
       + 'Los avisos viejos (motivo anterior) quedan «A definir con RRHH». Concepto → novedad de Sueldos según el modelo JORNALIZA: Enfermedad → HSENF · Médico → MÉDICO · Trámites (día entero) → HSJUS; Trámites por horas es anormalidad y no figura en el modelo (⚠: confirmar con RRHH).</p>';
+    est.quin = P.quincenas(hoyIso(), 6);
+    $('pv-per').innerHTML = '<option value="">Todo (últimos 60 días)</option>' + est.quin.map(q => '<option value="' + q.id + '">' + esc(q.etiqueta) + '</option>').join('');
+    $('pv-per').addEventListener('change', () => { est.per = $('pv-per').value; pintar(); });
     const msg = (t, c) => { const e = $('pv-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
 
     function pintar() {
       document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('sec', b.dataset.f !== est.solo));
-      const filas = est.solo === 'pend' ? est.items.filter(x => !x.cargada) : est.items, pen = P.pendientes(est.items);
+      const sel = est.quin.find(q => q.id === est.per), base = sel ? est.items.filter(x => P.enPeriodo(x, sel.desde, sel.hasta)) : est.items;
+      const filas = est.solo === 'pend' ? base.filter(x => !x.cargada) : base, pen = P.pendientes(base);
       $('pv-resumen').innerHTML = '<b>Pendientes:</b> ' + pen.ausencias + ' de ausencia · ' + pen.anormalidades + ' de anormalidad · ' + pen.vacaciones + ' vacaciones sin novedad';
       const cols = [
         ...(puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', min: 74, fijo: true, texto: () => '', html: f => f.tipo !== 'aviso' ? '' : (f.cargada
@@ -54,7 +58,7 @@
     async function cargar() {
       msg('Cargando…');
       try {
-        const desde = sumar(hoyIso(), -60);
+        const desde = sumar(hoyIso(), -60) < est.quin[est.quin.length - 1].desde ? sumar(hoyIso(), -60) : est.quin[est.quin.length - 1].desde;
         const [av, vac, emp, u] = await Promise.all([
           sb.from('rrhh_avisos_ausencia').select('id,legajo,fecha,hora_desde,hora_hasta,motivo,comentario,tango_cargado_en').eq('estado', 'autorizada').gte('fecha', desde).order('fecha').limit(1000),
           sb.from('rrhh_vac_pedidos').select('id,legajo,desde,hasta,dias,novedades_generadas_en').eq('estado', 'aprobado').gte('hasta', desde).order('desde').limit(1000),

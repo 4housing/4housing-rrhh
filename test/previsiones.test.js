@@ -35,3 +35,15 @@ test('avisoAntesDelTxt: null si no hay nada pendiente; si hay, lo detalla', () =
   const t = P.avisoAntesDelTxt({ ausencias: 2, anormalidades: 1, vacaciones: 0, total: 3 });
   assert.match(t, /2 previsión\(es\) de ausencia/); assert.match(t, /1 previsión\(es\) de anormalidad/); assert.doesNotMatch(t, /vacación/);
 });
+test('quincenas y enPeriodo', () => {
+  const q = P.quincenas('2026-12-05', 3);
+  assert.deepEqual(q.map(x => [x.desde, x.hasta]), [['2026-12-01', '2026-12-15'], ['2026-11-16', '2026-11-30'], ['2026-11-01', '2026-11-15']]);
+  assert.match(q[0].etiqueta, /^1ª quincena 12\/2026/);
+  const e = P.quincenas('2026-01-20', 3).map(x => [x.desde, x.hasta]);
+  assert.deepEqual(e, [['2026-01-16', '2026-01-31'], ['2026-01-01', '2026-01-15'], ['2025-12-16', '2025-12-31']]);
+  assert.equal(P.quincenas('2028-03-31', 2)[1].hasta, '2028-03-15'); assert.equal(P.quincenas('2028-03-31', 1)[0].hasta, '2028-03-31');
+  assert.equal(P.quincenas('2028-03-01', 2)[1].hasta, '2028-02-29');
+  assert.equal(P.enPeriodo({ desde: '2026-12-10', hasta: '2026-12-10' }, '2026-12-01', '2026-12-15'), true);
+  assert.equal(P.enPeriodo({ desde: '2026-11-25', hasta: '2026-12-03' }, '2026-12-01', '2026-12-15'), true);
+  assert.equal(P.enPeriodo({ desde: '2026-11-16', hasta: '2026-11-30' }, '2026-12-01', '2026-12-15'), false);
+});
