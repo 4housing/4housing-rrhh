@@ -15,7 +15,7 @@
   function crear(ctx) {
     const { sb, esc, Tabla, XLSX, V, P, est, $, msg, traer, puedeEditar } = ctx;
     const hoy = new Date(), corte = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1) + '-' + pad(hoy.getDate());
-    const p = est.plan = est.plan || { cargado: false, planes: new Map(), anios: [], tramos: [], subvista: 'tabla', filas: [], abierto: null, anio: hoy.getFullYear() };
+    const p = est.plan = est.plan || { cargado: false, planes: new Map(), anios: [], tramos: [], subvista: 'tabla', per: P.periodoPorDefecto(corte), filas: [], abierto: null, anio: hoy.getFullYear() };
 
     async function cargarDatos() {
       $('va-tabla').innerHTML = '<div class="empty">Cargando…</div>';
@@ -81,22 +81,40 @@
       est.grid.render(filas);
     }
 
+    function selectorPeriodo() {
+      const a1 = Math.min(Number(corte.slice(0, 4)) - 1, Number(p.tramos.reduce((m, t) => (t.desde < m ? t.desde : m), corte).slice(0, 4))), a2 = String(Math.max(Number(corte.slice(0, 4)) + 2, ...p.tramos.map(t => Number(String(t.hasta).slice(0, 4)))));
+      const anios = []; for (let a = Number(a1); a <= Number(a2); a++) anios.push(a);
+      const mes = (id, v) => '<select id="' + id + '">' + MESES.map((m, i) => '<option value="' + pad(i + 1) + '"' + (v === pad(i + 1) ? ' selected' : '') + '>' + m + '</option>').join('') + '</select>';
+      const anio = (id, v) => '<select id="' + id + '">' + anios.map(a => '<option value="' + a + '"' + (String(a) === v ? ' selected' : '') + '>' + a + '</option>').join('') + '</select>';
+      return '<div class="barra" style="margin:0 0 8px"><label>Desde ' + mes('gp-md', p.per.desde.slice(5)) + ' ' + anio('gp-ad', p.per.desde.slice(0, 4)) + '</label>'
+        + '<label>Hasta ' + mes('gp-mh', p.per.hasta.slice(5)) + ' ' + anio('gp-ah', p.per.hasta.slice(0, 4)) + '</label>'
+        + '<button type="button" class="btn sec" id="gp-def" title="El mes actual y los 3 siguientes">Mes actual + 3</button><span class="nota" style="margin:0">Máximo ' + P.MAX_MESES + ' meses.</span></div>';
+    }
     function gantt() {
-      const filas = p.filas = armarFilas(), desde = P.sumarDias(P.lunes(corte), -56), N = 60;
-      const g = P.gantt({ filas, tramos: tramosConPedidos(), corte, desde, semanas: N }), semCorte = P.lunes(corte);
+      const filas = p.filas = armarFilas(), rg = P.rangoSemanas(p.per.desde, p.per.hasta), ancho = rg.semanas <= 20 ? 30 : rg.semanas <= 40 ? 24 : 18;
+      p.per = { desde: rg.ym1, hasta: rg.ym2 };
+      const g = P.gantt({ filas, tramos: tramosConPedidos(), corte, desde: rg.desde, semanas: rg.semanas }), semCorte = P.lunes(corte);
       let meses = '', ult = null, span = 0;
       const cierre = () => { if (span) meses += '<th colspan="' + span + '" style="text-align:left;font-size:10px;padding:0 2px;border-left:1px solid #cdd5c5">' + esc(ult) + '</th>'; };
       g.semanas.forEach(w => { const [a, m] = w.split('-'), et = MESES[Number(m) - 1] + ' ' + a.slice(2); if (et !== ult) { cierre(); ult = et; span = 0; } span++; }); cierre();
-      const dias = g.semanas.map(w => '<th style="font-size:9px;font-weight:600;padding:0;width:18px;min-width:18px;text-align:center;' + (w === semCorte ? 'background:#d6ecfa;' : '') + '">' + w.slice(8) + '</th>').join('');
+      const dias = g.semanas.map(w => '<th style="font-size:9px;font-weight:600;padding:0;width:' + ancho + 'px;min-width:' + ancho + 'px;text-align:center;' + (w === semCorte ? 'background:#d6ecfa;' : '') + '">' + w.slice(8) + '</th>').join('');
       const cuerpo = g.filas.map((fg, i) => {
         const f = filas[i];
         return '<tr><td class="izq" style="position:sticky;left:0;background:#fff;z-index:1;white-space:nowrap">' + f.legajo + '</td><td class="izq" style="position:sticky;left:42px;background:#fff;z-index:1;white-space:nowrap" title="' + esc(f.nombre) + '">' + esc(f.corto) + '</td>'
           + '<td style="position:sticky;left:164px;background:#fff;z-index:1;text-align:center;border-right:2px solid #cdd5c5">' + esc(dec(f.disponible)) + '</td>'
           + fg.celdas.map((c, j) => '<td style="padding:0;height:20px;border-left:1px solid #eef1ea;' + (g.semanas[j] === semCorte && !c ? 'background:#e8f4fc;' : '') + (c === 1 ? 'background:#5baa6b;' : c === 2 ? 'background:#4a90d9;' : c === 3 ? 'background:#e0a030;' : '') + '"' + (fg.detalle[j] ? ' title="' + esc(fg.detalle[j]) + '"' : '') + '></td>').join('') + '</tr>';
       }).join('');
-      $('va-tabla').innerHTML = '<p class="nota" style="margin:0 0 6px"><span style="display:inline-block;width:12px;height:12px;background:#5baa6b;vertical-align:-2px"></span> ya tomadas (hasta el corte) · <span style="display:inline-block;width:12px;height:12px;background:#4a90d9;vertical-align:-2px"></span> planificadas (después del corte) · <span style="display:inline-block;width:12px;height:12px;background:#e0a030;vertical-align:-2px"></span> pedido cargado en la app que todavía no está en Tango · celeste: semana de hoy · cada columna es una semana (lunes); pasá el cursor por una marca para ver las fechas.</p>'
+      $('va-tabla').innerHTML = selectorPeriodo() + '<p class="nota" style="margin:0 0 6px"><span style="display:inline-block;width:12px;height:12px;background:#5baa6b;vertical-align:-2px"></span> ya tomadas (hasta el corte) · <span style="display:inline-block;width:12px;height:12px;background:#4a90d9;vertical-align:-2px"></span> planificadas (después del corte) · <span style="display:inline-block;width:12px;height:12px;background:#e0a030;vertical-align:-2px"></span> pedido cargado en la app que todavía no está en Tango · celeste: semana de hoy · cada columna es una semana (lunes); pasá el cursor por una marca para ver las fechas.</p>'
         + '<div class="tblwrap" style="overflow:auto"><table class="tbl fija" style="width:auto;table-layout:fixed"><thead><tr><th rowspan="2" class="izq" style="position:sticky;left:0;background:#dde6d3;z-index:2;width:42px;min-width:42px">Leg.</th><th rowspan="2" class="izq" style="position:sticky;left:42px;background:#dde6d3;z-index:2;width:122px;min-width:122px">Persona</th><th rowspan="2" style="position:sticky;left:164px;background:#dde6d3;z-index:2;width:74px;min-width:74px;border-right:2px solid #cdd5c5">Disponible</th>' + meses + '</tr><tr>' + dias + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div>';
       est.grid = null; est.cols = null;
+      // Si el «hasta» queda antes del «desde», el «hasta» se iguala al «desde» (al cambiar de a un selector se pasa por estados intermedios).
+      const cambio = () => {
+        let d = $('gp-ad').value + '-' + $('gp-md').value, h = $('gp-ah').value + '-' + $('gp-mh').value;
+        if (h < d) h = d;
+        p.per = { desde: d, hasta: h }; gantt();
+      };
+      ['gp-md', 'gp-ad', 'gp-mh', 'gp-ah'].forEach(id => $(id).addEventListener('change', cambio));
+      $('gp-def').addEventListener('click', () => { p.per = P.periodoPorDefecto(corte); gantt(); });
     }
 
     function panelEdicion(leg) {
