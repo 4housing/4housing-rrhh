@@ -794,7 +794,7 @@
       for (const p of est.partes) { const r = txtDe(p); if (r) out.set(p.legajo + '|' + p.fecha, { ...r, legajo: p.legajo, fecha: p.fecha }); }
       return out;
     }
-    $('fi-txt').addEventListener('click', () => {
+    $('fi-txt').addEventListener('click', async () => {
       const ef = est.fichadas.filter(f => !f.anulada).map(f => ({ fecha: f.fecha, hora: f.hora, codigo: f.codigo, reloj: f.reloj, legajo: f.legajo }));
       if (!ef.length) { alert('No hay fichadas en este período.'); return; }
       const aj = salidasAjustadas();
@@ -802,6 +802,15 @@
       const parciales = est.partes.filter(p => !aj.has(p.legajo + '|' + p.fecha) && (p.aprob50 != null || p.aprob100 != null) && ((p.aprob50 || 0) + (p.aprob100 || 0)) > 0 && ((p.aprob50 || 0) + (p.aprob100 || 0)) < ((p.pagado['EXTRA 50%'] || 0) + (p.pagado['EXTRA 100%'] || 0)) && !p.marcas.includes('feriado') && ![0, 6].includes(new Date(p.fecha + 'T12:00:00').getDay()));
       const pend = pendientes().filter(p => p.clase === 'revisar').length;
       if (pend && !window.confirm('Hay ' + pend + ' partes por revisar sin resolver. ¿Descargar igual?')) return;
+      try {   // previsiones autorizadas (y vacaciones) que todavía no se cargaron en Tango para este período: sin eso Tango marca anomalías
+        const PV = root.RRHHPrevisiones, [pd, ph] = rango();
+        if (PV) {
+          const [av, vac] = await Promise.all([
+            sb.from('rrhh_avisos_ausencia').select('id,legajo,fecha,hora_desde,hora_hasta,motivo,tango_cargado_en').eq('estado', 'autorizada').is('tango_cargado_en', null).gte('fecha', pd).lte('fecha', ph),
+            sb.from('rrhh_vac_pedidos').select('id,legajo,desde,hasta,dias,novedades_generadas_en').eq('estado', 'aprobado').is('novedades_generadas_en', null).gte('hasta', pd).lte('desde', ph)]);
+          if (!av.error && !vac.error) { const aviso = PV.avisoAntesDelTxt(PV.pendientes((av.data || []).map(PV.deAviso).concat((vac.data || []).map(PV.deVacaciones)))); if (aviso && !window.confirm(aviso)) return; }
+        }
+      } catch (e) { /* si no se pudo consultar, se descarga igual */ }
       const [d, h] = rango(); descargar('fichadas_depuradas_' + d.replace(/-/g, '') + '_' + h.replace(/-/g, '') + '.txt', F.armarTxt(ef), 'text/plain;charset=utf-8');
       if (aj.size || parciales.length) setTimeout(() => alert((aj.size ? 'En ' + aj.size + ' días la salida se ajustó a lo autorizado (fin del horario, o la que deja justo las extras aprobadas); la fichada real queda guardada en la app:\n'
         + [...aj.values()].slice(0, 12).map(a => '· legajo ' + a.legajo + ' · ' + a.fecha.split('-').reverse().slice(0, 2).join('/') + ': ' + a.real + ' → ' + a.hora).join('\n') + (aj.size > 12 ? '\n… y ' + (aj.size - 12) + ' más.' : '') : '')

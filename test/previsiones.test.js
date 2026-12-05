@@ -1,0 +1,30 @@
+const test = require('node:test'), assert = require('node:assert/strict');
+const P = require('../js/rrhh-previsiones.js');
+// Datos SINTÉTICOS (no son de personas reales)
+test('motivos = conceptos que el modelo JORNALIZA ya exporta', () => {
+  const m = Object.fromEntries(P.MOTIVOS.map(x => [x.id, x]));
+  assert.deepEqual([m.medico.prevision, m.medico.concepto, m.medico.novedad, m.medico.horas], ['anormalidad', 'MÉDICO', 'MÉDICO', 'si']);
+  assert.deepEqual([m.enfermedad.prevision, m.enfermedad.concepto, m.enfermedad.novedad, m.enfermedad.horas], ['ausencia', 'ENFERMEDAD', 'HSENF', 'no']);
+  assert.deepEqual([m.tramites.prevision, m.tramites.concepto, m.tramites.novedad, m.tramites.horas], ['ausencia', 'TRAMITES', 'HSJUS', 'no']);
+  assert.equal(P.etiqueta('salud'), 'Salud (anterior)'); assert.equal(P.etiqueta('medico'), 'Médico');
+});
+test('deAviso: paso 1 ausencia, paso 2 anormalidad; motivo viejo sin concepto', () => {
+  const a = P.deAviso({ id: 'a1', legajo: 901, fecha: '2026-12-10', hora_desde: null, hora_hasta: null, motivo: 'enfermedad', tango_cargado_en: null });
+  assert.deepEqual([a.paso, a.pasoTxt, a.concepto, a.desde, a.hasta, a.horario, a.cargada], [1, 'Ausencia', 'ENFERMEDAD', '2026-12-10', '2026-12-10', 'Día entero', false]);
+  const m = P.deAviso({ id: 'a2', legajo: 902, fecha: '2026-12-11', hora_desde: '13:00:00', hora_hasta: '16:30:00', motivo: 'medico', tango_cargado_en: '2026-12-05T12:00:00Z' });
+  assert.deepEqual([m.paso, m.pasoTxt, m.concepto, m.horario, m.cargada], [2, 'Anormalidad', 'MÉDICO', '13:00–16:30', true]);
+  const v = P.deAviso({ id: 'a3', legajo: 903, fecha: '2026-12-12', hora_desde: '09:00', hora_hasta: '10:00', motivo: 'otro' });
+  assert.deepEqual([v.paso, v.concepto, v.conceptoTxt, v.motivo], [2, null, 'A definir con RRHH', 'Otro (anterior)']);
+});
+test('deVacaciones y pendientes', () => {
+  const v = P.deVacaciones({ id: 'v1', legajo: 901, desde: '2027-01-04', hasta: '2027-01-17', dias: 14, novedades_generadas_en: null });
+  assert.deepEqual([v.paso, v.horario, v.cargada], [3, '14 días', false]);
+  assert.equal(P.deVacaciones({ id: 'v2', legajo: 1, desde: '2027-01-04', hasta: '2027-01-04', dias: 1, novedades_generadas_en: '2026-12-01T00:00:00Z' }).cargada, true);
+  const items = [v, P.deAviso({ id: 'a1', legajo: 1, fecha: '2026-12-10', motivo: 'tramites' }), P.deAviso({ id: 'a2', legajo: 1, fecha: '2026-12-10', hora_desde: '09:00', hora_hasta: '10:00', motivo: 'medico', tango_cargado_en: 'x' })];
+  assert.deepEqual(P.pendientes(items), { ausencias: 1, anormalidades: 0, vacaciones: 1, total: 2 });
+});
+test('avisoAntesDelTxt: null si no hay nada pendiente; si hay, lo detalla', () => {
+  assert.equal(P.avisoAntesDelTxt({ ausencias: 0, anormalidades: 0, vacaciones: 0, total: 0 }), null);
+  const t = P.avisoAntesDelTxt({ ausencias: 2, anormalidades: 1, vacaciones: 0, total: 3 });
+  assert.match(t, /2 previsión\(es\) de ausencia/); assert.match(t, /1 previsión\(es\) de anormalidad/); assert.doesNotMatch(t, /vacación/);
+});

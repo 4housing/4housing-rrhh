@@ -40,19 +40,25 @@ test('vacaciones del operario: inicio posterior a hoy, días enteros, reincorpor
   assert.deepStrictEqual([r.errores, r.hasta, r.reincorpora], [[], '2027-02-07', '2027-02-08']);
   assert.strictEqual(M.validarVacaciones('2027-02-01', 7, hoy, ['2027-02-08']).reincorpora, '2027-02-09');   // lunes feriado
 });
-test('aviso de ausencia: hoy o futuro, horas completas o ninguna, motivo de la lista', () => {
-  const hoy = '2026-12-04', ok = { fecha: '2026-12-04', horaDesde: '', horaHasta: '', motivo: 'tramite', comentario: '' };
+test('aviso de ausencia: hoy o futuro, motivo = concepto de Tango (Médico con horas; Enfermedad y Trámites día entero)', () => {
+  const hoy = '2026-12-04', ok = { fecha: '2026-12-04', horaDesde: '', horaHasta: '', motivo: 'enfermedad', comentario: '' }, med = { ...ok, motivo: 'medico', horaDesde: '09:00', horaHasta: '11:30' };
   assert.deepStrictEqual(M.validarAusencia(ok, hoy), []);                                      // hoy y día entero
-  assert.deepStrictEqual(M.validarAusencia({ ...ok, horaDesde: '09:00', horaHasta: '11:30' }, hoy), []);
+  assert.deepStrictEqual(M.validarAusencia(med, hoy), []);
+  assert.deepStrictEqual(M.validarAusencia({ ...ok, motivo: 'tramites' }, hoy), []);
+  assert.ok(M.validarAusencia({ ...med, horaDesde: '', horaHasta: '' }, hoy).some(x => /turno médico/.test(x)));          // Médico exige horario
+  assert.ok(M.validarAusencia({ ...ok, horaDesde: '09:00', horaHasta: '10:00' }, hoy).some(x => /día entero/.test(x)));  // Enfermedad: día entero
+  assert.ok(M.validarAusencia({ ...ok, motivo: 'tramites', horaDesde: '09:00', horaHasta: '10:00' }, hoy).length);
   assert.ok(M.validarAusencia({ ...ok, fecha: '2026-12-03' }, hoy).some(x => /ya pasaron/.test(x)));
-  assert.ok(M.validarAusencia({ ...ok, horaDesde: '09:00' }, hoy).length);
-  assert.ok(M.validarAusencia({ ...ok, horaDesde: '11:00', horaHasta: '09:00' }, hoy).length);
-  assert.ok(M.validarAusencia({ ...ok, horaDesde: '9', horaHasta: '10' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...med, horaDesde: '09:00', horaHasta: '' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...med, horaDesde: '11:00', horaHasta: '09:00' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...med, horaDesde: '9', horaHasta: '10' }, hoy).length);
   assert.ok(M.validarAusencia({ ...ok, motivo: '' }, hoy).length); assert.ok(M.validarAusencia({ ...ok, motivo: 'inventado' }, hoy).length);
+  assert.ok(M.validarAusencia({ ...ok, motivo: 'salud' }, hoy).length);                        // los motivos viejos ya no se ofrecen
   assert.ok(M.validarAusencia({ ...ok, comentario: 'x'.repeat(201) }, hoy).length);
+  assert.match(M.resumirSolicitud('ausencia', { fecha: '2026-12-08', hora_desde: null, motivo: 'salud' }), /Salud/);       // un aviso viejo se sigue viendo
 });
 test('resumen de solicitudes', () => {
   assert.strictEqual(M.resumirSolicitud('vacaciones', { desde: '2027-02-01', hasta: '2027-02-07', dias: 7 }), 'Vacaciones · 01/02 al 07/02 (7 días)');
-  assert.strictEqual(M.resumirSolicitud('ausencia', { fecha: '2026-12-10', hora_desde: '09:00:00', hora_hasta: '11:30:00', motivo: 'salud' }), 'Ausencia · 10/12 · 09:00 a 11:30 · Salud / médico');
+  assert.strictEqual(M.resumirSolicitud('ausencia', { fecha: '2026-12-10', hora_desde: '09:00:00', hora_hasta: '11:30:00', motivo: 'medico' }), 'Ausencia · 10/12 · 09:00 a 11:30 · Médico');
   assert.strictEqual(M.resumirSolicitud('ausencia', { fecha: '2026-12-10', motivo: 'otro' }), 'Ausencia · 10/12 · día entero · Otro');
 });

@@ -43,7 +43,10 @@
     }
     return out;
   }
-  const MOTIVOS = [['tramite', 'Trámite'], ['salud', 'Salud / médico'], ['familiar', 'Familiar'], ['otro', 'Otro']];
+  /** Motivos = conceptos que Tango ya exporta a Sueldos. Médico va con horario; Enfermedad y Trámites son por el día entero (misma regla en la base: sql/rrhh_40). */
+  const MOTIVOS = [['medico', 'Médico'], ['enfermedad', 'Enfermedad'], ['tramites', 'Trámites']];
+  const HORAS_DE = { medico: 'si', enfermedad: 'no', tramites: 'no' };
+  const VIEJOS = { tramite: 'Trámite', salud: 'Salud', familiar: 'Familiar', otro: 'Otro' };   // avisos cargados antes del cambio
   const ESTADOS = { pendiente: 'Pendiente de autorización', pedido: 'Pendiente de autorización', autorizada: 'Autorizada', aprobado: 'Autorizada', rechazada: 'Rechazada', rechazado: 'Rechazada', cancelada: 'Cancelada', cancelado: 'Cancelada' };
   const fechaOk = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '') && new Date(f + 'T12:00:00Z').toISOString().slice(0, 10) === f;
   const horaOk = h => /^([01]\d|2[0-3]):[0-5]\d$/.test(h || '');
@@ -68,14 +71,16 @@
     else if (d && (!horaOk(d) || !horaOk(h))) e.push('Las horas no son válidas.');
     else if (d && h <= d) e.push('La hora de fin tiene que ser posterior a la de inicio.');
     if (!MOTIVOS.some(m => m[0] === a.motivo)) e.push('Elegí un motivo.');
+    else if (HORAS_DE[a.motivo] === 'si' && !(d && h)) e.push('Para un turno médico indicá desde y hasta qué hora.');
+    else if (HORAS_DE[a.motivo] === 'no' && (d || h)) e.push('Enfermedad y Trámites se avisan por el día entero.');
     if (a.comentario && String(a.comentario).length > 200) e.push('El comentario pasa los 200 caracteres.');
     return e;
   }
   /** Texto corto de una solicitud para la lista «Mis solicitudes». */
   function resumirSolicitud(tipo, x) {
     if (tipo === 'vacaciones') return 'Vacaciones · ' + dmy(x.desde) + ' al ' + dmy(x.hasta) + ' (' + x.dias + ' ' + (Number(x.dias) === 1 ? 'día' : 'días') + ')';
-    const m = (MOTIVOS.find(k => k[0] === x.motivo) || [0, x.motivo])[1], hh = v => String(v || '').slice(0, 5);
+    const m = (MOTIVOS.find(k => k[0] === x.motivo) || [0, VIEJOS[x.motivo] || x.motivo])[1], hh = v => String(v || '').slice(0, 5);
     return 'Ausencia · ' + dmy(x.fecha) + ' · ' + (x.hora_desde ? hh(x.hora_desde) + ' a ' + hh(x.hora_hasta) : 'día entero') + ' · ' + m;
   }
-  return { sumar, dow, diaTxt, legajoOk, emailDe, validarIngreso, armarDias, MOTIVOS, ESTADOS, validarVacaciones, validarAusencia, resumirSolicitud };
+  return { sumar, dow, diaTxt, legajoOk, emailDe, validarIngreso, armarDias, MOTIVOS, HORAS_DE, ESTADOS, validarVacaciones, validarAusencia, resumirSolicitud };
 });
