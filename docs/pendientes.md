@@ -283,3 +283,8 @@ completo NO se versiona porque contiene valores de control de octubre.
 - **Fichadas** muestra ahora cuántas novedades de Delta hay importadas para el período (si es cero, avisa que hay que importarlas para que las licencias justifiquen las ausencias).
 - **Pendiente:** descripciones de la mayoría de los códigos (solo trae las del informe: HSTRA, HRSEX1, HSENF, LICART, DESCADEL, HSINJ, HSJUS); decidir si SUSP, HSDESC y HSFER justifican una ausencia.
 
+
+## Préstamos (adelantos según novedades) — solapa nueva
+- Sube el Excel «Novedades registradas» de Delta y calcula en pantalla (no guarda nada, no hay SQL). Usa solo ADELANTO y DESCADEL, todas las fechas; lo posterior a «Hoy es» es la proyección.
+- **Sin verificar:** que el mes de la novedad coincida con el recibo en que se descuenta; que haya un adelanto anterior al archivo cuando aparece «De más». Probado con un Excel sintético en navegador; no con el archivo real.
+- Fuera de alcance a propósito: la conciliación contable (la hace administración por otro lado).
