@@ -83,9 +83,11 @@
       + '<div id="a-horas" hidden><label for="a-desde">Desde (hora)</label><input id="a-desde" type="time"><label for="a-hasta">Hasta (hora)</label><input id="a-hasta" type="time"></div>'
       + '<label for="a-motivo">Motivo</label><select id="a-motivo"><option value="">Elegí…</option>' + M.MOTIVOS.map(m => '<option value="' + m[0] + '">' + esc(m[1]) + '</option>').join('') + '</select>'
       + '<label for="a-com">Comentario (opcional)</label><input id="a-com" maxlength="200"><button class="btn" type="submit">Enviar aviso</button></form>'
-      + '<div class="err" id="a-err"></div><p class="nota">Es solo un aviso: RRHH decide después si se justifica. Si faltaste un día que ya pasó, usá «Justificar» (próximamente).</p>';
-    const ent = document.getElementById('a-entero'), hs = document.getElementById('a-horas');
+      + '<div class="err" id="a-err"></div><p class="nota">Médico es por horas (indicá desde y hasta cuándo); Enfermedad es por el día entero; Trámites, por horas o todo el día. Es solo un aviso: RRHH decide después si se justifica. Si faltaste un día que ya pasó, usá «Justificar» (próximamente).</p>';
+    const ent = document.getElementById('a-entero'), hs = document.getElementById('a-horas'), mot = document.getElementById('a-motivo');
     ent.addEventListener('change', () => { hs.hidden = ent.checked; });
+    // Médico = por horas; Enfermedad = día entero; Trámites = por horas (lo habitual), pero se puede tildar «Todo el día»
+    mot.addEventListener('change', () => { const r = M.HORAS_DE[mot.value]; ent.disabled = r === 'si' || r === 'no'; if (r === 'si' || r === 'opcional') ent.checked = false; else if (r === 'no') ent.checked = true; hs.hidden = ent.checked; });
     document.getElementById('md-fa').addEventListener('submit', async ev => {
       ev.preventDefault();
       const a = { fecha: document.getElementById('a-fecha').value, horaDesde: ent.checked ? '' : document.getElementById('a-desde').value, horaHasta: ent.checked ? '' : document.getElementById('a-hasta').value, motivo: document.getElementById('a-motivo').value, comentario: document.getElementById('a-com').value.trim() };

@@ -5,7 +5,7 @@
    ========================================================================== */
 (function (root) {
   'use strict';
-  const DIAS3 = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], MOTIVOS = { tramite: 'Trámite', salud: 'Salud / médico', familiar: 'Familiar', otro: 'Otro' };
+  const DIAS3 = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], MOTIVOS = { medico: 'Médico', enfermedad: 'Enfermedad', tramites: 'Trámites', tramite: 'Trámite (ant.)', salud: 'Salud (ant.)', familiar: 'Familiar (ant.)', otro: 'Otro (ant.)' };
   const corto = n => { const [ap, resto] = String(n || '').split(','); const no = String(resto || '').trim().split(' ')[0] || ''; return ap.trim() + (no ? ', ' + no.slice(0, 3) + '.' : ''); };
   const diaC = f => (f ? DIAS3[new Date(f + 'T12:00:00Z').getUTCDay()] + ' ' + f.slice(8, 10) + '/' + f.slice(5, 7) : '');
   const hh = v => String(v || '').slice(0, 5);
