@@ -288,3 +288,15 @@ completo NO se versiona porque contiene valores de control de octubre.
 - Sube el Excel «Novedades registradas» de Delta y calcula en pantalla (no guarda nada, no hay SQL). Usa solo ADELANTO y DESCADEL, todas las fechas; lo posterior a «Hoy es» es la proyección.
 - **Sin verificar:** que el mes de la novedad coincida con el recibo en que se descuenta; que haya un adelanto anterior al archivo cuando aparece «De más». Probado con un Excel sintético en navegador; no con el archivo real.
 - Fuera de alcance a propósito: la conciliación contable (la hace administración por otro lado).
+
+
+## Ausentismo (operarios jornalizados) — solapa nueva
+- Sube el Excel «Novedades registradas» de Delta y calcula en pantalla (el archivo no se guarda). **Mide horas, no pesos.** % = horas de ausencia ÷ (horas trabajadas + horas de ausencia); trabajadas = HSTRA.
+- Tres pestañas: **Resumen por mes**, **Por persona** (con ficha: mes a mes y novedad por novedad) y **Glosario y semáforo** (grupo y unidad de cada novedad, horas por día, umbrales). Tilde «Incluir vacaciones y descanso». Período desde/hasta (por defecto desde 04/2025).
+- Grupos: pagada por la empresa · pagada con reintegro de la ART · no pagada · vacaciones y descanso (opcional en el %) · no es ausencia. Maternidad va como «pagada por la empresa» (por lo que indicó administración: la parte en efectivo la paga la empresa).
+- **SQL 41** (`rrhh_ausentismo_param`): solo guarda los parámetros. Sin correrlo funciona con los valores sugeridos pero no guarda.
+- **Umbrales sugeridos** (editables): sin vacaciones/descanso, verde ≤ 6 %, amarillo ≤ 10 %; con ellas, verde ≤ 10 %, amarillo ≤ 18 %. Salen del historial de operarios (abr-2025 a oct-2026, calculado con este mismo método) y del corte que se ve en Tango (≈ 10 % pasa a rojo). **No hay un estándar externo verificado.**
+- **Suposiciones a verificar con RRHH:** el mes de una novedad en horas es el de su fecha; las licencias en días (EXAMEN, FALLECIM, MATRIM, MATERNIDAD, etc.) se tratan como corridos desde la fecha y cuentan solo lunes a viernes (para vacaciones se comprobó contra los tramos de Tango: días corridos y fecha de inicio); los feriados dentro de una licencia no se descuentan; clasificación de GREMIAL, PATERNIDAD, TRANSPORTE (pagadas), SUSP (no pagada) y HSFER (no es ausencia) puesta por mí (marcadas con ⚠ en el glosario).
+- Quién es operario: quien tiene HSTRA en el archivo. Los mensualizados (sin HSTRA) quedan afuera de esta primera versión.
+- El mes en curso sale marcado «parcial»: el archivo llega hasta donde se cerró la quincena.
+- Pendiente: mensualizados; validar contra el reporte «Detalle de porcentaje de ausentismo» de Tango (hace falta el período de ese reporte); evaluar leer las novedades de la tabla `rrhh_novedades` en vez del Excel.
