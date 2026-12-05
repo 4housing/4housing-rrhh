@@ -124,3 +124,13 @@ test('un pedido impacta en planificados, en disponible y en el Gantt', () => {
   const g = P.gantt({ filas: [{ legajo: 901 }], corte: '2030-12-03', desde: '2030-12-02', semanas: 3, tramos: ped });
   assert.deepStrictEqual(g.filas[0].celdas, [0, 3, 3]);   // el pedido del 14 al 20 toca dos semanas
 });
+
+test('Gantt: período por defecto (mes actual + 3) y semanas de un rango de meses', () => {
+  assert.deepEqual(P.periodoPorDefecto('2026-12-05'), { desde: '2026-12', hasta: '2027-03' });
+  assert.equal(P.sumarMeses('2026-11', 3), '2027-02'); assert.equal(P.sumarMeses('2026-01', -1), '2025-12');
+  const r = P.rangoSemanas('2026-12', '2027-03');
+  assert.deepEqual([r.desde, r.semanas], ['2026-11-30', 18]);                  // lunes 30/11/2026 … lunes 29/03/2027 (inclusive)
+  assert.deepEqual([P.rangoSemanas('2025-04', '2025-04').desde, P.rangoSemanas('2025-04', '2025-04').semanas], ['2025-03-31', 5]);
+  assert.equal(P.rangoSemanas('2027-03', '2026-12').ym1, '2026-12');           // al revés: se da vuelta
+  assert.equal(P.rangoSemanas('2025-04', '2030-01').ym2, '2028-03');           // tope de 36 meses
+});

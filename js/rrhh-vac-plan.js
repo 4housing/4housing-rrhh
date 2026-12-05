@@ -135,5 +135,17 @@
     return { semanas, filas };
   }
 
-  return { leerTango, esFormato, calcular, gantt, tramosDePedidos, nombreCorto, fechaDe, lunes, sumarDias };
+  /** Mes siguiente/anterior de 'AAAA-MM' (n puede ser negativo). */
+  function sumarMeses(ym, n) { const t = Number(ym.slice(0, 4)) * 12 + Number(ym.slice(5, 7)) - 1 + n; return Math.floor(t / 12) + '-' + String(t % 12 + 1).padStart(2, '0'); }
+  /** Período por defecto del Gantt: el mes de «hoy» + los 3 siguientes. */
+  const periodoPorDefecto = hoy => ({ desde: hoy.slice(0, 7), hasta: sumarMeses(hoy.slice(0, 7), 3) });
+  const MAX_MESES = 36;
+  /** Período 'AAAA-MM' a 'AAAA-MM' → { desde: lunes de la 1ª semana, semanas: cantidad, ym1, ym2 }. Si vienen al revés se dan vuelta; tope de 36 meses. */
+  function rangoSemanas(ym1, ym2) {
+    if (ym1 > ym2) [ym1, ym2] = [ym2, ym1];
+    if (sumarMeses(ym1, MAX_MESES - 1) < ym2) ym2 = sumarMeses(ym1, MAX_MESES - 1);
+    const ini = lunes(ym1 + '-01'), fin = sumarDias(sumarMeses(ym2, 1) + '-01', -1);
+    return { desde: ini, semanas: Math.round((Date.parse(lunes(fin) + 'T12:00:00Z') - Date.parse(ini + 'T12:00:00Z')) / (7 * 86400000)) + 1, ym1, ym2 };
+  }
+  return { sumarMeses, periodoPorDefecto, rangoSemanas, MAX_MESES, leerTango, esFormato, calcular, gantt, tramosDePedidos, nombreCorto, fechaDe, lunes, sumarDias };
 });
