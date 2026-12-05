@@ -5,7 +5,7 @@ test('motivos = conceptos que el modelo JORNALIZA ya exporta', () => {
   const m = Object.fromEntries(P.MOTIVOS.map(x => [x.id, x]));
   assert.deepEqual([m.medico.prevision, m.medico.concepto, m.medico.novedad, m.medico.horas], ['anormalidad', 'MÉDICO', 'MÉDICO', 'si']);
   assert.deepEqual([m.enfermedad.prevision, m.enfermedad.concepto, m.enfermedad.novedad, m.enfermedad.horas], ['ausencia', 'ENFERMEDAD', 'HSENF', 'no']);
-  assert.deepEqual([m.tramites.prevision, m.tramites.concepto, m.tramites.novedad, m.tramites.horas], ['ausencia', 'TRAMITES', 'HSJUS', 'no']);
+  assert.deepEqual([m.tramites.prevision, m.tramites.concepto, m.tramites.novedad, m.tramites.horas], ['segun_horario', 'TRAMITES', 'HSJUS', 'opcional']);
   assert.equal(P.etiqueta('salud'), 'Salud (anterior)'); assert.equal(P.etiqueta('medico'), 'Médico');
 });
 test('deAviso: paso 1 ausencia, paso 2 anormalidad; motivo viejo sin concepto', () => {
@@ -15,6 +15,13 @@ test('deAviso: paso 1 ausencia, paso 2 anormalidad; motivo viejo sin concepto', 
   assert.deepEqual([m.paso, m.pasoTxt, m.concepto, m.horario, m.cargada], [2, 'Anormalidad', 'MÉDICO', '13:00–16:30', true]);
   const v = P.deAviso({ id: 'a3', legajo: 903, fecha: '2026-12-12', hora_desde: '09:00', hora_hasta: '10:00', motivo: 'otro' });
   assert.deepEqual([v.paso, v.concepto, v.conceptoTxt, v.motivo], [2, null, 'A definir con RRHH', 'Otro (anterior)']);
+});
+test('deAviso Trámites: con horas = anormalidad (paso 2, avisa que falta en el modelo); día entero = ausencia', () => {
+  const h = P.deAviso({ id: 't1', legajo: 901, fecha: '2026-12-10', hora_desde: '09:00:00', hora_hasta: '11:00:00', motivo: 'tramites' });
+  assert.deepEqual([h.paso, h.pasoTxt, h.concepto, h.novedad, h.horario], [2, 'Anormalidad', 'TRAMITES', null, '09:00–11:00']);
+  assert.match(h.conceptoTxt, /⚠/); assert.match(h.nota, /JORNALIZA/);
+  const d = P.deAviso({ id: 't2', legajo: 901, fecha: '2026-12-10', motivo: 'tramites' });
+  assert.deepEqual([d.paso, d.pasoTxt, d.novedad, d.nota], [1, 'Ausencia', 'HSJUS', '']);
 });
 test('deVacaciones y pendientes', () => {
   const v = P.deVacaciones({ id: 'v1', legajo: 901, desde: '2027-01-04', hasta: '2027-01-17', dias: 14, novedades_generadas_en: null });

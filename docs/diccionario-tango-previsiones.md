@@ -15,7 +15,7 @@ La pantalla «Previsiones para Tango» de la app lista lo autorizado por el supe
 |---|---|---|---|---|
 | Médico | Anormalidad | MÉDICO | MÉDICO | Sí (desde/hasta hora) |
 | Enfermedad | Ausencia | ENFERMEDAD | HSENF | No (día entero) |
-| Trámites | Ausencia | TRAMITES | HSJUS | No (día entero) |
+| Trámites | **Anormalidad** si lleva horas (lo habitual); Ausencia si es el día entero | TRAMITES | HSJUS (solo como ausencia: por horas no figura en el modelo) | Opcional (por defecto, horas) |
 
 Solo RRHH: LIC_ART → LICART · DESCANSO → HSDESC · SIN_AVISO → HSINJ · VACACIONES → VACJOR.
 
@@ -27,7 +27,7 @@ Solo RRHH: LIC_ART → LICART · DESCANSO → HSDESC · SIN_AVISO → HSINJ · V
 1. Conceptos que no están en el modelo (DUELO, EXAMEN, LIC_CUIFAM, LIC_GREMIA, LIC_MATRIM, LIC_NACIM, LIC_PATERN, LIC_MUDANZ, DO_SANGRE, TEMPORAL, TRANSPORTE, HSJUS, HSJUSVA, SANCION, COMPENSA, LIC_ENFERM, LIC_VACAC, MATRIMONIO): ¿qué novedad generan?
 2. Solapa «Generales» de «Horas no trabajadas por concepto».
 3. VACACIONES figura «NO USAR» pero genera VACJOR.
-4. Criterio TRAMITES → HSJUS; trámite por horas (no está en el modelo).
+4. Trámites por horas = previsión de anormalidad. En el modelo JORNALIZA, TRAMITES figura solo como ausencia (HSJUS): ¿hay que agregar la fila en Anormalidades para que genere novedad? (suposición: sin esa fila no la genera; verificar en Tango).
 5. Familiar (LIC_CUIFAM) y avisos de varios días: hoy «Mi día» no los ofrece.
 6. Duplicados «NO USAR» y matrimonio duplicado (MATRIMONIO / LIC_MATRIM).
 7. Modelo de mensualizados (no visto).

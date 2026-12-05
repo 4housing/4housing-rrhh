@@ -4,10 +4,10 @@
 --
 -- Qué hace
 --   · rrhh_avisos_ausencia.motivo pasa a aceptar los conceptos que Tango ya tiene parametrizados para exportar a Sueldos (modelo JORNALIZA):
---       'medico' (anormalidad MÉDICO, con horas) · 'enfermedad' (ausencia ENFERMEDAD, día entero) · 'tramites' (ausencia TRAMITES, día entero).
+--       'medico' (anormalidad MÉDICO, con horas) · 'enfermedad' (ausencia ENFERMEDAD, día entero) · 'tramites' (TRAMITES: anormalidad si lleva horas, lo habitual; ausencia si es el día entero).
 --     Los motivos viejos (tramite, salud, familiar, otro) se SIGUEN aceptando en los avisos ya guardados (no se pierde nada); el operario ya no puede elegirlos.
 --   · rrhh_avisos_ausencia.tango_cargado_en / tango_cargado_por: RRHH marca que ya cargó esa previsión en Tango (pantalla «Previsiones para Tango»).
---   · rrhh_op_avisar_ausencia: solo acepta los tres motivos nuevos; exige horas para Médico y día entero para Enfermedad y Trámites. Mantiene los permisos del paso 39.
+--   · rrhh_op_avisar_ausencia: solo acepta los tres motivos nuevos; exige horas para Médico y día entero para Enfermedad; Trámites admite las dos cosas. Mantiene los permisos del paso 39.
 -- Acceso: igual que el paso 39 (RLS authenticated, compuerta rrhh_puede_ver/editar('liquidacion')). No modifica datos existentes.
 -- Reversible: alter table public.rrhh_avisos_ausencia drop column tango_cargado_en, drop column tango_cargado_por; volver el check de motivo y la función a como quedaron en el paso 39.
 -- =====================================================================
@@ -34,9 +34,9 @@ begin
   if (p_desde is null) <> (p_hasta is null) then raise exception 'Completá la hora de inicio y la de fin, o dejá las dos vacías si es el día entero.'; end if;
   if p_desde is not null and p_hasta <= p_desde then raise exception 'La hora de fin tiene que ser posterior a la de inicio.'; end if;
   if p_motivo is null or p_motivo not in ('medico', 'enfermedad', 'tramites') then raise exception 'Elegí un motivo.'; end if;
-  -- Cada motivo es un concepto de Tango: Médico = anormalidad (con horas); Enfermedad y Trámites = ausencia (día entero).
+  -- Cada motivo es un concepto de Tango: Médico = anormalidad (horas); Enfermedad = ausencia (día entero); Trámites = anormalidad si lleva horas (lo habitual) o ausencia si es el día entero.
   if p_motivo = 'medico' and p_desde is null then raise exception 'Para un turno médico indicá desde y hasta qué hora.'; end if;
-  if p_motivo in ('enfermedad', 'tramites') and p_desde is not null then raise exception 'Enfermedad y Trámites se avisan por el día entero. Si es solo por unas horas, elegí Médico o avisá a RRHH.'; end if;
+  if p_motivo = 'enfermedad' and p_desde is not null then raise exception 'Enfermedad se avisa por el día entero. Si es solo por unas horas, elegí Médico o Trámites.'; end if;
   if public.rrhh_vac_ya_cargada(v_leg, p_fecha, p_fecha)
      or exists (select 1 from public.rrhh_vac_pedidos x where x.legajo = v_leg and x.estado in ('pedido', 'aprobado_jefe', 'aprobado') and x.desde <= p_fecha and x.hasta >= p_fecha) then
     raise exception 'Ese día ya figura de vacaciones.';

@@ -8,12 +8,12 @@
   if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHPrevisiones = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  /** Motivos que el operario puede elegir. previsión: dónde se carga en Tango. horas: 'si' = exige horario · 'no' = día entero.
+  /** Motivos que el operario puede elegir. previsión: dónde se carga en Tango. horas: 'si' = exige horario · 'no' = día entero · 'opcional' = lo habitual es por horas (anormalidad) y el día entero es una ausencia.
    *  concepto = concepto de justificación de Tango; novedad = novedad de Sueldos que genera el modelo JORNALIZA. */
   const MOTIVOS = [
     { id: 'medico', etiqueta: 'Médico', prevision: 'anormalidad', horas: 'si', concepto: 'MÉDICO', descripcion: 'Visita a médico', novedad: 'MÉDICO' },
     { id: 'enfermedad', etiqueta: 'Enfermedad', prevision: 'ausencia', horas: 'no', concepto: 'ENFERMEDAD', descripcion: 'Enfermedad', novedad: 'HSENF' },
-    { id: 'tramites', etiqueta: 'Trámites', prevision: 'ausencia', horas: 'no', concepto: 'TRAMITES', descripcion: 'Trámites personales', novedad: 'HSJUS' }];
+    { id: 'tramites', etiqueta: 'Trámites', prevision: 'segun_horario', horas: 'opcional', concepto: 'TRAMITES', descripcion: 'Trámites personales', novedad: 'HSJUS' }];
   /** Motivos viejos (avisos cargados antes del cambio): se ven, pero RRHH decide el concepto. */
   const LEGADO = { tramite: 'Trámite (anterior)', salud: 'Salud (anterior)', familiar: 'Familiar (anterior)', otro: 'Otro (anterior)' };
   const etiqueta = id => { const m = MOTIVOS.find(x => x.id === id); return m ? m.etiqueta : (LEGADO[id] || String(id || '')); };
@@ -22,9 +22,12 @@
   /** Aviso de ausencia autorizado → qué cargar en Tango. Motivo viejo = sin concepto (concepto null). */
   function deAviso(a) {
     const m = MOTIVOS.find(x => x.id === a.motivo), conHoras = !!a.hora_desde;
-    return { clave: 'aviso|' + a.id, id: a.id, tipo: 'aviso', paso: m ? (m.prevision === 'anormalidad' ? 2 : 1) : (conHoras ? 2 : 1),
-      pasoTxt: m ? (m.prevision === 'anormalidad' ? 'Anormalidad' : 'Ausencia') : (conHoras ? 'Anormalidad' : 'Ausencia'),
-      legajo: a.legajo, concepto: m ? m.concepto : null, conceptoTxt: m ? m.concepto : 'A definir con RRHH', novedad: m ? m.novedad : null,
+    const anorm = m ? (m.prevision === 'anormalidad' || (m.prevision === 'segun_horario' && conHoras)) : conHoras;
+    // Trámites por horas = anormalidad TRAMITES: en el modelo JORNALIZA, TRAMITES figura solo como ausencia → hay que confirmar que genere novedad.
+    const sinFila = !!m && m.id === 'tramites' && anorm;
+    return { clave: 'aviso|' + a.id, id: a.id, tipo: 'aviso', paso: anorm ? 2 : 1, pasoTxt: anorm ? 'Anormalidad' : 'Ausencia',
+      legajo: a.legajo, concepto: m ? m.concepto : null, conceptoTxt: m ? m.concepto + (sinFila ? ' ⚠' : '') : 'A definir con RRHH', novedad: m && !sinFila ? m.novedad : null,
+      nota: sinFila ? 'Anormalidad TRAMITES: no figura en el modelo JORNALIZA (solo como ausencia). Confirmar con RRHH que genere novedad.' : '',
       desde: a.fecha, hasta: a.fecha, horario: conHoras ? hh(a.hora_desde) + '–' + hh(a.hora_hasta) : 'Día entero',
       cargada: !!a.tango_cargado_en, motivo: etiqueta(a.motivo), comentario: a.comentario || '' };
   }

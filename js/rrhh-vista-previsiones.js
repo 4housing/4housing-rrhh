@@ -26,7 +26,7 @@
       + '<div class="barra"><button type="button" class="btn" data-f="pend">Pendientes</button> <button type="button" class="btn sec" data-f="todas">Todas</button>'
       + '<span class="sp"></span><button type="button" class="btn sec" id="pv-xlsx">Exportar a Excel</button></div><div class="est" id="pv-msg" style="margin:8px 0"></div><div id="pv-resumen" class="nota" style="margin:0 0 6px"></div><div id="pv-tabla"></div>'
       + '<p class="nota" style="margin-top:8px">Salen de los avisos de ausencia <b>autorizados</b> por el supervisor y de las vacaciones <b>aprobadas</b> (últimos 60 días en adelante). «Cargada» es una marca tuya: la app no consulta Tango. '
-      + 'Los avisos viejos (motivo anterior) quedan «A definir con RRHH». Concepto → novedad de Sueldos según el modelo JORNALIZA: Enfermedad → HSENF · Trámites → HSJUS · Médico → MÉDICO.</p>';
+      + 'Los avisos viejos (motivo anterior) quedan «A definir con RRHH». Concepto → novedad de Sueldos según el modelo JORNALIZA: Enfermedad → HSENF · Médico → MÉDICO · Trámites (día entero) → HSJUS; Trámites por horas es anormalidad y no figura en el modelo (⚠: confirmar con RRHH).</p>';
     const msg = (t, c) => { const e = $('pv-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
 
     function pintar() {
@@ -40,7 +40,7 @@
         { k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 38, fijo: true, texto: f => String(f.legajo) },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 106, fijo: true, texto: f => corto(est.nombres.get(f.legajo)), html: f => '<span title="' + esc(est.nombres.get(f.legajo) || '') + '">' + esc(corto(est.nombres.get(f.legajo)) || '(sin padrón)') + '</span>' },
         { k: 'paso', titulo: 'Qué\ncargar', cls: 'izq', min: 74, fijo: true, texto: f => f.paso + ' · ' + f.pasoTxt, valor: f => f.paso },
-        { k: 'concepto', titulo: 'Concepto\nen Tango', cls: 'izq', min: 92, fijo: true, texto: f => f.conceptoTxt, html: f => '<span title="' + esc(f.motivo + (f.novedad ? ' → novedad ' + f.novedad : '') + (f.comentario ? ' · ' + f.comentario : '')) + '">' + esc(f.conceptoTxt) + '</span>' },
+        { k: 'concepto', titulo: 'Concepto\nen Tango', cls: 'izq', min: 92, fijo: true, texto: f => f.conceptoTxt, html: f => '<span title="' + esc(f.motivo + (f.novedad ? ' → novedad ' + f.novedad : '') + (f.comentario ? ' · ' + f.comentario : '') + (f.nota ? ' · ' + f.nota : '')) + '">' + esc(f.conceptoTxt) + '</span>' },
         { k: 'desde', titulo: 'Desde', cls: 'izq', min: 62, fijo: true, texto: f => diaC(f.desde), valor: f => f.desde },
         { k: 'hasta', titulo: 'Hasta', cls: 'izq', min: 62, fijo: true, texto: f => diaC(f.hasta), valor: f => f.hasta },
         { k: 'horario', titulo: 'Horario /\ndías', cls: 'izq', min: 76, fijo: true, texto: f => f.horario },

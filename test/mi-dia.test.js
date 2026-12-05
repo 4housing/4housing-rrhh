@@ -40,14 +40,15 @@ test('vacaciones del operario: inicio posterior a hoy, días enteros, reincorpor
   assert.deepStrictEqual([r.errores, r.hasta, r.reincorpora], [[], '2027-02-07', '2027-02-08']);
   assert.strictEqual(M.validarVacaciones('2027-02-01', 7, hoy, ['2027-02-08']).reincorpora, '2027-02-09');   // lunes feriado
 });
-test('aviso de ausencia: hoy o futuro, motivo = concepto de Tango (Médico con horas; Enfermedad y Trámites día entero)', () => {
+test('aviso de ausencia: hoy o futuro, motivo = concepto de Tango (Médico con horas; Enfermedad día entero; Trámites ambos)', () => {
   const hoy = '2026-12-04', ok = { fecha: '2026-12-04', horaDesde: '', horaHasta: '', motivo: 'enfermedad', comentario: '' }, med = { ...ok, motivo: 'medico', horaDesde: '09:00', horaHasta: '11:30' };
   assert.deepStrictEqual(M.validarAusencia(ok, hoy), []);                                      // hoy y día entero
   assert.deepStrictEqual(M.validarAusencia(med, hoy), []);
   assert.deepStrictEqual(M.validarAusencia({ ...ok, motivo: 'tramites' }, hoy), []);
   assert.ok(M.validarAusencia({ ...med, horaDesde: '', horaHasta: '' }, hoy).some(x => /turno médico/.test(x)));          // Médico exige horario
   assert.ok(M.validarAusencia({ ...ok, horaDesde: '09:00', horaHasta: '10:00' }, hoy).some(x => /día entero/.test(x)));  // Enfermedad: día entero
-  assert.ok(M.validarAusencia({ ...ok, motivo: 'tramites', horaDesde: '09:00', horaHasta: '10:00' }, hoy).length);
+  assert.deepStrictEqual(M.validarAusencia({ ...ok, motivo: 'tramites', horaDesde: '09:00', horaHasta: '10:00' }, hoy), []);   // Trámites por horas (lo habitual)
+  assert.ok(M.validarAusencia({ ...ok, motivo: 'tramites', horaDesde: '09:00', horaHasta: '' }, hoy).length);                  // horario incompleto
   assert.ok(M.validarAusencia({ ...ok, fecha: '2026-12-03' }, hoy).some(x => /ya pasaron/.test(x)));
   assert.ok(M.validarAusencia({ ...med, horaDesde: '09:00', horaHasta: '' }, hoy).length);
   assert.ok(M.validarAusencia({ ...med, horaDesde: '11:00', horaHasta: '09:00' }, hoy).length);

@@ -43,9 +43,9 @@
     }
     return out;
   }
-  /** Motivos = conceptos que Tango ya exporta a Sueldos. Médico va con horario; Enfermedad y Trámites son por el día entero (misma regla en la base: sql/rrhh_40). */
+  /** Motivos = conceptos de Tango. Médico va con horario; Enfermedad es por el día entero; Trámites admite las dos (lo habitual es por horas). Misma regla en la base: sql/rrhh_40. */
   const MOTIVOS = [['medico', 'Médico'], ['enfermedad', 'Enfermedad'], ['tramites', 'Trámites']];
-  const HORAS_DE = { medico: 'si', enfermedad: 'no', tramites: 'no' };
+  const HORAS_DE = { medico: 'si', enfermedad: 'no', tramites: 'opcional' };
   const VIEJOS = { tramite: 'Trámite', salud: 'Salud', familiar: 'Familiar', otro: 'Otro' };   // avisos cargados antes del cambio
   const ESTADOS = { pendiente: 'Pendiente de autorización', pedido: 'Pendiente de autorización', autorizada: 'Autorizada', aprobado: 'Autorizada', rechazada: 'Rechazada', rechazado: 'Rechazada', cancelada: 'Cancelada', cancelado: 'Cancelada' };
   const fechaOk = f => /^\d{4}-\d{2}-\d{2}$/.test(f || '') && new Date(f + 'T12:00:00Z').toISOString().slice(0, 10) === f;
@@ -72,7 +72,7 @@
     else if (d && h <= d) e.push('La hora de fin tiene que ser posterior a la de inicio.');
     if (!MOTIVOS.some(m => m[0] === a.motivo)) e.push('Elegí un motivo.');
     else if (HORAS_DE[a.motivo] === 'si' && !(d && h)) e.push('Para un turno médico indicá desde y hasta qué hora.');
-    else if (HORAS_DE[a.motivo] === 'no' && (d || h)) e.push('Enfermedad y Trámites se avisan por el día entero.');
+    else if (HORAS_DE[a.motivo] === 'no' && (d || h)) e.push('Enfermedad se avisa por el día entero. Si es por unas horas, elegí Médico o Trámites.');
     if (a.comentario && String(a.comentario).length > 200) e.push('El comentario pasa los 200 caracteres.');
     return e;
   }
