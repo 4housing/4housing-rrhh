@@ -50,5 +50,20 @@
     if (pend.vacaciones) partes.push(pend.vacaciones + ' vacación(es) sin novedad');
     return 'Antes de subir el .txt a Tango, falta cargar: ' + partes.join(', ') + '. Si lo subís ahora, esos días van a aparecer como anomalías o ausencias sin aviso (SIN_AVISO). ¿Descargar igual?';
   }
-  return { MOTIVOS, LEGADO, etiqueta, deAviso, deVacaciones, pendientes, avisoAntesDelTxt };
+  const p2 = n => String(n).padStart(2, '0'), dm = iso => iso.slice(8, 10) + '/' + iso.slice(5, 7);
+  /** Las últimas n quincenas (1–15 y 16–fin de mes) hasta la de «hoy» inclusive, de la más nueva a la más vieja. */
+  function quincenas(hoy, n) {
+    let y = Number(hoy.slice(0, 4)), m = Number(hoy.slice(5, 7)), seg = Number(hoy.slice(8, 10)) <= 15 ? 1 : 2;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const ult = new Date(Date.UTC(y, m, 0)).getUTCDate(), mes = y + '-' + p2(m);
+      const desde = mes + (seg === 1 ? '-01' : '-16'), hasta = mes + (seg === 1 ? '-15' : '-' + p2(ult));
+      out.push({ id: desde, desde, hasta, etiqueta: (seg === 1 ? '1ª' : '2ª') + ' quincena ' + p2(m) + '/' + y + ' (' + dm(desde) + ' al ' + dm(hasta) + ')' });
+      if (seg === 2) seg = 1; else { seg = 2; m--; if (m === 0) { m = 12; y--; } }
+    }
+    return out;
+  }
+  /** ¿El renglón (desde–hasta) toca el período? Un pedido de vacaciones largo cuenta en cada quincena que atraviesa. */
+  const enPeriodo = (it, desde, hasta) => it.desde <= hasta && it.hasta >= desde;
+  return { quincenas, enPeriodo, MOTIVOS, LEGADO, etiqueta, deAviso, deVacaciones, pendientes, avisoAntesDelTxt };
 });
