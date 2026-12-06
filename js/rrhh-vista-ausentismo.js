@@ -26,7 +26,7 @@
     titulo('Ausentismo', 'Semáforo de ausencias de operarios jornalizados (en horas) y su costo');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver el ausentismo hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
-    const est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null, padron: new Map(), filtro: 'activos' };
+    const est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null, padron: new Map(), filtro: 'activos', art: true };
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra"><label>1) Excel «Novedades registradas» de Delta<input type="file" id="au-file" accept=".xlsx,.xls"></label>'
       + '<label>2) Excel «Resumen de conceptos liquidados» (opcional: feriados y costo)<input type="file" id="au-file2" accept=".xlsx,.xls"></label></div>'
@@ -36,7 +36,7 @@
       + '<span class="sp"></span><button type="button" class="btn sec" id="au-xlsx">Exportar a Excel</button></div>'
       + '<div id="au-ctl" class="barra" style="margin:6px 0"></div><div id="au-resumen" class="nota" style="margin:0 0 6px"></div><div id="au-cont"></div><div id="au-ficha"></div>';
     const msg = (t, c) => { const e = $('au-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
-    const opt = () => ({ prog: est.prog, fer: est.fer && !!(est.calc && est.calc.tieneLiq) });
+    const opt = () => ({ prog: est.prog, fer: est.fer && !!(est.calc && est.calc.tieneLiq), art: est.art });
 
     /* ---------- parámetros guardados ---------- */
     async function cargarCfg() {
@@ -47,7 +47,7 @@
         if (r.data && r.data.valor) { est.cfg = A.normalizar(r.data.valor); est.guardada = true; est.notaCfg = ''; }
         else est.notaCfg = 'Todavía no hay parámetros guardados: se usan los valores sugeridos.';
       } catch (e) { est.notaCfg = 'No pude leer los parámetros guardados (' + (e.message || e) + '). Se usan los valores sugeridos; ¿se corrió sql/rrhh_41_ausentismo_param.sql?'; }
-      est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados;
+      est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados; est.art = est.cfg.incluirArt;
     }
     async function cargarNombres() {
       try {
@@ -84,18 +84,20 @@
       const filtroSel = est.padron.size ? '<label>Legajos <select id="au-fil"><option value="activos"' + (est.filtro === 'activos' ? ' selected' : '') + '>Solo activos</option><option value="todos"' + (est.filtro === 'todos' ? ' selected' : '') + '>Todos (incluye bajas)</option></select></label>' : '';
       el.innerHTML = filtroSel + '<label>Desde <select id="au-d">' + opts(est.desde) + '</select></label><label>Hasta <select id="au-h">' + opts(est.hasta) + '</select></label>' + personas
         + (est.tab === 'apertura' ? '' : '<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-prog"' + (est.prog ? ' checked' : '') + '> Incluir vacaciones y descanso</label>'
-          + '<label style="display:flex;align-items:center;gap:6px"' + (tieneLiq ? '' : ' title="Subí el resumen de conceptos liquidados para tener las horas de feriado"') + '><input type="checkbox" id="au-fer"' + (est.fer && tieneLiq ? ' checked' : '') + (tieneLiq ? '' : ' disabled') + '> Incluir feriados</label>');
+          + '<label style="display:flex;align-items:center;gap:6px"' + (tieneLiq ? '' : ' title="Subí el resumen de conceptos liquidados para tener las horas de feriado"') + '><input type="checkbox" id="au-fer"' + (est.fer && tieneLiq ? ' checked' : '') + (tieneLiq ? '' : ' disabled') + '> Incluir feriados</label>'
+          + '<label style="display:flex;align-items:center;gap:6px" title="Tildado: las horas de licencia ART cuentan como pagadas (arriba y abajo del %). Destildado: salen del %."><input type="checkbox" id="au-art"' + (est.art ? ' checked' : '') + '> Incluir licencia ART</label>');
       $('au-d').addEventListener('change', ev => { est.desde = ev.target.value; if (est.hasta < est.desde) est.hasta = est.desde; est.ficha = null; pintar(); });
       $('au-h').addEventListener('change', ev => { est.hasta = ev.target.value; if (est.hasta < est.desde) est.desde = est.hasta; est.ficha = null; pintar(); });
       if ($('au-fil')) $('au-fil').addEventListener('change', ev => { est.filtro = ev.target.value; est.persona = null; est.ficha = null; pintar(); });
       if ($('au-prog')) $('au-prog').addEventListener('change', ev => { est.prog = ev.target.checked; pintar(); });
+      if ($('au-art')) $('au-art').addEventListener('change', ev => { est.art = ev.target.checked; pintar(); });
       if ($('au-fer')) $('au-fer').addEventListener('change', ev => { est.fer = ev.target.checked; pintar(); });
       if ($('au-per')) $('au-per').addEventListener('change', ev => { est.persona = ev.target.value ? Number(ev.target.value) : null; pintar(); });
     }
     const sem = pct => A.semaforo(pct, est.cfg, opt());
     const incluyeTxt = () => { const o = opt(); return o.prog || o.fer ? 'con ' + [o.prog ? 'vacaciones y descanso' : '', o.fer ? 'feriados' : ''].filter(Boolean).join(' y ') : 'sin vacaciones, descanso ni feriados'; };
     const umbralTxt = () => { const o = opt(), u = est.cfg.umbrales[o.prog || o.fer ? 'con' : 'sin']; return 'Verde hasta ' + u.verde + ' % · amarillo hasta ' + u.amarillo + ' % · rojo más (' + incluyeTxt() + '; se cambia en «Glosario y semáforo»)'; };
-    const notaExcluidos = () => { const o = opt(), ex = [o.prog ? '' : 'vacaciones y descanso', o.fer ? '' : (est.calc && est.calc.tieneLiq ? 'feriados' : '')].filter(Boolean); return ex.length ? '<br>* ' + ex.join(' y ') + ' se muestran pero no cuentan en el %.' : ''; };
+    const notaExcluidos = () => { const o = opt(), ex = [o.art ? '' : 'licencia ART', o.prog ? '' : 'vacaciones y descanso', o.fer ? '' : (est.calc && est.calc.tieneLiq ? 'feriados' : '')].filter(Boolean); return (ex.length ? '<br>* ' + ex.join(' y ') + ' se muestran pero no cuentan en el %.' : '') + '<br>Las injustificadas y otras no pagadas no son horas pagadas: no entran al %.'; };
     const notaCosto = () => (est.calc && est.calc.tieneLiq ? '<br>Costo = lo liquidado en blanco (no incluye efectivo). Se liquidan 7 días por semana en vacaciones y licencias, por eso las horas liquidadas pueden ser más que las que cuentan para el %.'
       : '<br>Sin el resumen de conceptos liquidados no hay feriados ni costo.');
 
@@ -190,7 +192,8 @@
       $('au-resumen').innerHTML = est.notaCfg ? '⚠ ' + esc(est.notaCfg) : '';
       $('au-cont').innerHTML = '<div class="card" style="max-width:none"><div class="card-h"><h3>Semáforo y parámetros</h3></div><div class="card-b">'
         + '<div class="barra"><label>Horas por día (para pasar días a horas)' + ent('au-hd', c.horasDia) + '</label><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pd"' + (c.incluirProgramadas ? ' checked' : '') + dis + '> Incluir vacaciones y descanso por defecto</label>'
-        + '<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pf"' + (c.incluirFeriados ? ' checked' : '') + dis + '> Incluir feriados por defecto</label></div>'
+        + '<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pf"' + (c.incluirFeriados ? ' checked' : '') + dis + '> Incluir feriados por defecto</label>'
+        + '<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pa"' + (c.incluirArt ? ' checked' : '') + dis + '> Incluir licencia ART por defecto</label></div>'
         + '<p class="nota" style="margin:10px 0 4px"><b>Umbrales del semáforo</b> (en % de ausentismo): <b>verde</b> si el % es menor o igual al primer valor, <b>amarillo</b> si es menor o igual al segundo, <b>rojo</b> si es mayor.</p>'
         + '<div class="barra"><span>Sin vacaciones, descanso ni feriados: verde hasta ' + ent('au-us-v', c.umbrales.sin.verde, 44) + ' % · amarillo hasta ' + ent('au-us-a', c.umbrales.sin.amarillo, 44) + ' %</span>'
         + '<span>Si se incluye alguno de ellos: verde hasta ' + ent('au-uc-v', c.umbrales.con.verde, 44) + ' % · amarillo hasta ' + ent('au-uc-a', c.umbrales.con.amarillo, 44) + ' %</span></div>'
@@ -205,13 +208,13 @@
         + conc.map(n => '<tr><td class="izq"><b>' + esc(n) + '</b></td><td class="izq">' + esc((A.CONCEPTOS[n] || ['(agregado por vos)'])[0]) + '</td><td class="izq">' + opsCod(c.conceptos[n], n) + '</td></tr>').join('') + '</tbody></table></div>'
         + (puedeEditar ? '<div class="barra" style="margin-top:6px"><label>Agregar concepto Nº<input type="text" id="au-cn-n" inputmode="numeric" style="width:70px"></label><label>Equivale a<span id="au-cn-s">' + opsCod('', '__nuevo') + '</span></label><button type="button" class="btn sec" id="au-cn-add">Agregar</button></div>' : '')
         + '<div class="barra" style="margin-top:10px">' + (puedeEditar ? '<button type="button" class="btn" id="au-guardar">Guardar parámetros</button> ' : '') + '<button type="button" class="btn sec" id="au-sug">Volver a los valores sugeridos</button></div>'
-        + '<p class="nota" style="margin:10px 0 0"><b>Cómo se calcula.</b> % de ausentismo = horas de ausencia ÷ (horas trabajadas + horas de ausencia). Horas trabajadas = novedad HSTRA (las extras no entran). '
-        + '<b>Pagada por la empresa</b>: enfermedad, justificadas y licencias varias. <b>Pagada, la reintegra la ART</b>: ART. <b>No pagada</b>: injustificadas, licencia sin goce, excedencia. '
+        + '<p class="nota" style="margin:10px 0 0"><b>Cómo se calcula.</b> % = horas pagadas que no se trabajaron ÷ horas pagadas, donde horas pagadas = trabajadas (novedad HSTRA; las extras no entran) + lo pagado sin trabajar que esté tildado. Cada tilde (vacaciones y descanso, feriados, licencia ART) suma o resta esas horas arriba y abajo del %. '
+        + '<b>Pagada por la empresa</b>: enfermedad, justificadas y licencias varias. <b>Licencia ART</b>: se paga en el recibo y después la ART la reintegra o no (a confirmar con RRHH): por eso tiene su tilde. <b>No pagada</b> (injustificadas, licencia sin goce, excedencia): no son horas pagadas, quedan fuera del % y se muestran en su columna aparte. '
         + '<b>Vacaciones y descanso</b> y <b>feriados</b>: días que se pagan sin trabajar; se pueden incluir o no en el %. Las horas de feriado salen solo de lo liquidado. <b>No es ausencia</b>: horas extra, adelantos y demás. '
         + 'Las novedades en horas cuentan en el mes de su fecha; las que vienen en días se reparten desde la fecha (solo lunes a viernes). Los feriados dentro de una licencia no se descuentan. El descanso de almuerzo (conceptos 1100 y 1102) no es una ausencia.</p>'
         + (puedeEditar ? '' : '<p class="nota" style="margin:6px 0 0">Para cambiar los parámetros hace falta permiso de <b>Editar</b> en «Liquidación».</p>') + '</div></div>';
       const leerForm = () => {
-        const n = id => Number(String($(id).value).replace(',', '.')), o = { horasDia: n('au-hd'), incluirProgramadas: $('au-pd').checked, incluirFeriados: $('au-pf').checked,
+        const n = id => Number(String($(id).value).replace(',', '.')), o = { horasDia: n('au-hd'), incluirProgramadas: $('au-pd').checked, incluirFeriados: $('au-pf').checked, incluirArt: $('au-pa').checked,
           umbrales: { sin: { verde: n('au-us-v'), amarillo: n('au-us-a') }, con: { verde: n('au-uc-v'), amarillo: n('au-uc-a') } }, novedades: {}, conceptos: {} };
         const malo = [o.horasDia, o.umbrales.sin.verde, o.umbrales.sin.amarillo, o.umbrales.con.verde, o.umbrales.con.amarillo].some(v => !Number.isFinite(v) || v < 0) || !(o.horasDia > 0 && o.horasDia <= 24);
         document.querySelectorAll('.au-ru').forEach(s => { o.novedades[s.dataset.c] = { rubro: s.value, unidad: [...document.querySelectorAll('.au-un')].find(u => u.dataset.c === s.dataset.c).value }; });
@@ -224,7 +227,7 @@
         msg('Guardando…');
         const { error } = await sb.from('rrhh_ausentismo_param').upsert({ clave: 'config', valor: o, actualizado_por: est.uid, actualizado_en: new Date().toISOString() }, { onConflict: 'clave' });
         if (error) { msg('No se pudo guardar: ' + error.message + ' (¿se corrió sql/rrhh_41_ausentismo_param.sql y tenés permiso de Editar en Liquidación?)', 'mal'); return; }
-        est.cfg = A.normalizar(o); est.guardada = true; est.notaCfg = ''; est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados; recalcular(); pintar(); msg('Parámetros guardados.', 'ok');
+        est.cfg = A.normalizar(o); est.guardada = true; est.notaCfg = ''; est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados; est.art = est.cfg.incluirArt; recalcular(); pintar(); msg('Parámetros guardados.', 'ok');
       });
       const add = $('au-cn-add');
       if (add) add.addEventListener('click', () => {
