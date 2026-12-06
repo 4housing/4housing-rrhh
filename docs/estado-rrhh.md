@@ -1,6 +1,6 @@
 # Estado de RRHH en limpio (2026-11-29)
 
-Resumen único de lo construido, lo decidido y lo que falta. Sin datos de personas ni de sueldos (el repo es público). Los detalles están en `docs/pendientes.md`, `docs/relevamiento-efectivo.md`, `docs/diccionario-fichadas-novedades.md`, `docs/cuestionario-rrhh.md` y `docs/mapa-rrhh.md`.
+Resumen único de lo construido, lo decidido y lo que falta. Sin datos de personas ni de sueldos (el repo es público). Los detalles están en `docs/pendientes.md`, `docs/diccionario-fichadas-novedades.md` y `docs/mapa-rrhh.md`.
 
 ## 1. Objetivo
 Que RRHH trabaje en un solo lugar: leer las fichadas, corregirlas y aprobarlas, generar el archivo limpio para Delta, cargar novedades y vacaciones, calcular lo que se paga en efectivo (sábados, feriados, extras de sábado y feriado, bonos, coparticipación, adicional de administrativos) y **validar lo liquidado** contra lo que registró la app.
@@ -53,7 +53,7 @@ Listados de novedades de cada empresa (códigos con descripción, clase y unidad
 ## 8. Pendientes de administración
 1. Correr en Supabase, en este orden: `rrhh_07`, `rrhh_08`, `rrhh_09`, `rrhh_10_legajos`, `rrhh_10b_carga_altas` y `rrhh_10c_legajos_1000` (los últimos dos se entregaron por fuera del repo).
 2. Verificar en «Importar informes» que las novedades de noviembre de 4H y de 4H OC estén importadas (si no, volver a subirlas; la importación reemplaza el lote y no duplica).
-3. Ver con RRHH el cuestionario (`docs/cuestionario-rrhh.md`): especialmente cómo ajustan las extras en Delta, cómo se pagan los feriados, la cantidad que lleva cada día de vacaciones, los reingresos con antigüedad reconocida y quién es jefe de quién.
+3. Ver con RRHH el cuestionario (fuera del repo, lo tiene dirección): especialmente cómo ajustan las extras en Delta, cómo se pagan los feriados, la cantidad que lleva cada día de vacaciones, los reingresos con antigüedad reconocida y quién es jefe de quién.
 4. Dar el permiso de «Editar» en configuración a la persona de RRHH para que ajuste las altas.
 
 ## 9. Próximos pasos propuestos
