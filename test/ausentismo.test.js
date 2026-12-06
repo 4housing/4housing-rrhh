@@ -70,11 +70,11 @@ test('semáforo y glosario: umbrales por modo, normalización de lo guardado', (
 
 const fl = (legajo, tipo, per, concepto, cantidad, importe) => ({ 'Legajo': legajo, 'Tipo de liquidación - Dato fijo': tipo, 'Período liquidado': per, 'Nro. de concepto': concepto, 'Cantidad liquidada': cantidad, 'Importe liquidado': importe, 'Apellidos': 'NO SE LEE' });
 
-test('leerLiquidado: solo quincenas y bajas, solo las columnas necesarias', () => {
+test('leerLiquidado: quincenas, bajas, aguinaldo y extraordinarias sí; «mensual» no; solo las columnas necesarias', () => {
   const r = A.leerLiquidado([fl(901, 'Primera Quincena', new Date('2026-10-01T00:00:00Z'), 1010, 8, 1000), fl(901, 'Segunda Quincena', '2026-10-01', 1029, '16,5', '2.500,50'), fl(901, 'Mensual', '2026-10-01', 1010, 8, 5),
-    fl(901, 'Bajas', '2026-10-01', 1010, 8, 7), fl(0, 'Primera Quincena', '2026-10-01', 1010, 8, 1), fl(901, 'Aguinaldo', '2026-06-01', 10000, 1, 1)]);
-  assert.deepEqual(r.filas, [{ legajo: 901, ym: '2026-10', concepto: 1010, cantidad: 8, importe: 1000 }, { legajo: 901, ym: '2026-10', concepto: 1029, cantidad: 16.5, importe: 2500.5 }, { legajo: 901, ym: '2026-10', concepto: 1010, cantidad: 8, importe: 7 }]);
-  assert.equal(r.ignoradas, 2); assert.equal(r.errores.length, 1);
+    fl(901, 'Bajas', '2026-10-01', 1010, 8, 7), fl(0, 'Primera Quincena', '2026-10-01', 1010, 8, 1), fl(901, 'Aguinaldo', '2026-06-01', 10000, 1, 1), fl(901, 'Contribuciones', '2026-01-01', 80000, 0, 3), fl(901, 'Extraordinaria No Remunerativa', '2026-11-01', 41015, 0, 4)]);
+  assert.deepEqual(r.filas, [{ legajo: 901, ym: '2026-10', concepto: 1010, cantidad: 8, importe: 1000 }, { legajo: 901, ym: '2026-10', concepto: 1029, cantidad: 16.5, importe: 2500.5 }, { legajo: 901, ym: '2026-10', concepto: 1010, cantidad: 8, importe: 7 }, { legajo: 901, ym: '2026-06', concepto: 10000, cantidad: 1, importe: 1 }, { legajo: 901, ym: '2026-01', concepto: 80000, cantidad: 0, importe: 3 }, { legajo: 901, ym: '2026-11', concepto: 41015, cantidad: 0, importe: 4 }]);
+  assert.equal(r.ignoradas, 1); assert.equal(r.errores.length, 1);
   assert.equal(JSON.stringify(r.filas).includes('NO SE LEE'), false);
 });
 
