@@ -28,10 +28,13 @@ test('calcular: grupos, % con y sin vacaciones/descanso, y quién es operario', 
   assert.deepEqual([...c.personas.keys()], [901]);                       // 950 no tiene HSTRA: no es jornalizado
   assert.deepEqual(c.sinClasificar, { RARO: 1 });
   const t = A.totales(c, c.personas.get(901), '2026-03', '2026-03', false);
-  assert.deepEqual([t.trab, t.empresa, t.art, t.sinpago, t.programada, t.aus], [160, 8, 8, 8, 8, 24]);
-  casi(t.pct, 24 / 184 * 100);
+  assert.deepEqual([t.trab, t.empresa, t.art, t.sinpago, t.programada, t.aus], [160, 8, 8, 8, 8, 16]);          // la injustificada (8) no es hora pagada: no entra en aus
+  casi(t.pct, 16 / 176 * 100);
   const t2 = A.totales(c, c.personas.get(901), '2026-03', '2026-03', true);
-  assert.equal(t2.aus, 32); casi(t2.pct, 32 / 192 * 100);
+  assert.equal(t2.aus, 24); casi(t2.pct, 24 / 184 * 100);
+  const t3 = A.totales(c, c.personas.get(901), '2026-03', '2026-03', { prog: false, fer: false, art: false });
+  assert.equal(t3.aus, 8); casi(t3.pct, 8 / 168 * 100);                  // sin ART: sale de arriba y de abajo
+  assert.equal(t3.art, 8);                                               // pero se sigue mostrando
   const m = A.porMes(c, '2026-03', '2026-03', false); assert.equal(m.length, 1); assert.equal(m[0].personas, 1);
   assert.deepEqual(A.detalle(movs, 901, null, '2026-03', '2026-03').map(x => x.codigo), ['HSENF', 'LICART', 'HSINJ', 'HSDESC']);
 });
@@ -47,7 +50,7 @@ test('calcular: esOperario externo, vacaciones en días y mes parcial', () => {
 
 test('porPersona: % del período y de los últimos 3 meses', () => {
   const movs = [mv('2026-01-05', 1, 'HSTRA', 100), mv('2026-02-05', 1, 'HSTRA', 100), mv('2026-03-05', 1, 'HSTRA', 100), mv('2026-04-06', 1, 'HSTRA', 100),
-    mv('2026-01-06', 1, 'HSINJ', 100), mv('2026-04-07', 1, 'HSINJ', 25)];
+    mv('2026-01-06', 1, 'HSENF', 100), mv('2026-04-07', 1, 'HSENF', 25)];
   const c = A.calcular(movs, null), f = A.porPersona(c, '2026-01', '2026-04', true)[0];
   casi(f.pct, 125 / 525 * 100); casi(f.pct3, 25 / 325 * 100);
   assert.equal(A.mesesDe(c, 1, '2026-02', '2026-03', true).length, 2);
