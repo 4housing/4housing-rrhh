@@ -81,6 +81,7 @@
         <label>Departamento<select id="cs-depto"><option value="">Todos</option></select></label>
         <label>Buscar<input type="search" id="cs-buscar" placeholder="Legajo o nombre" autocomplete="off"></label>
         <span class="sp"></span>
+        ${PERM.editar.has('liquidacion') && root.RRHHCostoMensual ? '<button class="btn" id="cs-guardar" type="button" title="Recalcula el costo de cada legajo de este mes y lo guarda (hora estándar M.O.D. para el Master de costos)">Guardar costo del mes</button>' : ''}
         <button class="btn" id="cs-export" type="button">Exportar a Excel</button>
       </div>
       <div id="cs-alertas"></div>
@@ -191,6 +192,13 @@
     $('cs-depto').addEventListener('change', ev => { est.depto = ev.target.value; pintarTabla(); });
     $('cs-buscar').addEventListener('input', ev => { est.texto = ev.target.value; pintarTabla(); });
     $('cs-export').addEventListener('click', exportar);
+    if ($('cs-guardar')) $('cs-guardar').addEventListener('click', async () => {
+      const b = $('cs-guardar'); b.disabled = true;
+      const aviso = (k, t) => $('cs-alertas').insertAdjacentHTML('afterbegin', '<div class="alertas"><div class="est ' + k + '">' + esc(t) + '</div></div>');
+      try { const g = await root.RRHHCostoMensual.guardar(sb, est.periodo, catalogo); aviso('ok', 'Costo de ' + nombreMes(est.periodo) + ' guardado: ' + g.legajos + ' legajos.'); }
+      catch (e) { aviso('mal', 'No se guardó el costo de ' + nombreMes(est.periodo) + ': ' + e.message); }
+      b.disabled = false;
+    });
     $('cs-tabla').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-legajo]'); if (tr) abrirDetalle(Number(tr.dataset.legajo)); });
     await cargarPeriodo();
   }

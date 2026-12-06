@@ -40,7 +40,15 @@ completo NO se versiona porque contiene valores de control de octubre.
   Ninguna combinación de bases los reproduce exacto. Los valores por persona NO se escriben en el repo (es público).
 - Quedan «sin regla» (se reparten por horas pagas y se listan): 6000 Sueldo básico y 99999 Redondeo. A definir con administración.
 - Los pagos fijos sin horas trabajadas (mes entero de ART/enfermedad, mensualizados) quedan «sin horas»: costo real sin valor hora.
-- Pendiente: guardar el resultado (rrhh_costo_mensual / rrhh_valor_hora), pantalla de Costos y publicar a planificación.
+- Guardado en `rrhh_costo_mensual` (js/rrhh-costo-mensual.js + SQL 51): al importar la liquidación y con «Guardar costo del mes»
+  en «Costo por empleado». Criterio «hora estándar M.O.D.» (definido el 6/12/2026): costo empresa sin extras, sin coparticipación OC,
+  sin sábados ni bonos, con aguinaldo proporcional (1/12 de lo remunerativo sin extras + cargas) en `aguinaldo_prop`, dividido
+  por las horas NORMALES (`horas_por_tipo.trabajada`). Las ausencias pagas de todo el mes entran (sin horas). Los pagos fijos
+  van solo a las horas normales (antes también a las extras; el total de la trabajada informada no cambia).
+- No hay «cerrar período» en la app: el estado queda en `cargado`. Si se agrega, que también llame a `RRHHCostoMensual.guardar`.
+- Pendiente: `rrhh_valor_hora` (valor por tipo de hora) y publicar a planificación.
+- Pendiente (seguridad): `authenticated` tiene TRUNCATE en las demás tablas `rrhh_*` (TRUNCATE saltea la RLS). El SQL 51 lo
+  saca solo de `rrhh_costo_mensual` y `rrhh_valor_hora`.
 
 ## Motor de cálculo (js/rrhh-calculo.js) — estado
 - Tests sintéticos: `node --test test/calculo.test.js` (no usar `node --test test/`, falla en Node 22).
