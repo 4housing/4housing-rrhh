@@ -9,6 +9,7 @@
    ========================================================================== */
 (function (root) {
   'use strict';
+  const RECUERDO = {};   // estado de la pantalla, solo en memoria de la página: sobrevive al cambiar de solapa (archivos cargados, período, tildes, filtros) y se pierde al refrescar
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const mmyy = ym => ym.slice(5, 7) + '/' + ym.slice(0, 4);
   const dmy = iso => (iso ? iso.split('-').reverse().join('/') : '');
@@ -26,7 +27,7 @@
     titulo('Ausentismo', 'Semáforo de ausencias de operarios jornalizados (en horas) y su costo');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver el ausentismo hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
-    const est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null, padron: new Map(), filtro: 'activos', art: true };
+    const est = RECUERDO.est || (RECUERDO.est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null, padron: new Map(), filtro: 'activos', art: true, listo: false });
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra"><label>1) Excel «Novedades registradas» de Delta<input type="file" id="au-file" accept=".xlsx,.xls"></label>'
       + '<label>2) Excel «Resumen de conceptos liquidados» (opcional: feriados y costo)<input type="file" id="au-file2" accept=".xlsx,.xls"></label></div>'
@@ -47,7 +48,7 @@
         if (r.data && r.data.valor) { est.cfg = A.normalizar(r.data.valor); est.guardada = true; est.notaCfg = ''; }
         else est.notaCfg = 'Todavía no hay parámetros guardados: se usan los valores sugeridos.';
       } catch (e) { est.notaCfg = 'No pude leer los parámetros guardados (' + (e.message || e) + '). Se usan los valores sugeridos; ¿se corrió sql/rrhh_41_ausentismo_param.sql?'; }
-      est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados; est.art = est.cfg.incluirArt;
+      if (!est.listo) { est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados; est.art = est.cfg.incluirArt; est.listo = true; }   // los tildes elegidos en esta sesión no se pisan
     }
     async function cargarNombres() {
       try {
@@ -296,7 +297,13 @@
       const aoa = [cols.map(c => L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => cols.map(c => (c.tipo === 'n' && c.k !== 'legajo' ? (c.k.startsWith('pct') ? (f[c.k] == null ? '' : Math.round(f[c.k] * 10) / 10) : f[c.k]) : L.textoDe(c, f)))));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.hoja); XLSX.writeFile(wb, 'ausentismo_' + (est.tab === 'mes' ? 'por_mes' : est.tab === 'apertura' ? 'apertura' : 'por_persona') + '.xlsx');
     });
-    Promise.all([cargarCfg(), cargarNombres()]).then(pintar);
+    Promise.all([cargarCfg(), cargarNombres()]).then(() => {
+      if (est.movs.length) {
+        recalcular();
+        msg('Se conservan los archivos que ya cargaste en esta sesión (' + est.movs.length + ' novedades' + (est.liqFilas.length ? ' y el resumen de liquidados' : '') + '). Si refrescás la página hay que volver a subirlos.', 'ok');
+      }
+      pintar();
+    });
   }
   const api = { montar };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.RRHHVistaAusentismo = api;

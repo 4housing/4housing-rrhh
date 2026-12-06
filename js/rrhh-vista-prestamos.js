@@ -14,16 +14,17 @@
   const hoyIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const ETQ = { saldado: ['Saldado', '#e8f0e0', '#3d5a1f'], plan: ['Con plan', '#d6e9f8', '#1d4f7a'], sinplan: ['Sin plan', '#ffe0b3', '#8a4a00'], demas: ['De más', '#f8d7d4', '#a5271f'] };
 
+  const RECUERDO = {};   // estado de la pantalla en memoria de la página: sobrevive al cambiar de solapa y se pierde al refrescar
   function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, P = ctx.Prestamos || root.RRHHPrestamos;
     titulo('Préstamos', 'Adelantos de sueldo: cuándo se dan y cuándo se devuelven (según las novedades)');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los préstamos hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
-    const est = { movs: [], vista: 'persona', grid: null, cols: null, sinGuardar: false, guardadoEn: null };
+    const est = RECUERDO.est || (RECUERDO.est = { movs: [], vista: 'persona', grid: null, cols: null, sinGuardar: false, guardadoEn: null, hoy: '' });
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra">'
       + '<label>Excel «Novedades registradas» de Delta<input type="file" id="pr-file" accept=".xlsx,.xls"></label>'
-      + '<label>Hoy es<input type="date" id="pr-hoy" value="' + hoyIso() + '"></label></div>'
+      + '<label>Hoy es<input type="date" id="pr-hoy" value="' + (est.hoy || hoyIso()) + '"></label></div>'
       + '<p class="nota" style="margin:6px 0 0">Se usan solo ADELANTO y DESCADEL, de todas las fechas del archivo. Los descuentos con fecha posterior a «Hoy es» son la <b>proyección</b>. El archivo en sí no se guarda: se lee en tu navegador. Lo que se puede guardar son solo los movimientos de adelantos y descuentos, para no tener que volver a cargarlos.</p>'
       + '<div class="barra" id="pr-gbar" style="margin-top:8px;display:none"><button type="button" class="btn" id="pr-guardar">Guardar esta carga</button><span class="nota" style="margin:0">Reemplaza lo guardado antes.</span></div>'
       + '<div class="est" id="pr-msg" style="margin-top:8px"></div></div></div>'
@@ -68,6 +69,7 @@
 
     const lote = r => ({ fecha: r.fecha, legajo: r.legajo, nombre: r.nombre || '', tipo: r.tipo, importe: Number(r.importe) });
     async function cargarGuardados() {
+      if (est.movs.length) { msg('Se conservan los datos que ya estaban en pantalla.' + (est.sinGuardar ? ' Esta carga todavía no está guardada.' : ''), 'ok'); $('pr-res').hidden = false; $('pr-gbar').style.display = est.sinGuardar && puedeEditar ? '' : 'none'; pintar(); return; }
       if (!sb) return;
       try {
         const rows = []; let desde = 0;
@@ -118,7 +120,7 @@
       } catch (e) { msg('No se pudo leer el archivo: ' + (e.message || e), 'mal'); }
     });
     cargarGuardados();
-    $('pr-hoy').addEventListener('change', () => { if (est.movs.length) pintar(); });
+    $('pr-hoy').addEventListener('change', () => { est.hoy = $('pr-hoy').value; if (est.movs.length) pintar(); });
     $main.addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (b) { est.vista = b.dataset.v; pintar(); } });
     $('pr-xlsx').addEventListener('click', () => {
       if (!est.grid || !est.cols) return;

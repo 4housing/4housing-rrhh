@@ -8,6 +8,7 @@
   'use strict';
   const dmy = iso => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
   const dmyc = iso => { if (!iso) return ''; const [a, m, d] = String(iso).slice(0, 10).split('-'); return d + '/' + m + '/' + a.slice(2); };
+  const RECUERDO = { sub: null, per: null, gf: {} };   // solo en memoria de la página: sobrevive al cambiar de solapa y se pierde al refrescar
   const dec = n => (n == null || n === '' ? '' : String(Number(n)).replace('.', ','));
   const pad = n => String(n).padStart(2, '0');
   const MESES = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
@@ -16,6 +17,7 @@
     const { sb, esc, Tabla, XLSX, V, P, est, $, msg, traer, puedeEditar } = ctx;
     const hoy = new Date(), corte = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1) + '-' + pad(hoy.getDate());
     const p = est.plan = est.plan || { cargado: false, planes: new Map(), anios: [], tramos: [], subvista: 'tabla', per: P.periodoPorDefecto(corte), filas: [], abierto: null, anio: hoy.getFullYear() };
+    if (RECUERDO.sub) p.subvista = RECUERDO.sub; if (RECUERDO.per) p.per = RECUERDO.per; p.gf = RECUERDO.gf;
 
     async function cargarDatos() {
       $('va-tabla').innerHTML = '<div class="empty">Cargando…</div>';
@@ -34,7 +36,7 @@
         <span class="sp"></span>
         ${puedeEditar ? '<label class="btn sec" style="cursor:pointer">Subir export de Vacaciones de Tango<input type="file" id="vp-archivo" accept=".xlsx,.xls" style="display:none"></label>' : ''}
         <span class="nota" style="margin:0 0 0 8px" title="pend. = pendiente al cierre del año anterior · tom. = tomados hasta el corte · plan. = planificados después del corte · disp. = disponible sin planificar · ● alta original · ✎ fecha ajustada">${c ? 'Datos de Tango cargados el ' + esc(dmy(c)) : '<b>Todavía no se cargó el export de Tango.</b>'} · corte: ${esc(dmy(corte))}${nPed ? ' · incluye ' + nPed + ' pedido(s) de la solapa Pedidos que Tango todavía no tiene' : ''}</span></div>`;
-      $('va-form').querySelectorAll('[data-sv]').forEach(b => b.addEventListener('click', () => { p.subvista = b.dataset.sv; p.abierto = null; pintar(); }));
+      $('va-form').querySelectorAll('[data-sv]').forEach(b => b.addEventListener('click', () => { p.subvista = RECUERDO.sub = b.dataset.sv; p.abierto = null; pintar(); }));
       const f = $('vp-archivo'); if (f) f.addEventListener('change', subir);
     }
 
@@ -92,7 +94,7 @@
     }
     function gantt() {
       const filas = p.filas = armarFilas(), rg = P.rangoSemanas(p.per.desde, p.per.hasta), ancho = rg.semanas <= 20 ? 30 : rg.semanas <= 40 ? 24 : 18;
-      p.per = { desde: rg.ym1, hasta: rg.ym2 };
+      p.per = RECUERDO.per = { desde: rg.ym1, hasta: rg.ym2 };
       const gf = p.gf || (p.gf = {}), valG = { legajo: f => String(f.legajo), nombre: f => f.nombre || '', disp: f => dec(f.disponible) };
       const vis = filas.filter(f => Object.keys(valG).every(k => !gf[k] || gf[k].has(valG[k](f))));
       const g = P.gantt({ filas: vis, tramos: tramosConPedidos(), corte, desde: rg.desde, semanas: rg.semanas }), semCorte = P.lunes(corte);
@@ -118,7 +120,7 @@
       };
       ['gp-md', 'gp-ad', 'gp-mh', 'gp-ah'].forEach(id => $(id).addEventListener('change', cambio));
       $('gp-def').addEventListener('click', () => { p.per = P.periodoPorDefecto(corte); gantt(); });
-      if ($('gp-limpiar')) $('gp-limpiar').addEventListener('click', () => { p.gf = {}; gantt(); });
+      if ($('gp-limpiar')) $('gp-limpiar').addEventListener('click', () => { Object.keys(gf).forEach(k => delete gf[k]); gantt(); });
       $('va-tabla').querySelectorAll('[data-gf]').forEach(b => b.addEventListener('click', () => {
         const k = b.dataset.gf, otros = filas.filter(f => Object.keys(valG).every(j => j === k || !gf[j] || gf[j].has(valG[j](f))));   // opciones que dejan los otros filtros (como en Excel)
         const ops = [...new Set(otros.map(valG[k]))].sort((a, c) => (k === 'nombre' ? a.localeCompare(c, 'es') : Number(String(a).replace(',', '.')) - Number(String(c).replace(',', '.'))));
