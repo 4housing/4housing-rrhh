@@ -154,3 +154,13 @@ test('tilde «injustificadas y no pagadas»: suma al numerador y al denominador 
   assert.equal(A.porDefecto().incluirInjustificadas, false);
   assert.equal(A.normalizar({ incluirInjustificadas: true }).incluirInjustificadas, true);
 });
+
+test('costo de las horas trabajadas: haberes que no son ausencia a «trabajadas», contribuciones a cargas, sin tratamiento aparte', () => {
+  const movs = [mv('2026-03-02', 901, 'HSTRA', 160), mv('2026-03-03', 901, 'VACJOR', 1)];
+  const c = A.calcular(movs, A.porDefecto()), cat = { 1000: { trata: 'costo', grupo: 'Haberes', tipoHora: 'trabajada' }, 1500: { trata: 'costo', grupo: 'Haberes', tipoHora: null }, 80000: { trata: 'costo', grupo: 'Contribuciones', tipoHora: null }, 10010: { trata: null, grupo: 'Haberes', tipoHora: null }, 20000: { trata: 'retencion', grupo: 'Retenciones', tipoHora: null } };
+  const L = (concepto, cantidad, importe) => ({ legajo: 901, ym: '2026-03', concepto, cantidad, importe });
+  A.aplicarLiquidado(c, [L(1000, 160, 1000), L(1500, 0, 100), L(1490, 8, 80), L(80000, 0, 300), L(10010, 0, 50), L(20000, 0, -90), L(7777, 0, 5)], undefined, cat);
+  const ap = A.apertura(c, '2026-03', '2026-03', null, { prog: true, fer: false, art: true });
+  assert.equal(ap.costos.trab, 1100); assert.equal(ap.costos.aus, 80); assert.equal(ap.costos.cargas, 300); assert.equal(ap.costos.sin, 55);   // 10010 sin tratamiento (50) + 7777 que no está en el catálogo (5); la retención no cuenta
+  assert.equal(ap[0].hsLiq, 160); assert.equal(ap[0].imp, 1100);
+});

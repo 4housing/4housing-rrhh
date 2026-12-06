@@ -75,7 +75,7 @@
       const liq = corte.size ? est.liqFilas.filter(f => !(corte.has(f.legajo) && f.ym >= corte.get(f.legajo).slice(0, 7))) : est.liqFilas;
       est.cfg.horasLegajo = {}; est.padron.forEach((e, l) => { if (Number(e.horas_dia) > 0) est.cfg.horasLegajo[l] = Number(e.horas_dia); });   // media jornada: sus días valen menos horas
       est.calc = movs.length ? A.calcular(movs, est.cfg) : null;
-      if (est.calc && liq.length) A.aplicarLiquidado(est.calc, liq);
+      if (est.calc && liq.length) A.aplicarLiquidado(est.calc, liq, undefined, est.cat);
       if (est.calc && est.calc.meses.length) {
         const ms = est.calc.meses;
         if (!ms.includes(est.desde)) est.desde = ms.includes('2025-04') ? '2025-04' : ms[0];
@@ -110,6 +110,16 @@
     const incluyeTxt = () => { const o = opt(); return o.prog || o.fer ? 'con ' + [o.prog ? 'vacaciones y descanso' : '', o.fer ? 'feriados' : ''].filter(Boolean).join(' y ') : 'sin vacaciones, descanso ni feriados'; };
     const umbralTxt = () => { const o = opt(), u = est.cfg.umbrales[o.prog || o.fer ? 'con' : 'sin']; return 'Verde hasta ' + u.verde + ' % · amarillo hasta ' + u.amarillo + ' % · rojo más (' + incluyeTxt() + '; se cambia en «Glosario y semáforo»)'; };
     const notaExcluidos = () => { const o = opt(), ex = [o.art ? '' : 'licencia ART', o.prog ? '' : 'vacaciones y descanso', o.fer ? '' : (est.calc && est.calc.tieneLiq ? 'feriados' : '')].filter(Boolean); return (ex.length ? '<br>* ' + ex.join(' y ') + ' se muestran pero no cuentan en el %.' : '') + (o.inj ? '<br>Cuentan también las injustificadas y las no pagadas (ausentismo total, con o sin costo).' : '<br>Las injustificadas y otras no pagadas no cuentan en el %: se muestran aparte (tildá «Incluir injustificadas y no pagadas» para el ausentismo total).'); };
+    /* Lo pagado por horas trabajadas contra lo pagado por ausencias, cargas aparte. */
+    const resumenCosto = k => {
+      if (!k || !est.calc.tieneLiq) return '';
+      if (!est.cat) return '<br><b>Costo de las horas trabajadas:</b> no disponible (no pude leer el catálogo de conceptos, ¿tenés permiso para verlo?).';
+      if (!k.hay) return '<br><b>Costo de las horas trabajadas:</b> para verlo, subí de nuevo el «Resumen de conceptos liquidados» y tocá «Guardar lo cargado» (lo guardado hasta ahora solo trae los conceptos de ausencia).';
+      const tot = k.trab + k.aus;
+      return '<br><b>Costo de las horas trabajadas</b> (horas, extras, antigüedad, presentismo, compensatorios y demás haberes que no son ausencia): <b>' + pesos(k.trab) + '</b>. <b>Costo de las ausencias:</b> <b>' + pesos(k.aus) + '</b> = ' + pc(k.aus / k.trab * 100) + ' sobre lo pagado por horas trabajadas. <b>Total haberes:</b> ' + pesos(tot) + '.'
+        + '<br><b>Cargas sociales</b> (aparte, no están en el total de haberes): ' + pesos(k.cargas) + (tot > 0 ? ' = ' + pc(k.cargas / tot * 100) + ' de los haberes' : '') + '.'
+        + (k.sin ? '<br><b>No incluido por no tener tratamiento definido en el catálogo</b> (SAC, indemnizaciones, vacaciones no gozadas u otros): ' + pesos(k.sin) + '.' : '');
+    };
     const notaCosto = () => (est.calc && est.calc.tieneLiq ? '<br>Costo = lo liquidado en blanco (no incluye efectivo). Se liquidan 7 días por semana en vacaciones y licencias, por eso las horas liquidadas pueden ser más que las que cuentan para el %.'
       : '<br>Sin el resumen de conceptos liquidados no hay feriados ni costo.');
 
@@ -172,18 +182,19 @@
 
     function pintarApertura() {
       const filas = A.apertura(vista(), est.desde, est.hasta, est.persona, opt()); est.hoja = 'Apertura';
-      const conLiq = est.calc.tieneLiq, num2 = (k, t, min, f) => ({ k, titulo: t, tipo: 'n', cls: 'der', fijo: true, min, texto: f, valor: r => (r[k] == null ? -1 : r[k]) });
+      const hayK = !!(filas.costos && filas.costos.hay), conLiq = est.calc.tieneLiq, num2 = (k, t, min, f) => ({ k, titulo: t, tipo: 'n', cls: 'der', fijo: true, min, texto: f, valor: r => (r[k] == null ? -1 : r[k]) });
       est.cols = fit([{ k: 'etiqueta', titulo: 'Motivo', cls: 'izq', sticky: true, fijo: true, min: 190, texto: f => (f.nivel ? '   ↳ ' : '') + f.etiqueta, html: f => (f.nivel ? '<span style="color:var(--muted)">&nbsp;&nbsp;↳ ' + esc(f.etiqueta) + '</span>' : '<b>' + esc(f.etiqueta) + '</b>'), valor: f => f.clave },
-        num2('hs', 'Horas', 56, f => h1(f.hs)), num2('pct', '% de las\nhs teóricas', 70, f => pc(f.pct)), num2('hsLiq', 'Hs\nliquidadas', 64, f => (conLiq && f.rubro !== 'trab' ? h1(f.hsLiq) : '–')),
-        num2('imp', 'Costo ($)', 92, f => (conLiq && f.rubro !== 'trab' ? pesos(f.imp) : '–')), num2('pctImp', '% del\ncosto', 56, f => (conLiq && f.pctImp != null ? pc(f.pctImp) : '–')),
+        num2('hs', 'Horas', 56, f => h1(f.hs)), num2('pct', '% de las\nhs teóricas', 70, f => pc(f.pct)), num2('hsLiq', 'Hs\nliquidadas', 64, f => (conLiq && (f.rubro !== 'trab' || f.imp > 0) ? h1(f.hsLiq) : '–')),
+        num2('imp', 'Costo ($)', 92, f => (conLiq && (f.rubro !== 'trab' || f.imp > 0) ? pesos(f.imp) : '–')), num2('pctImp', '% del\ncosto', 56, f => (conLiq && f.pctImp != null ? pc(f.pctImp) : '–')),
+        ...(hayK ? [num2('pctTrab', '% s/ lo\ntrabajado', 70, f => (f.pctTrab != null ? pc(f.pctTrab) : '–'))] : []),
         { k: 'cuenta', titulo: 'En el\n%', cls: 'izq', fijo: true, min: 44, texto: f => (f.rubro === 'trab' ? '' : f.cuenta ? 'Sí' : 'No') }]);
-      est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-apertura-v2'), columnas: est.cols, esc, compacta: true,
-        pie: rows => { const r = rows.filter(f => f.nivel === 0 && f.rubro !== 'trab'); return ['TOTAL ausencias', h1(r.reduce((a, f) => a + f.hs, 0)), pc(r.reduce((a, f) => a + (f.pct || 0), 0)), conLiq ? h1(r.reduce((a, f) => a + f.hsLiq, 0)) : '–', conLiq ? pesos(r.reduce((a, f) => a + f.imp, 0)) : '–', '', '']; } });
+      est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-apertura-v3'), columnas: est.cols, esc, compacta: true,
+        pie: rows => { const r = rows.filter(f => f.nivel === 0 && f.rubro !== 'trab'); return ['TOTAL ausencias', h1(r.reduce((a, f) => a + f.hs, 0)), pc(r.reduce((a, f) => a + (f.pct || 0), 0)), conLiq ? h1(r.reduce((a, f) => a + f.hsLiq, 0)) : '–', conLiq ? pesos(r.reduce((a, f) => a + f.imp, 0)) : '–', '', ...(hayK ? [''] : []), '']; } });
       est.grid.render(filas);
       const quien = est.persona == null ? 'todos los operarios' : (nom(est.persona) || 'legajo ' + est.persona);
       $('au-resumen').innerHTML = 'Apertura de las <b>horas teóricas</b> (trabajadas + todo lo no trabajado) de <b>' + esc(quien) + '</b>, ' + mmyy(est.desde) + ' a ' + mmyy(est.hasta) + '. Los % suman 100 con las horas trabajadas y no dependen de los tildes; «En el %» dice si ese motivo entra hoy en el semáforo.'
         + '<br><b>Horas</b> = las que cuentan (vacaciones y licencias en días: solo lunes a viernes; feriados: las liquidadas). <b>Hs liquidadas</b> = lo que pagó la liquidación (vacaciones y licencias se pagan los 7 días de la semana).'
-        + '<br>Las diferencias entre «Horas» y «Hs liquidadas» de una licencia (por ejemplo fallecimiento) suelen venir de cómo se cargó la novedad: conviene revisarlas.' + notaCosto();
+        + '<br>Las diferencias entre «Horas» y «Hs liquidadas» de una licencia (por ejemplo fallecimiento) suelen venir de cómo se cargó la novedad: conviene revisarlas.' + notaCosto() + resumenCosto(filas.costos);
     }
 
     function pintarFicha() {
@@ -379,15 +390,23 @@
           await guardarBloques('nov', filas.map(m => [m.fecha, m.legajo, m.codigo, m.cantidad])); est.pendNov = false; partes.push(filas.length + ' novedades de ' + ops.size + ' operarios');
         }
         if (est.pendLiq) {
-          const usa = new Set([...Object.keys(A.CONCEPTOS), ...Object.keys(est.cfg.conceptos)]);
-          const filas = est.liqFilas.filter(f => ops.has(f.legajo) && usa.has(String(f.concepto)));
+          const filas = est.liqFilas.filter(f => ops.has(f.legajo));   // todos los conceptos de los operarios: las ausencias y también haberes y cargas, para costear las horas trabajadas
           await guardarBloques('liq', filas.map(f => [f.legajo, f.ym, f.concepto, f.cantidad, f.importe])); est.pendLiq = false; partes.push(filas.length + ' renglones liquidados');
         }
         msg('Guardado: ' + partes.join(' y ') + '. La próxima vez que abras Ausentismo se cargan solos.', 'ok');
       } catch (e) { msg('No se pudo guardar: ' + (e.message || e) + ' (¿se corrió sql/rrhh_44_ausentismo_bloques.sql y tenés permiso de Editar en Liquidación?)', 'mal'); }
       finally { b.disabled = false; barraGuardar(); }
     });
-    Promise.all([cargarCfg(), cargarNombres()]).then(async () => {
+    /* Catálogo de conceptos (rrhh_conceptos): dice cuáles son costo, cuáles contribuciones y cuáles no tienen tratamiento. Sin él no se costean las horas trabajadas. */
+    async function cargarCatalogo() {
+      try {
+        const r = await sb.from('rrhh_conceptos').select('nro_concepto,empresa,trata,grupo_sistema,tipo_hora').limit(2000);
+        if (r.error || !r.data) return;
+        const cat = {}; r.data.filter(c => c.empresa !== '4H_OC' || !cat[String(c.nro_concepto)]).forEach(c => { cat[String(c.nro_concepto)] = { trata: c.trata, grupo: c.grupo_sistema, tipoHora: c.tipo_hora }; });
+        est.cat = cat;
+      } catch (e) { /* sin catálogo: no se costean las horas trabajadas */ }
+    }
+    Promise.all([cargarCfg(), cargarNombres(), cargarCatalogo()]).then(async () => {
       const deBase = est.movs.length ? false : await cargarGuardados();
       if (est.movs.length && !deBase) {
         recalcular();

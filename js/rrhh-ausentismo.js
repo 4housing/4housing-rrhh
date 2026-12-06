@@ -167,16 +167,28 @@
     return { personas, meses: [...meses].sort(), sinClasificar, ultimaFecha, mesParcial: ultimaFecha && ultimaFecha < finMes ? ultimaFecha.slice(0, 7) : null, cfg, tieneLiq: false, mesesLiq: [] };
   }
   /** Suma lo liquidado a lo ya calculado: horas de feriado (reales) y costo por novedad. Solo para las personas que ya están en `calc`. Cambia `calc` y lo devuelve. */
-  function aplicarLiquidado(calc, filas, cfg0) {
-    const cfg = cfg0 ? normalizar(cfg0) : calc.cfg, ms = new Set(calc.meses), mesesLiq = new Set(); let usadas = 0;
+  /** cat (opcional): catálogo de conceptos { nro: { trata, grupo, tipoHora } } para costear lo que NO es ausencia: los haberes (horas, extras, antigüedad, presentismo, compensatorios y demás) van a «horas trabajadas», las contribuciones a «cargas», y lo sin tratamiento definido a «sin tratamiento». */
+  function aplicarLiquidado(calc, filas, cfg0, cat) {
+    const cfg = cfg0 ? normalizar(cfg0) : calc.cfg, ms = new Set(calc.meses), mesesLiq = new Set(); let usadas = 0, hayCosto = false;
     for (const f of filas) {
-      const cod = cfg.conceptos[String(f.concepto)]; if (!cod) continue;
+      const cod = cfg.conceptos[String(f.concepto)];
+      if (!cod) {
+        const info = cat && cat[String(f.concepto)], p0 = calc.personas.get(f.legajo); if (!cat || !p0) continue;
+        const x0 = p0.meses[f.ym] || (p0.meses[f.ym] = mesVacio());
+        if (!info) { if (f.importe) x0.impSin = (x0.impSin || 0) + f.importe; ms.add(f.ym); mesesLiq.add(f.ym); continue; }   // concepto que no está en el catálogo
+        if (info.trata === 'costo') {
+          if (info.grupo === 'Contribuciones') x0.impCargas = (x0.impCargas || 0) + f.importe;
+          else { x0.impTrab = (x0.impTrab || 0) + f.importe; if (/^(trabajada|extra50|extra100)$/.test(info.tipoHora || '')) x0.hsLiqTrab = (x0.hsLiqTrab || 0) + f.cantidad; hayCosto = true; }
+          ms.add(f.ym); mesesLiq.add(f.ym);
+        } else if (!info.trata && info.grupo !== 'Retenciones') { x0.impSin = (x0.impSin || 0) + f.importe; ms.add(f.ym); mesesLiq.add(f.ym); }
+        continue;
+      }
       const p = calc.personas.get(f.legajo); if (!p) continue;
       const x = p.meses[f.ym] || (p.meses[f.ym] = mesVacio()), c = codDe(x, cod), rubro = (cfg.novedades[cod] || {}).rubro;
       c.hsLiq += f.cantidad; c.imp += f.importe; usadas++; ms.add(f.ym); mesesLiq.add(f.ym);
       if (rubro === 'fer') { c.hs += f.cantidad; x.feriado += f.cantidad; }
     }
-    calc.meses = [...ms].sort(); calc.mesesLiq = [...mesesLiq].sort(); calc.tieneLiq = mesesLiq.size > 0; calc.usadasLiq = usadas;
+    calc.meses = [...ms].sort(); calc.mesesLiq = [...mesesLiq].sort(); calc.tieneLiq = mesesLiq.size > 0; calc.usadasLiq = usadas; calc.tieneCosto = hayCosto;
     return calc;
   }
 
@@ -229,12 +241,12 @@
   /** Apertura de las horas teóricas (trabajadas + todo lo no trabajado) por rubro y por novedad, con horas liquidadas y costo.
    *  legajo = null → todos los operarios. El % es sobre las horas teóricas y no depende de los tildes; «cuenta» dice si el rubro entra en el % del semáforo. */
   function apertura(calc, desde, hasta, legajo, opt) {
-    const o = opcion(opt), porCod = {}; let trab = 0;
+    const o = opcion(opt), porCod = {}; let trab = 0; const K = { trab: 0, cargas: 0, sin: 0, hsTrab: 0 };
     for (const p of calc.personas.values()) {
       if (legajo != null && p.legajo !== legajo) continue;
       for (const [ym, x] of Object.entries(p.meses)) {
         if (ym < desde || ym > hasta) continue;
-        trab += x.trab;
+        trab += x.trab; K.trab += x.impTrab || 0; K.cargas += x.impCargas || 0; K.sin += x.impSin || 0; K.hsTrab += x.hsLiqTrab || 0;
         for (const [c, v] of Object.entries(x.cod)) { const a = porCod[c] || (porCod[c] = { hs: 0, hsLiq: 0, imp: 0 }); a.hs += v.hs; a.hsLiq += v.hsLiq; a.imp += v.imp; }
       }
     }
@@ -247,13 +259,15 @@
     }
     const den = trab + hsTot, pc = h => (den > 0 ? h / den * 100 : null), pi = i => (impTot > 0 ? i / impTot * 100 : null);
     const cuenta = r => (r === 'vac' || r === 'desc' ? o.prog : r === 'fer' ? o.fer : r === 'art' ? o.art : r === 'inj' || r === 'sinpago' ? o.inj : true);
-    const out = [{ clave: 'trab', rubro: 'trab', etiqueta: 'Horas trabajadas', nivel: 0, hs: r1(trab), hsLiq: 0, imp: 0, pct: pc(trab), pctImp: null, cuenta: true }];
+    const conK = K.trab > 0, pt = i => (conK ? i / K.trab * 100 : null);
+    const out = [{ clave: 'trab', rubro: 'trab', etiqueta: 'Horas trabajadas', nivel: 0, hs: r1(trab), hsLiq: r1(K.hsTrab), imp: K.trab, pct: pc(trab), pctImp: null, pctTrab: null, cuenta: true }];
     for (const r of ORDEN_RUBROS) {
       const a = rubros[r] || { hs: 0, hsLiq: 0, imp: 0, lineas: [] };
-      out.push({ clave: r, rubro: r, etiqueta: RUBROS[r], nivel: 0, hs: r1(a.hs), hsLiq: r1(a.hsLiq), imp: a.imp, pct: pc(a.hs), pctImp: pi(a.imp), cuenta: cuenta(r) });
+      out.push({ clave: r, rubro: r, etiqueta: RUBROS[r], nivel: 0, hs: r1(a.hs), hsLiq: r1(a.hsLiq), imp: a.imp, pct: pc(a.hs), pctImp: pi(a.imp), pctTrab: pt(a.imp), cuenta: cuenta(r) });
       if (a.lineas.length > 1 || (r === 'lic' && a.lineas.length)) for (const l of a.lineas.sort((x, y) => y.hs - x.hs || y.imp - x.imp))
-        out.push({ clave: r + '|' + l.cod, rubro: r, cod: l.cod, etiqueta: (CATALOGO[l.cod] || [l.cod])[0], nivel: 1, hs: r1(l.hs), hsLiq: r1(l.hsLiq), imp: l.imp, pct: pc(l.hs), pctImp: pi(l.imp), cuenta: cuenta(r) });
+        out.push({ clave: r + '|' + l.cod, rubro: r, cod: l.cod, etiqueta: (CATALOGO[l.cod] || [l.cod])[0], nivel: 1, hs: r1(l.hs), hsLiq: r1(l.hsLiq), imp: l.imp, pct: pc(l.hs), pctImp: pi(l.imp), pctTrab: pt(l.imp), cuenta: cuenta(r) });
     }
+    out.costos = { trab: K.trab, aus: impTot, cargas: K.cargas, sin: K.sin, hay: conK };   // para el resumen: lo pagado por horas trabajadas, por ausencias, cargas sociales y lo sin tratamiento
     return out;
   }
   /** Las novedades de una persona con su grupo y las horas que cuentan (para la ficha). Los feriados vienen de lo liquidado y no figuran acá. */
