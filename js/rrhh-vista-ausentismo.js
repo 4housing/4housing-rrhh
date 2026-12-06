@@ -67,6 +67,7 @@
       const ps = new Map([...c.personas].filter(([l]) => { const e = est.padron.get(l); if (e && e.tipo_pago === 'mensualizado' && !e.mensual_desde) return false; return est.filtro === 'todos' || (e && e.activo !== false); }));
       return Object.assign({}, c, { personas: ps });
     };
+    const jornalizadoPadron = l => { const e = est.padron.get(l); return !!(e && e.tipo_pago === 'jornalizado'); };
     const nom = leg => est.nombres.get(leg) || '';
     function recalcular() {
       // quien pasó a mensualizado cuenta como jornalero solo hasta el mes anterior a «mensual desde»
@@ -74,7 +75,8 @@
       const movs = corte.size ? est.movs.filter(m => !(corte.has(m.legajo) && m.fecha >= corte.get(m.legajo))) : est.movs;
       const liq = corte.size ? est.liqFilas.filter(f => !(corte.has(f.legajo) && f.ym >= corte.get(f.legajo).slice(0, 7))) : est.liqFilas;
       est.cfg.horasLegajo = {}; est.padron.forEach((e, l) => { if (Number(e.horas_dia) > 0) est.cfg.horasLegajo[l] = Number(e.horas_dia); });   // media jornada: sus días valen menos horas
-      est.calc = movs.length ? A.calcular(movs, est.cfg) : null;
+      // operario = tuvo horas de jornal (HSTRA) o el padrón lo marca jornalizado (p. ej. quien estuvo todo el período con licencia y no tiene horas)
+      est.calc = movs.length ? A.calcular(movs, est.cfg, { esOperario: (l, tuvo) => tuvo || jornalizadoPadron(l) }) : null;
       if (est.calc && liq.length) A.aplicarLiquidado(est.calc, liq, undefined, est.cat);
       if (est.calc && est.calc.meses.length) {
         const ms = est.calc.meses;
@@ -392,7 +394,7 @@
       if (!est.pendNov && !est.pendLiq) return;
       const b = $('au-guardar-datos'); b.disabled = true; msg('Guardando…');
       try {
-        const ops = new Set(est.movs.filter(m => m.codigo === A.COD_TRAB).map(m => m.legajo)), partes = [];
+        const ops = new Set(est.movs.filter(m => m.codigo === A.COD_TRAB).map(m => m.legajo)), partes = []; est.padron.forEach((e, l) => { if (e.tipo_pago === 'jornalizado') ops.add(l); });
         if (est.pendNov) {
           const filas = est.movs.filter(m => ops.has(m.legajo));
           await guardarBloques('nov', filas.map(m => [m.fecha, m.legajo, m.codigo, m.cantidad])); est.pendNov = false; partes.push(filas.length + ' novedades de ' + ops.size + ' operarios');
