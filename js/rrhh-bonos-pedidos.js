@@ -25,7 +25,7 @@
   };
   const PREFIJO = { montaje: 'BM', posventa: 'BPV' };
 
-  const n = x => { const v = typeof x === 'string' ? Number(x.replace(',', '.')) : x; return typeof v === 'number' && Number.isFinite(v) ? v : null; };
+  const n = x => { if (typeof x === 'string' && x.trim() === '') return null; const v = typeof x === 'string' ? Number(x.replace(',', '.')) : x; return typeof v === 'number' && Number.isFinite(v) ? v : null; };
   const centavos = x => Math.round(x * 100 + (x >= 0 ? 1e-7 : -1e-7)) / 100;     // redondeo a 2 decimales (mitad hacia afuera, como la base)
   const esMedio = x => Math.abs(x * 2 - Math.round(x * 2)) < 1e-9;                 // días en múltiplos de 0,5
   const fechaValida = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s + 'T12:00:00Z')) && new Date(s + 'T12:00:00Z').toISOString().slice(0, 10) === s;

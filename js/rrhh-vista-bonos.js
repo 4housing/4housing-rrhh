@@ -1,7 +1,8 @@
 /* ==========================================================================
    RRHH · pantalla «Bonos», con tres solapas: Bono de Producción, Bono de Montaje y Bono de Postventa. En cada una: bonos de proyecto
    (histórico) por bono, por proyecto y por persona, y lo liquidado por mes.
-   Se monta con RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo }).
+   Se monta con RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo, Pedidos, VistaPedidos }).
+   En Montaje y Postventa suma la vista «Pedidos» (supervisor → RRHH → conformidad): ver js/rrhh-vista-bonos-pedidos.js.
    El libro (BONOS_AAAA-AAAA.xlsx) se lee en el navegador; solo se envían bonos e importes por legajo (sin nombres de personas).
    Ver: sección «costos». Cargar el libro: Editar en «costos». «Liquidado por mes» además pide Ver en «liquidación».
    ========================================================================== */
@@ -28,21 +29,22 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo, Pedidos, VistaPedidos } = ctx;
     titulo('Bonos', 'Bono de Producción, Bono de Montaje y Bono de Postventa: histórico por bono, proyecto y persona, y lo liquidado por mes');
-    if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
-    const puedeEditar = PERM.editar.has('costos'), verLiq = PERM.ver.has('liquidacion');
-    const est = { solapa: 'produccion', vista: 'bono', bonos: [], personas: [], empleados: [], catalogo: [], liq: null, archivo: null, lectura: null };
+    const verHist = PERM.ver.has('costos'), verPed = !!(Pedidos && VistaPedidos) && (PERM.ver.has('bonos_carga') || PERM.ver.has('bonos_autoriza'));
+    if (!verHist && !verPed) { $main.innerHTML = '<div class="empty">Para ver los bonos hace falta permiso de <b>Ver</b> en «Costos» (histórico) o en «bonos_carga» / «bonos_autoriza» (pedidos). Pedíselo a dirección en el portal.</div>'; return; }
+    const puedeEditar = verHist && PERM.editar.has('costos'), verLiq = verHist && PERM.ver.has('liquidacion');
+    const est = { solapa: verHist ? 'produccion' : 'montaje', vista: verHist ? 'bono' : 'pedidos', bonos: [], personas: [], empleados: [], catalogo: [], liq: null, archivo: null, lectura: null };
 
     $main.innerHTML = `
-      <div class="card" id="bn-carga">
+      ${verHist ? `<div class="card" id="bn-carga">
         <div class="card-h"><h3>Cargar el libro de bonos</h3></div>
         <div class="card-b">
           <p class="nota" style="margin-top:0">Elegí <b>BONOS_AAAA-AAAA.xlsx</b>. Se lee en tu navegador (hojas PROYECTOS y PERSONAL) y solo se envían bonos e importes por legajo. Cargarlo de nuevo <b>reemplaza</b> el histórico anterior.</p>
           ${puedeEditar ? '<input type="file" id="bn-archivo" accept=".xlsx,.xls"> <button class="btn" id="bn-importar" type="button" disabled>Importar</button>' : '<div class="est av">Tu usuario puede ver los bonos pero no cargarlos (hace falta Editar en «Costos»).</div>'}
           <div class="est" id="bn-estado" style="margin-top:8px"></div>
         </div>
-      </div>
+      </div>` : ''}
       <div class="barra" id="bn-solapas" role="tablist" aria-label="Tipo de bono"></div>
       <div class="barra" id="bn-tabs" role="tablist"></div>
       <div id="bn-alertas"></div>
@@ -53,9 +55,10 @@
     async function cargar() {
       $('bn-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       try {
+        try { est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento'); } catch (e) { est.empleados = []; }   // para nombres y departamento en los pedidos
+        if (!verHist) { pintarSolapas(); pintarTabs(); pintar(); return; }
         est.bonos = await traerTodo(sb, 'rrhh_bonos', '*');
         est.personas = await traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe');
-        est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
         if (verLiq) {
           est.catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
           const nros = est.catalogo.filter(c => c.empresa === '4H_OC' && c.trata === 'directo_proyecto').map(c => c.nro_concepto);
@@ -76,12 +79,13 @@
       posventa: 'No hay bonos de Posventa en el histórico cargado (se reconocen por el nombre: «Post Venta» o «PV»).',
     };
     function pintarSolapas() {
-      $('bn-solapas').innerHTML = Bonos.SOLAPAS.map(([k, t]) => '<button type="button" role="tab" aria-selected="' + (est.solapa === k) + '" class="btn' + (est.solapa === k ? '' : ' sec') + '" data-s="' + k + '">' + esc(t) + '</button>').join('');
+      $('bn-solapas').innerHTML = Bonos.SOLAPAS.filter(([k]) => verHist || k !== 'produccion').map(([k, t]) => '<button type="button" role="tab" aria-selected="' + (est.solapa === k) + '" class="btn' + (est.solapa === k ? '' : ' sec') + '" data-s="' + k + '">' + esc(t) + '</button>').join('');
     }
 
     function pintarTabs() {
-      const tabs = [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona']].concat(verLiq ? [['liq', 'Liquidado por mes']] : []);
-      $('bn-tabs').innerHTML = tabs.map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + esc(t) + '</button>').join('') + '<span class="sp"></span><button type="button" class="btn" id="bn-export">Exportar a Excel</button>';
+      const hist = verHist ? [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona']].concat(verLiq ? [['liq', 'Liquidado por mes']] : []) : [];
+      const tabs = hist.concat(verPed && est.solapa !== 'produccion' ? [['pedidos', 'Pedidos']] : []);
+      $('bn-tabs').innerHTML = tabs.map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + esc(t) + '</button>').join('') + '<span class="sp"></span>' + (verHist ? '<button type="button" class="btn" id="bn-export">Exportar a Excel</button>' : '');
     }
 
     let grid = null, columnasActuales = [];
@@ -95,6 +99,11 @@
 
     function pintar() {
       $('bn-alertas').innerHTML = '';
+      if (est.vista === 'pedidos') {
+        grid = null; $('bn-nota').textContent = '';
+        VistaPedidos.montar({ sb, el: $('bn-tabla'), esc, PERM, XLSX, Pedidos, Tabla, tipo: est.solapa, empleados: est.empleados, proyectos: est.bonos.map(b => b.proyecto) });
+        return;
+      }
       const dat = Bonos.filtrarPorSolapa(est.bonos, est.personas, est.solapa);
       const nombreSolapa = (Bonos.SOLAPAS.find(x => x[0] === est.solapa) || [])[1] || '';
       if (est.vista !== 'liq' && !est.bonos.length) {
@@ -184,13 +193,16 @@
 
     $('bn-solapas').addEventListener('click', ev => {
       const t = ev.target.closest('[data-s]'); if (!t) return;
-      est.solapa = t.dataset.s; pintarSolapas(); pintar();
+      est.solapa = t.dataset.s;
+      if (est.solapa === 'produccion' && est.vista === 'pedidos') est.vista = 'bono';                     // Producción todavía no tiene pedidos
+      if (est.solapa !== 'produccion' && !verHist) est.vista = 'pedidos';
+      pintarSolapas(); pintarTabs(); pintar();
     });
     $('bn-tabs').addEventListener('click', ev => {
       const t = ev.target.closest('[data-v]'); if (t) { est.vista = t.dataset.v; pintarTabs(); pintar(); return; }
       if (ev.target.closest('#bn-export')) exportar();
     });
-    if (puedeEditar) { $('bn-archivo').addEventListener('change', alElegir); $('bn-importar').addEventListener('click', importar); }
+    if (puedeEditar && $('bn-archivo')) { $('bn-archivo').addEventListener('change', alElegir); $('bn-importar').addEventListener('click', importar); }
     await cargar();
   }
 

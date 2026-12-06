@@ -208,6 +208,8 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-mes-a-mes.js"></script>
 <script src="js/rrhh-vista-mes-a-mes.js"></script>
 <script src="js/rrhh-bonos.js"></script>
+<script src="js/rrhh-bonos-pedidos.js"></script>
+<script src="js/rrhh-vista-bonos-pedidos.js"></script>
 <script src="js/rrhh-vista-bonos.js"></script>
 <script src="js/rrhh-f931-pdf.js"></script>
 <script src="js/rrhh-vista-controles.js"></script>
@@ -262,9 +264,11 @@ function vistaSinSector(perfil){
 // Mismo criterio que la base (rrhh_puede_ver / rrhh_puede_editar): dirección = todo; SIN lista guardada NO se ve nada
 // (son sueldos: el valor por defecto es negar). Solo visión (lector) nunca edita. La base es la que manda; esto solo evita
 // mostrar pantallas que después no se podrían usar.
-const RRHH_SECCIONES = ['liquidacion', 'costos', 'config'];
+const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'bonos_carga', 'bonos_autoriza'];
 const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', bonos: 'costos', controles: 'liquidacion' };
 const PERM = { ver: new Set(), editar: new Set() };
+// «Bonos» la ven quienes tienen el histórico («costos») y también el supervisor («bonos_carga») y RRHH («bonos_autoriza») para los pedidos.
+const puedeVerVista = v => (v === 'bonos' ? ['costos', 'bonos_carga', 'bonos_autoriza'].some(s => PERM.ver.has(s)) : PERM.ver.has(VISTA_SECCION[v]));
 function permisosRrhh(perfil, fila){
   if (perfil.es_direccion) { RRHH_SECCIONES.forEach(x => { PERM.ver.add(x); PERM.editar.add(x); }); return; }
   const pm = (fila && fila.permisos) || {}, cargo = String((fila && fila.cargo) || '').toLowerCase();
@@ -278,8 +282,8 @@ function vistaApp(perfil, cargo, fila){
   $gate.hidden = true; $app.hidden = false;
   document.getElementById('who-nombre').textContent = (perfil.nombre || perfil.email || '') + (cargo ? ' · ' + cargo : '');
   permisosRrhh(perfil, fila);
-  document.querySelectorAll('#nav .navbtn').forEach(b => { b.hidden = !PERM.ver.has(VISTA_SECCION[b.dataset.vista]); });
-  const primera = ['importar', 'costos', 'controles'].find(v => PERM.ver.has(VISTA_SECCION[v]));
+  document.querySelectorAll('#nav .navbtn').forEach(b => { b.hidden = !puedeVerVista(b.dataset.vista); });
+  const primera = ['importar', 'costos', 'controles', 'bonos'].find(puedeVerVista);
   if (!primera) {
     pantallaAcceso('Tu usuario (<b>' + esc(perfil.nombre || perfil.email) + '</b>) tiene acceso a Recursos Humanos pero ninguna sección habilitada.<br><span style="font-size:12px;color:var(--muted)">Pedile a dirección que te tilde las secciones en la pantalla de Usuarios del portal.</span>',
       'Cerrar sesión', salir);
@@ -294,7 +298,7 @@ const VISTAS = {
   importar: vistaImportar,
   costos: () => RRHHVistaCostos.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, Tabla: RRHHTabla, titulo }),
   mesames: () => RRHHVistaMesAMes.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, MesAMes: RRHHMesAMes, Tabla: RRHHTabla, titulo }),
-  bonos: () => RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos: RRHHBonos, Calc: RRHHCalculo, Tabla: RRHHTabla, titulo }),
+  bonos: () => RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos: RRHHBonos, Calc: RRHHCalculo, Tabla: RRHHTabla, titulo, Pedidos: RRHHBonosPedidos, VistaPedidos: RRHHVistaBonosPedidos }),
   controles: () => RRHHVistaControles.montar({ sb, $main, esc, PERM, Calc: RRHHCalculo, F931Pdf: RRHHF931Pdf, cargarPdfJs, titulo }),
 };
 

@@ -14,6 +14,7 @@ Orden: `06_rrhh_reemplazo.sql` → `rrhh_00_sector.sql` (opcional) → `rrhh_01_
 | `rrhh_03_lectura_planificacion.sql` | Función de SOLO LECTURA `rrhh_planificacion_mes('AAAA-MM')`: devuelve en un json el detalle diario, la no disponibilidad, los feriados y la supervisión de planificación. Solo para dirección o quien tenga Ver en «costos». No devuelve costos, presupuestos ni nombres. |
 | `rrhh_04_lineas_propias.sql` | Aguinaldo y bajas como líneas propias. |
 | `rrhh_05_bonos.sql` | Bonos de proyecto (histórico): `rrhh_bonos`, `rrhh_bonos_persona` y `rrhh_importar_bonos()`. Sección «costos». |
+| `rrhh_06_bonos_pedidos.sql` | Flujo de pedidos de Bono de Montaje/Postventa: el supervisor informa, RRHH autoriza y se genera la conformidad. 5 tablas (`rrhh_bono_parametros`, `…_pedidos`, `…_pedido_lineas`, `…_pedido_importes`, `…_pedido_hist`) y funciones `rrhh_bono_enviar/autorizar/rechazar/anular/calcular`. Secciones nuevas `bonos_carga` (supervisor) y `bonos_autoriza` (RRHH); el SQL trae al final un ejemplo para otorgarlas. Correr después de `rrhh_01_tablas.sql`; idempotente. **Correrlo antes de subir el HTML.** |
 
 ## Provisorio — reemplazado, NO volver a correr
 `01_rrhh_esquema.sql`, `02_rrhh_rls.sql`, `03_rrhh_catalogo_seed.sql`, `04_rrhh_importacion.sql`, `05_rrhh_secciones.sql`.

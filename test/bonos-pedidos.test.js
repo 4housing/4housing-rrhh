@@ -85,3 +85,12 @@ test('conformidad: número legible, personas, total y si está completa', () => 
   assert.equal(B.conformidad(ped, ls, []).completa, false);
   assert.equal(B.numeroConformidad('montaje', 12), 'BM-0012'); assert.equal(B.numeroConformidad('montaje', null), '');
 });
+
+test('validarAutorizacion: un BRUTO o SUELDO vacío cuenta como faltante, no como cero', () => {
+  const P = require('../js/rrhh-bonos-pedidos.js');
+  const lineas = [{ legajo: 1 }, { legajo: 2 }];
+  const errs = P.validarAutorizacion(lineas, { 1: { departamento: 'OPE', bruto: '' }, 2: { departamento: 'ADM', bruto: '100', sueldo: '  ' } });
+  assert.equal(errs.length, 2);
+  assert.match(errs[0], /falta el BRUTO/);
+  assert.match(errs[1], /falta el SUELDO/);
+});
