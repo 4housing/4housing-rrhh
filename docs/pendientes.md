@@ -136,6 +136,9 @@ completo NO se versiona porque contiene valores de control de octubre.
 - Montaje = conceptos 55015, 55016, 55025. Posventa = 55020, 55029 (tratamiento `directo_proyecto`, igual que Montaje).
   Falta saber qué concepto(s) de la liquidación son el Bono Producción: mientras tanto lo no discriminado cae en «Otros (sin discriminar)».
 - «Costo por mes» permite incluir o no cada tipo de bono (Montaje / Posventa / Otros).
+- **Solapa Bonos con tres solapas (2026-12):** Bono de Producción, Bono de Montaje y Bono de Postventa; cada una filtra por tipo de bono las vistas por bono, proyecto, persona y «Liquidado por mes».
+  Producción incluye lo «sin discriminar» (hasta ahora todo se llamaba Producción); el histórico del libro solo distingue Posventa por el nombre, así que Montaje se ve por ahora en «Liquidado por mes».
+  Producción también va a cubrir los días trabajados de sábado, domingo y feriado y el bono por resultado (porcentaje de la venta en varios meses): falta definir cómo se completa cada uno.
 - Solapa **Bonos** (pendiente): histórico desde BONOS_2025-2026.xlsx y los archivos por proyecto (n° 43, 44…), más lo liquidado.
   A futuro, al importar conceptos de bono la app pregunta a qué proyecto corresponde: se propone uno con el total liquidado (editable),
   un **+** agrega otro proyecto con su importe, y la suma tiene que coincidir con lo liquidado. Requiere tablas nuevas (SQL aparte).

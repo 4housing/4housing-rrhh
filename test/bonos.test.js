@@ -75,3 +75,29 @@ test('lo liquidado por mes: solo conceptos OC de bono de proyecto, abiertos por 
   const r = B.liquidadoPorMes(filas, cat, tipo);
   assert.deepEqual(r.map(x => [x.periodo, x.montaje, x.posventa, x.total, x.personas]), [['2026-09', 100, 40, 140, 2], ['2026-10', 5, 0, 5, 1]]);
 });
+
+test('solapas: Producción incluye lo sin discriminar; Montaje y Posventa filtran por tipo; las personas siguen a sus bonos', () => {
+  const bonos = [{ num_bono: 1, tipo: 'sin_discriminar' }, { num_bono: 2, tipo: 'produccion' }, { num_bono: 3, tipo: 'montaje' }, { num_bono: 4, tipo: 'posventa' }, { num_bono: 5 }];
+  const personas = [{ num_bono: 1, legajo: 7, importe: 1 }, { num_bono: 3, legajo: 7, importe: 2 }, { num_bono: 4, legajo: 8, importe: 3 }, { num_bono: 5, legajo: 9, importe: 4 }];
+  const prod = B.filtrarPorSolapa(bonos, personas, 'produccion');
+  assert.deepEqual(prod.bonos.map(b => b.num_bono), [1, 2, 5]);            // un bono sin tipo cuenta como sin discriminar
+  assert.deepEqual(prod.personas.map(p => p.legajo), [7, 9]);
+  assert.deepEqual(B.filtrarPorSolapa(bonos, personas, 'montaje').personas.map(p => p.importe), [2]);
+  assert.deepEqual(B.filtrarPorSolapa(bonos, personas, 'posventa').bonos.map(b => b.num_bono), [4]);
+  assert.equal(B.filtrarPorSolapa(bonos, personas, 'otra').bonos.length, 5);   // solapa desconocida: no filtra
+  assert.deepEqual(B.SOLAPAS.map(s => s[1]), ['Bono de Producción', 'Bono de Montaje', 'Bono de Postventa']);
+});
+
+test('solapas: lo liquidado por mes se separa por tipo (Producción = otros) con sus personas', () => {
+  const cat = [{ nro_concepto: '1', empresa: '4H_OC', trata: 'directo_proyecto', descripcion: 'Bono Montaje - X' },
+               { nro_concepto: '2', empresa: '4H_OC', trata: 'directo_proyecto', descripcion: 'Bono Posventa - X' },
+               { nro_concepto: '4', empresa: '4H_OC', trata: 'directo_proyecto', descripcion: 'Otro bono' }];
+  const tipo = c => (/posventa/i.test(c.descripcion) ? 'posventa' : /montaje/i.test(c.descripcion) ? 'montaje' : 'otro');
+  const filas = [{ periodo: '2026-09', empresa: '4H_OC', legajo: 1, nro_concepto: '1', importe: 100 }, { periodo: '2026-09', empresa: '4H_OC', legajo: 2, nro_concepto: '1', importe: 50 },
+                 { periodo: '2026-09', empresa: '4H_OC', legajo: 2, nro_concepto: '2', importe: 40 }, { periodo: '2026-10', empresa: '4H_OC', legajo: 3, nro_concepto: '4', importe: 7 }];
+  const mes = B.liquidadoPorMes(filas, cat, tipo);
+  assert.deepEqual(B.liquidadoDeSolapa(mes, 'montaje'), [{ periodo: '2026-09', importe: 150, personas: 2 }]);
+  assert.deepEqual(B.liquidadoDeSolapa(mes, 'posventa'), [{ periodo: '2026-09', importe: 40, personas: 1 }]);
+  assert.deepEqual(B.liquidadoDeSolapa(mes, 'produccion'), [{ periodo: '2026-10', importe: 7, personas: 1 }]);
+  assert.deepEqual(B.liquidadoDeSolapa(mes, 'xxx'), []);
+});

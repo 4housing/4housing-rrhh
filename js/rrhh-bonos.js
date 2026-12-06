@@ -130,12 +130,34 @@
     for (const f of filas || []) {
       const c = cat.get(String(f.nro_concepto) + '|' + f.empresa);
       if (!c || f.empresa !== '4H_OC' || c.trata !== 'directo_proyecto') continue;
-      const r = m.get(f.periodo) || { periodo: f.periodo, montaje: 0, posventa: 0, otro: 0, personas: new Set() };
-      r[tipoBono(c)] += cent(f.importe); r.personas.add(f.legajo); m.set(f.periodo, r);
+      const r = m.get(f.periodo) || { periodo: f.periodo, montaje: 0, posventa: 0, otro: 0, personas: new Set(), pt: { montaje: new Set(), posventa: new Set(), otro: new Set() } };
+      const t = tipoBono(c); r[t] += cent(f.importe); r.personas.add(f.legajo); r.pt[t].add(f.legajo); m.set(f.periodo, r);
     }
     return [...m.values()].sort((a, b) => (a.periodo < b.periodo ? -1 : 1)).map(r => ({ periodo: r.periodo, montaje: r.montaje / 100, posventa: r.posventa / 100, otro: r.otro / 100,
-      total: (r.montaje + r.posventa + r.otro) / 100, personas: r.personas.size }));
+      total: (r.montaje + r.posventa + r.otro) / 100, personas: r.personas.size,
+      personasTipo: { montaje: r.pt.montaje.size, posventa: r.pt.posventa.size, otro: r.pt.otro.size } }));
   }
 
-  return { parseLibro, detallePersonas, resumenProyectos, liquidadoPorMes, tipoDe, periodoDe, TIPOS };
+  /** Las tres solapas de Bonos. «Producción» incluye lo sin discriminar: hasta ahora todo se llamaba Producción. */
+  const SOLAPAS = [['produccion', 'Bono de Producción'], ['montaje', 'Bono de Montaje'], ['posventa', 'Bono de Postventa']];
+  const TIPOS_DE_SOLAPA = { produccion: ['produccion', 'sin_discriminar'], montaje: ['montaje'], posventa: ['posventa'] };
+
+  /** Deja solo los bonos de la solapa y las personas de esos bonos. Una solapa desconocida no filtra nada. */
+  function filtrarPorSolapa(bonos, personas, solapa) {
+    const tipos = TIPOS_DE_SOLAPA[solapa];
+    if (!tipos) return { bonos: bonos || [], personas: personas || [] };
+    const bs = (bonos || []).filter(b => tipos.includes(b.tipo || 'sin_discriminar'));
+    const nros = new Set(bs.map(b => b.num_bono));
+    return { bonos: bs, personas: (personas || []).filter(p => nros.has(p.num_bono)) };
+  }
+
+  /** De lo liquidado por mes (liquidadoPorMes), lo que corresponde a la solapa: Producción = «otros (sin discriminar)». */
+  function liquidadoDeSolapa(filasMes, solapa) {
+    const k = solapa === 'produccion' ? 'otro' : solapa;
+    if (!['otro', 'montaje', 'posventa'].includes(k)) return [];
+    return (filasMes || []).map(f => ({ periodo: f.periodo, importe: f[k] || 0, personas: (f.personasTipo && f.personasTipo[k]) || 0 }))
+      .filter(f => f.importe !== 0 || f.personas > 0);
+  }
+
+  return { parseLibro, detallePersonas, resumenProyectos, liquidadoPorMes, filtrarPorSolapa, liquidadoDeSolapa, tipoDe, periodoDe, TIPOS, SOLAPAS, TIPOS_DE_SOLAPA };
 });
