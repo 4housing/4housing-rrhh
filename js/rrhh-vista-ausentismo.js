@@ -310,15 +310,23 @@
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.hoja); XLSX.writeFile(wb, 'ausentismo_' + (est.tab === 'mes' ? 'por_mes' : est.tab === 'apertura' ? 'apertura' : 'por_persona') + '.xlsx');
     });
     const uuid = () => ((self.crypto && self.crypto.randomUUID) ? self.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.random() * 16 | 0; return (c === 'x' ? n : (n & 3 | 8)).toString(16); }));
+    /* Lee toda la tabla. Pide la primera página con el total y baja el resto en paralelo (si la base entrega menos de 1000 por pedido o no informa el total, sigue página por página). */
     async function leerTabla(tabla, cols) {
-      const rows = []; let desde = 0;
-      for (;;) {                                                                       // se sigue hasta que una página venga vacía (si la base entrega menos de 1000 por pedido, igual se lee todo)
-        const q = await sb.from(tabla).select(cols).order('id', { ascending: true }).range(desde, desde + 999);
-        if (q.error) throw new Error(tabla + ': ' + q.error.message);
+      const pag = (d) => sb.from(tabla).select(cols, { count: 'exact' }).order('id', { ascending: true }).range(d, d + 999);
+      const p0 = await pag(0); if (p0.error) throw new Error(tabla + ': ' + p0.error.message);
+      const rows = (p0.data || []).slice(), total = typeof p0.count === 'number' ? p0.count : null;
+      if (total != null && rows.length === 1000 && total > 1000) {
+        const resto = await Promise.all(Array.from({ length: Math.ceil((total - 1000) / 1000) }, (_, k) => pag(1000 * (k + 1))));
+        for (const r of resto) { if (r.error) throw new Error(tabla + ': ' + r.error.message); rows.push(...(r.data || [])); }
+      }
+      let desde = rows.length;
+      while (rows.length && (total == null || rows.length < total)) {                  // lo que falte (o todo, si no hay total) página por página, hasta una vacía
+        const q = await pag(desde); if (q.error) throw new Error(tabla + ': ' + q.error.message);
         if (!q.data || !q.data.length) break;
-        rows.push(...q.data); desde += q.data.length;
+        rows.push(...q.data); desde = rows.length;
         if (desde > 400000) throw new Error(tabla + ': demasiadas filas');
       }
+      if (total != null && rows.length !== total) throw new Error(tabla + ': lectura incompleta (' + rows.length + ' de ' + total + ')');
       return rows;
     }
     async function cargarGuardados() {
