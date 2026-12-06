@@ -26,7 +26,7 @@
     titulo('Ausentismo', 'Semáforo de ausencias de operarios jornalizados (en horas) y su costo');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver el ausentismo hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
-    const est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null };
+    const est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null, padron: new Map(), filtro: 'activos' };
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra"><label>1) Excel «Novedades registradas» de Delta<input type="file" id="au-file" accept=".xlsx,.xls"></label>'
       + '<label>2) Excel «Resumen de conceptos liquidados» (opcional: feriados y costo)<input type="file" id="au-file2" accept=".xlsx,.xls"></label></div>'
@@ -50,8 +50,18 @@
       est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados;
     }
     async function cargarNombres() {
-      try { const r = await sb.from('rrhh_empleados').select('legajo,nombre').limit(2000); if (!r.error) est.nombres = new Map((r.data || []).map(e => [e.legajo, e.nombre])); } catch (e) { /* sin padrón: se muestra solo el legajo */ }
+      try {
+        let r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo').limit(2000);
+        if (r.error) r = await sb.from('rrhh_empleados').select('legajo,nombre').limit(2000);
+        if (!r.error) { est.nombres = new Map((r.data || []).map(e => [e.legajo, e.nombre])); est.padron = new Map((r.data || []).map(e => [e.legajo, e])); }
+      } catch (e) { /* sin padrón: se muestra solo el legajo y no se puede filtrar */ }
     }
+    /* Vista filtrada: fuera los mensualizados (según el padrón) y, por defecto, solo legajos activos. Sin padrón cargado no se filtra nada. */
+    const vista = () => {
+      const c = est.calc; if (!c || !est.padron.size) return c;
+      const ps = new Map([...c.personas].filter(([l]) => { const e = est.padron.get(l); if (e && e.tipo_pago === 'mensualizado') return false; return est.filtro === 'todos' || (e && e.activo !== false); }));
+      return Object.assign({}, c, { personas: ps });
+    };
     const nom = leg => est.nombres.get(leg) || '';
     function recalcular() {
       est.calc = est.movs.length ? A.calcular(est.movs, est.cfg) : null;
@@ -70,12 +80,14 @@
       if (est.tab === 'glosario' || !est.calc) { el.innerHTML = ''; return; }
       const opts = v => est.calc.meses.map(m => '<option value="' + m + '"' + (m === v ? ' selected' : '') + '>' + MESES[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4) + '</option>').join('');
       const tieneLiq = est.calc.tieneLiq;
-      const personas = est.tab === 'apertura' ? '<label>Persona <select id="au-per"><option value="">Todos los operarios</option>' + [...est.calc.personas.keys()].sort((a, b) => a - b).map(l => '<option value="' + l + '"' + (est.persona === l ? ' selected' : '') + '>' + l + ' · ' + esc(corto(nom(l)) || 'sin padrón') + '</option>').join('') + '</select></label>' : '';
-      el.innerHTML = '<label>Desde <select id="au-d">' + opts(est.desde) + '</select></label><label>Hasta <select id="au-h">' + opts(est.hasta) + '</select></label>' + personas
+      const personas = est.tab === 'apertura' ? '<label>Persona <select id="au-per"><option value="">Todos los operarios</option>' + [...vista().personas.keys()].sort((a, b) => a - b).map(l => '<option value="' + l + '"' + (est.persona === l ? ' selected' : '') + '>' + l + ' · ' + esc(corto(nom(l)) || 'sin padrón') + '</option>').join('') + '</select></label>' : '';
+      const filtroSel = est.padron.size ? '<label>Legajos <select id="au-fil"><option value="activos"' + (est.filtro === 'activos' ? ' selected' : '') + '>Solo activos</option><option value="todos"' + (est.filtro === 'todos' ? ' selected' : '') + '>Todos (incluye bajas)</option></select></label>' : '';
+      el.innerHTML = filtroSel + '<label>Desde <select id="au-d">' + opts(est.desde) + '</select></label><label>Hasta <select id="au-h">' + opts(est.hasta) + '</select></label>' + personas
         + (est.tab === 'apertura' ? '' : '<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-prog"' + (est.prog ? ' checked' : '') + '> Incluir vacaciones y descanso</label>'
           + '<label style="display:flex;align-items:center;gap:6px"' + (tieneLiq ? '' : ' title="Subí el resumen de conceptos liquidados para tener las horas de feriado"') + '><input type="checkbox" id="au-fer"' + (est.fer && tieneLiq ? ' checked' : '') + (tieneLiq ? '' : ' disabled') + '> Incluir feriados</label>');
       $('au-d').addEventListener('change', ev => { est.desde = ev.target.value; if (est.hasta < est.desde) est.hasta = est.desde; est.ficha = null; pintar(); });
       $('au-h').addEventListener('change', ev => { est.hasta = ev.target.value; if (est.hasta < est.desde) est.desde = est.hasta; est.ficha = null; pintar(); });
+      if ($('au-fil')) $('au-fil').addEventListener('change', ev => { est.filtro = ev.target.value; est.persona = null; est.ficha = null; pintar(); });
       if ($('au-prog')) $('au-prog').addEventListener('change', ev => { est.prog = ev.target.checked; pintar(); });
       if ($('au-fer')) $('au-fer').addEventListener('change', ev => { est.fer = ev.target.checked; pintar(); });
       if ($('au-per')) $('au-per').addEventListener('change', ev => { est.persona = ev.target.value ? Number(ev.target.value) : null; pintar(); });
@@ -89,7 +101,7 @@
 
     /* ---------- columnas ---------- */
     const num = (k, titulo, min) => ({ k, titulo, tipo: 'n', cls: 'der', fijo: true, min: min || 46, texto: f => h1(f[k]), valor: f => f[k] });
-    const colsHoras = () => [num('trab', 'Hs\ntrab.'), num('empresa', 'Pag.\nemp.'), num('art', 'Pag.\nART'), num('sinpago', 'No\npag.'), num('programada', 'Vac.\ny des.' + (est.prog ? '' : ' *')), num('feriado', 'Feri-\nados' + (opt().fer ? '' : ' *'))];
+    const colsHoras = () => [num('trab', 'Hs\ntrab.'), num('empresa', 'Lic.\nemp.'), num('art', 'Lic.\nART'), num('sinpago', 'Aus.\ninj.'), num('programada', 'Vac. y\ndesc.' + (est.prog ? '' : ' *')), num('feriado', 'Feri-\nados' + (opt().fer ? '' : ' *'))];
     const colPct = (k, titulo, min) => ({ k, titulo, tipo: 'n', cls: 'der', fijo: true, min: min || 50, texto: f => pc(f[k]), valor: f => (f[k] == null ? -1 : f[k]),
       html: f => (f[k] == null ? '–' : '<span style="color:' + SEM[sem(f[k])][2] + ';font-weight:700">' + esc(pc(f[k])) + '</span>') });
     const colSem = k => ({ k: k + 'S', titulo: 'Sem.', cls: 'izq', fijo: true, min: 48, texto: f => SEM[sem(f[k])][0], html: f => pill(sem(f[k]), true) });
@@ -98,7 +110,7 @@
     const pieCosto = rows => (est.calc.tieneLiq ? miles(rows.reduce((a, f) => a + f.imp, 0)) : '–');
 
     function pintarMes() {
-      const filas = A.porMes(est.calc, est.desde, est.hasta, opt()); est.hoja = 'Por mes';
+      const filas = A.porMes(vista(), est.desde, est.hasta, opt()); est.hoja = 'Por mes';
       est.cols = [{ k: 'ym', titulo: 'Mes', cls: 'izq', sticky: true, fijo: true, min: 74, texto: f => mmyy(f.ym) + (f.parcial ? ' (parc.)' : ''), valor: f => f.ym },
         { k: 'personas', titulo: 'Ope-\nr.', tipo: 'n', cls: 'der', fijo: true, min: 38, texto: f => String(f.personas), valor: f => f.personas },
         ...colsHoras(), colPct('pct', '% aus.', 56), colSem('pct'), colCosto()];
@@ -113,9 +125,9 @@
     }
 
     function pintarPersona() {
-      const filas = A.porPersona(est.calc, est.desde, est.hasta, opt()); est.hoja = 'Por persona';
+      const filas = A.porPersona(vista(), est.desde, est.hasta, opt()); est.hoja = 'Por persona';
       est.cols = [{ k: 'acc', titulo: '', cls: 'izq', min: 34, fijo: true, texto: () => '', html: f => '<button type="button" class="btn-mini" data-fi="' + f.legajo + '" title="Ver la ficha de esta persona">▸</button>' },
-        { k: 'persona', titulo: 'Leg. y persona', cls: 'izq', sticky: true, fijo: true, min: 100, texto: f => f.legajo + ' ' + corto(nom(f.legajo)), html: f => '<span title="' + esc(nom(f.legajo)) + '"><b>' + f.legajo + '</b> ' + esc(corto(nom(f.legajo)) || '(sin padrón)') + '</span>' },
+        { k: 'persona', titulo: 'Leg. y persona', cls: 'izq', sticky: true, fijo: true, min: 96, texto: f => f.legajo + ' ' + corto(nom(f.legajo)), html: f => '<span title="' + esc(nom(f.legajo)) + '"><b>' + f.legajo + '</b> ' + esc(corto(nom(f.legajo)) || '(sin padrón)') + '</span>' },
         ...colsHoras(), colPct('pct', '% per.', 50), colSem('pct'), colPct('pct3', '% últ.\n3 m.', 50), colCosto()];
       est.grid = Tabla.crear({ el: $('au-cont'), id: 'ausentismo-persona-v2', columnas: est.cols, esc, compacta: true,
         pie: rows => { const x = sumas(rows); return ['', 'TOTAL · ' + rows.length, h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', '', pieCosto(rows)]; } });
@@ -126,7 +138,7 @@
     }
 
     function pintarApertura() {
-      const filas = A.apertura(est.calc, est.desde, est.hasta, est.persona, opt()); est.hoja = 'Apertura';
+      const filas = A.apertura(vista(), est.desde, est.hasta, est.persona, opt()); est.hoja = 'Apertura';
       const conLiq = est.calc.tieneLiq, num2 = (k, t, min, f) => ({ k, titulo: t, tipo: 'n', cls: 'der', fijo: true, min, texto: f, valor: r => (r[k] == null ? -1 : r[k]) });
       est.cols = [{ k: 'etiqueta', titulo: 'Motivo', cls: 'izq', sticky: true, fijo: true, min: 190, texto: f => (f.nivel ? '   ↳ ' : '') + f.etiqueta, html: f => (f.nivel ? '<span style="color:var(--muted)">&nbsp;&nbsp;↳ ' + esc(f.etiqueta) + '</span>' : '<b>' + esc(f.etiqueta) + '</b>'), valor: f => f.clave },
         num2('hs', 'Horas', 56, f => h1(f.hs)), num2('pct', '% de las\nhs teóricas', 70, f => pc(f.pct)), num2('hsLiq', 'Hs\nliquidadas', 64, f => (conLiq && f.rubro !== 'trab' ? h1(f.hsLiq) : '–')),
@@ -150,7 +162,7 @@
         + (est.calc.tieneLiq ? ' · costo ' + esc(pesos(tot.imp)) : '') + '.</p>'
         + '<div id="au-f-meses"></div><p class="nota" style="margin:10px 0 4px"><b>Novedades de ausencia del período</b> (las horas ya están convertidas: los días se pasan a lunes-viernes × ' + est.cfg.horasDia + ' hs; los feriados vienen de lo liquidado y no figuran acá)</p><div id="au-f-det"></div></div></div>';
       const num2 = (k, t) => ({ k, titulo: t, tipo: 'n', cls: 'der', fijo: true, min: 46, texto: f => h1(f[k]), valor: f => f[k] });
-      const cm = [{ k: 'ym', titulo: 'Mes', cls: 'izq', fijo: true, min: 98, texto: f => mmyy(f.ym) + (f.ym === est.calc.mesParcial ? ' (parc.)' : ''), valor: f => f.ym }, num2('trab', 'Hs\ntrab.'), num2('empresa', 'Pag.\nemp.'), num2('art', 'Pag.\nART'), num2('sinpago', 'No\npag.'), num2('programada', 'Vac.\ny des.'), num2('feriado', 'Feri-\nados'),
+      const cm = [{ k: 'ym', titulo: 'Mes', cls: 'izq', fijo: true, min: 98, texto: f => mmyy(f.ym) + (f.ym === est.calc.mesParcial ? ' (parc.)' : ''), valor: f => f.ym }, num2('trab', 'Hs\ntrab.'), num2('empresa', 'Lic.\nemp.'), num2('art', 'Lic.\nART'), num2('sinpago', 'Aus.\ninj.'), num2('programada', 'Vac. y\ndesc.'), num2('feriado', 'Feri-\nados'),
         colPct('pct', '% aus.', 56), colSem('pct'), colCosto()];
       Tabla.crear({ el: $('au-f-meses'), id: 'ausentismo-ficha-meses-v2', columnas: cm, esc, compacta: true }).render(meses);
       const cd = [{ k: 'fecha', titulo: 'Fecha', cls: 'izq', fijo: true, min: 80, texto: f => dmy(f.fecha), valor: f => f.fecha },
