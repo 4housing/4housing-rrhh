@@ -152,14 +152,18 @@
 
     function pintarPersona() {
       const filas = A.porPersona(vista(), est.desde, est.hasta, opt()); est.hoja = 'Por persona';
+      // el otro % (con o sin injustificadas y no pagadas), para verlos lado a lado en pantalla ancha
+      const otro = new Map(A.porPersona(vista(), est.desde, est.hasta, Object.assign({}, opt(), { inj: !est.inj })).map(r => [r.legajo, r.pct]));
+      filas.forEach(f => { f.pctOtro = otro.has(f.legajo) ? otro.get(f.legajo) : null; });
       const largas = A.licenciasLargas(est.movs, est.cfg, est.desde, est.hasta); filas.forEach(f => { const l = largas.get(f.legajo); f.largaDias = l ? l.dias : 0; f.largaTxt = l ? l.motivo + ' del ' + dmy(l.desde) + ' al ' + dmy(l.hasta) + ' (' + l.dias + ' días corridos)' : ''; });
       est.cols = fit([{ k: 'acc', titulo: '', cls: 'izq', min: 34, fijo: true, texto: () => '', html: f => '<button type="button" class="btn-mini" data-fi="' + f.legajo + '" title="Ver la ficha de esta persona">▸</button>' },
         { k: 'persona', titulo: 'Leg. y persona', cls: 'izq', sticky: true, fijo: true, min: 86, texto: f => f.legajo + ' ' + corto(nom(f.legajo)), html: f => '<span title="' + esc(nom(f.legajo)) + '"><b>' + f.legajo + '</b> ' + esc(corto(nom(f.legajo)) || '(sin padrón)') + '</span>' },
         ...colsHoras(), colPct('pct', '% per.', 50), colSem('pct'),
         { k: 'largaDias', titulo: 'Lic.\nlarga', tipo: 'n', cls: 'der', fijo: true, min: 46, texto: f => (f.largaDias ? f.largaDias + ' d' : ''), valor: f => f.largaDias, html: f => (f.largaDias ? '<span title="' + esc(f.largaTxt) + '" style="background:#fde8d0;color:#8a4a00;padding:1px 5px;border-radius:4px;font-weight:600">' + f.largaDias + ' d</span>' : '') },
+        ...(ancha() ? [{ k: 'pctOtro', titulo: est.inj ? '% solo\npagado' : '% total\n(c/ inj.)', tipo: 'n', cls: 'der', fijo: true, min: 56, texto: f => pc(f.pctOtro), valor: f => (f.pctOtro == null ? -1 : f.pctOtro) }] : []),
         ...(ancha() ? [colPct('pct3', '% últ.\n3 m.', 50)] : []), colCosto()]);   // en tablet no entra: «% últimos 3 meses» solo en pantalla ancha
-      est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-persona-v3'), columnas: est.cols, esc, compacta: true,
-        pie: rows => { const x = sumas(rows); return ['', 'TOTAL · ' + rows.length, h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', '', ...(ancha() ? [''] : []), pieCosto(rows)]; } });
+      est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-persona-v4'), columnas: est.cols, esc, compacta: true,
+        pie: rows => { const x = sumas(rows); return ['', 'TOTAL · ' + rows.length, h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', '', ...(ancha() ? ['', ''] : []), pieCosto(rows)]; } });
       est.grid.render(filas);
       const cnt = { verde: 0, amarillo: 0, rojo: 0, sin: 0, larga: 0 }; filas.forEach(f => { cnt[semF(f, 'pct')]++; });
       $('au-resumen').innerHTML = '<b>' + filas.length + '</b> operarios · verde: ' + cnt.verde + ' · amarillo: ' + cnt.amarillo + ' · rojo: ' + cnt.rojo + (cnt.larga ? ' · gris (licencia larga): ' + cnt.larga : '') + '<br>' + esc(umbralTxt())

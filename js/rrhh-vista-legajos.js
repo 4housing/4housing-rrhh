@@ -117,7 +117,7 @@
         const { data, error } = await sb.from('rrhh_empleados').update({ alta_original: ao, ultima_alta: ua, fecha_egreso: eg, alta_ajustada_por: est.uid, alta_ajustada_en: new Date().toISOString(), tipo_pago: $('lg-tp').value || null, ...(est.hayHoras && $('lg-hd') ? { horas_dia: ($('lg-hd').value ? Number($('lg-hd').value) : null) } : {}), ...(est.hayMensual && $('lg-md') ? { mensual_desde: $('lg-md').value || null } : {}), ...(est.hayGrupo && $('lg-gr') ? { grupo: $('lg-gr').value || null } : {}) }).eq('legajo', est.abierto).select();
         if (error) throw new Error(error.message);
         const i = est.filas.findIndex(x => x.legajo === est.abierto); if (i >= 0 && data[0]) est.filas[i] = data[0];
-        if (T && data[0]) { const av = await T.registrar(sb, est.abierto, T.cambiosEdicion(antes, data[0], ['alta_original', 'ultima_alta', 'fecha_egreso', 'grupo']), 'Manual (Legajos)'); if (av) alert(av); }
+        if (T && data[0]) { const av = await T.registrar(sb, est.abierto, T.cambiosEdicion(antes, data[0], ['alta_original', 'ultima_alta', 'fecha_egreso', 'grupo', 'tipo_pago', 'mensual_desde', 'horas_dia']), 'Manual (Legajos)'); if (av) alert(av); }
         est.abierto = null; $('lg-panel').innerHTML = ''; pintar();
       } catch (e) { falla('No se pudo guardar: ' + e.message); b.disabled = false; }
     });
@@ -130,7 +130,7 @@
 
     // ---- actualizar desde el export de Legajos de Tango + historial ----
     const fe = x => (x ? dmy(x) : '—');
-    function valTxt(campo, v) { if (v == null || v === '') return '—'; return /alta|egreso/.test(campo) ? fe(v) : String(v); }
+    function valTxt(campo, v) { if (v == null || v === '') return '—'; return /alta|egreso|desde/.test(campo) ? fe(v) : String(v); }
     if ($('lg-tg')) {
       $('lg-tg').addEventListener('click', () => { $('lg-tg-f').value = ''; $('lg-tg-f').click(); });
       $('lg-tg-f').addEventListener('change', async ev => {
