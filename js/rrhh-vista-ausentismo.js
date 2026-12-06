@@ -116,9 +116,9 @@
       if (!est.cat) return '<br><b>Costo de las horas trabajadas:</b> no disponible (no pude leer el catálogo de conceptos, ¿tenés permiso para verlo?).';
       if (!k.hay) return '<br><b>Costo de las horas trabajadas:</b> para verlo, subí de nuevo el «Resumen de conceptos liquidados» y tocá «Guardar lo cargado» (lo guardado hasta ahora solo trae los conceptos de ausencia).';
       const tot = k.trab + k.aus;
-      return '<br><b>Costo de las horas trabajadas</b> (horas, extras, antigüedad, presentismo, compensatorios y demás haberes que no son ausencia): <b>' + pesos(k.trab) + '</b>. <b>Costo de las ausencias:</b> <b>' + pesos(k.aus) + '</b> = ' + pc(k.aus / k.trab * 100) + ' sobre lo pagado por horas trabajadas. <b>Total haberes:</b> ' + pesos(tot) + '.'
-        + '<br><b>Cargas sociales</b> (aparte, no están en el total de haberes): ' + pesos(k.cargas) + (tot > 0 ? ' = ' + pc(k.cargas / tot * 100) + ' de los haberes' : '') + '.'
-        + (k.sin ? '<br><b>No incluido por no tener tratamiento definido en el catálogo</b> (SAC, indemnizaciones, vacaciones no gozadas u otros): ' + pesos(k.sin) + '.' : '');
+      return '<br><b>Costo de las horas trabajadas</b> (horas, extras, antigüedad, presentismo, compensatorios y demás haberes que no son ausencia): <b>' + pesos(k.trab) + '</b>. <b>Costo de las ausencias:</b> <b>' + pesos(k.aus) + '</b> = ' + pc(k.aus / k.trab * 100) + ' sobre lo pagado por horas trabajadas.'
+        + '<br><b>TOTAL del mes</b> = haberes (trabajadas + ausencias) + cargas sociales + SAC + indemnizaciones + adelantos de sueldo (neto: adelanto menos su descuento, que se compensan en el tiempo) + lo que el catálogo no clasifica (vacaciones no gozadas, gratificaciones y conceptos nuevos). No incluye las retenciones al empleado. Es lo que se compara con lo gastado.'
+        + '<br>Solo cuentan los operarios jornalizados que figuran en esta pantalla: si hay personas liquidadas fuera de ella (por ejemplo un legajo dado de baja del padrón), el total queda por debajo de la liquidación completa.';
     };
     const notaCosto = () => (est.calc && est.calc.tieneLiq ? '<br>Costo = lo liquidado en blanco (no incluye efectivo). Se liquidan 7 días por semana en vacaciones y licencias, por eso las horas liquidadas pueden ser más que las que cuentan para el %.'
       : '<br>Sin el resumen de conceptos liquidados no hay feriados ni costo.');
@@ -193,9 +193,10 @@
           const r = rows.filter(f => f.nivel === 0 && f.rubro !== 'trab'), t = rows.find(f => f.rubro === 'trab'), sm = k => r.reduce((a, f) => a + (f[k] || 0), 0);
           const aus = ['TOTAL ausencias', h1(sm('hs')), pc(sm('pct')), conLiq ? h1(sm('hsLiq')) : '–', conLiq ? pesos(sm('imp')) : '–', hayK ? pc(sm('pctImp')) : '', ...(hayK ? [pc(sm('pctTrab'))] : []), ''];
           if (!hayK || !t) return aus;
-          const K = filas.costos, tot = t.imp + sm('imp');   // haberes de lo filtrado; las cargas son de todo el período (no se abren por motivo)
+          const K = filas.costos, tot = t.imp + sm('imp'), mes = tot + K.cargas + K.sac + K.indem + K.adel + K.sin;   // haberes de lo filtrado; lo demás es de todo el período (no se abre por motivo)
+          const fila = (et, imp) => [et, '', '', '', pesos(imp), '', '', ''];
           return [aus, ['TOTAL haberes (nómina)', h1(t.hs + sm('hs')), '100,0 %', h1(t.hsLiq + sm('hsLiq')), pesos(tot), '100,0 %', '', ''],
-            ['Cargas sociales (aparte)', '', '', '', pesos(K.cargas), '', '', ''], ['TOTAL con cargas sociales', '', '', '', pesos(tot + K.cargas), '', '', '']];
+            fila('Cargas sociales', K.cargas), fila('SAC', K.sac), fila('Indemnizaciones', K.indem), ...(K.adel ? [fila('Adelantos de sueldo (neto)', K.adel)] : []), ...(K.sin ? [fila('Otros sin tratamiento', K.sin)] : []), fila('TOTAL del mes', mes)];
         } });
       est.grid.render(filas);
       const quien = est.persona == null ? 'todos los operarios' : (nom(est.persona) || 'legajo ' + est.persona);
@@ -407,9 +408,9 @@
     /* Catálogo de conceptos (rrhh_conceptos): dice cuáles son costo, cuáles contribuciones y cuáles no tienen tratamiento. Sin él no se costean las horas trabajadas. */
     async function cargarCatalogo() {
       try {
-        const r = await sb.from('rrhh_conceptos').select('nro_concepto,empresa,trata,grupo_sistema,tipo_hora').limit(2000);
+        const r = await sb.from('rrhh_conceptos').select('nro_concepto,empresa,descripcion,agrupador,trata,grupo_sistema,tipo_hora').limit(2000);
         if (r.error || !r.data) return;
-        const cat = {}; r.data.filter(c => c.empresa !== '4H_OC' || !cat[String(c.nro_concepto)]).forEach(c => { cat[String(c.nro_concepto)] = { trata: c.trata, grupo: c.grupo_sistema, tipoHora: c.tipo_hora }; });
+        const cat = {}; r.data.filter(c => c.empresa !== '4H_OC' || !cat[String(c.nro_concepto)]).forEach(c => { cat[String(c.nro_concepto)] = { trata: c.trata, grupo: c.grupo_sistema, tipoHora: c.tipo_hora, desc: c.descripcion, agr: c.agrupador }; });
         est.cat = cat;
       } catch (e) { /* sin catálogo: no se costean las horas trabajadas */ }
     }
