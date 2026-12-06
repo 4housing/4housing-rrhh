@@ -57,6 +57,8 @@
   function normalizar(guardado) {
     const cfg = porDefecto(), g = guardado && typeof guardado === 'object' ? guardado : {};
     cfg.horasDia = nro(g.horasDia, cfg.horasDia) || cfg.horasDia;
+    cfg.horasLegajo = {};                                   // horas por día propias de un legajo (media jornada); no se guarda con los parámetros, sale del padrón
+    if (g.horasLegajo && typeof g.horasLegajo === 'object') for (const k of Object.keys(g.horasLegajo)) { const h = nro(g.horasLegajo[k], 0); if (h > 0 && h <= 24) cfg.horasLegajo[k] = h; }
     if (typeof g.incluirProgramadas === 'boolean') cfg.incluirProgramadas = g.incluirProgramadas;
     if (typeof g.incluirFeriados === 'boolean') cfg.incluirFeriados = g.incluirFeriados;
     if (typeof g.incluirArt === 'boolean') cfg.incluirArt = g.incluirArt;
@@ -121,6 +123,8 @@
   }
 
   const sumarDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+  /** Horas por día de un legajo: la propia (media jornada) o la general. */
+  const hd = (cfg, legajo) => (cfg.horasLegajo && cfg.horasLegajo[legajo]) || cfg.horasDia;
   const esLaborable = iso => { const d = new Date(iso + 'T12:00:00Z').getUTCDay(); return d >= 1 && d <= 5; };
   /** Una novedad → [{ ym:'AAAA-MM', fecha, horas }] según su unidad. */
   function repartir(mov, unidad, horasDia) {
@@ -152,7 +156,7 @@
       if (!campo) continue;
       if (!personas.has(m.legajo)) personas.set(m.legajo, { legajo: m.legajo, meses: {} });
       const p = personas.get(m.legajo);
-      for (const r of repartir(m, m.codigo === COD_TRAB ? 'HS' : def.unidad, cfg.horasDia)) {
+      for (const r of repartir(m, m.codigo === COD_TRAB ? 'HS' : def.unidad, hd(cfg, m.legajo))) {
         const x = p.meses[r.ym] || (p.meses[r.ym] = mesVacio());
         x[campo] += r.horas; meses.add(r.ym);
         if (campo !== 'trab') codDe(x, m.codigo).hs += r.horas;
@@ -257,7 +261,7 @@
     for (const m of movs) {
       if (m.legajo !== legajo || m.codigo === COD_TRAB) continue;
       const def = cfg.novedades[m.codigo]; if (!def || def.grupo === 'no' || def.grupo === 'feriado') continue;
-      const rep = repartir(m, def.unidad, cfg.horasDia).filter(r => r.ym >= desde && r.ym <= hasta); if (!rep.length) continue;
+      const rep = repartir(m, def.unidad, hd(cfg, m.legajo)).filter(r => r.ym >= desde && r.ym <= hasta); if (!rep.length) continue;
       out.push({ fecha: m.fecha, codigo: m.codigo, grupo: def.grupo, rubro: def.rubro, cantidad: m.cantidad, unidad: def.unidad, horas: rep.reduce((a, r) => a + r.horas, 0) });
     }
     return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
@@ -270,7 +274,7 @@
     for (const m of movs) {
       if (m.codigo === COD_TRAB) continue;
       const def = cfg.novedades[m.codigo]; if (!def || !(def.rubro === 'enf' || def.rubro === 'art' || m.codigo === 'MATERNIDAD')) continue;
-      for (const r of repartir(m, def.unidad, cfg.horasDia)) {
+      for (const r of repartir(m, def.unidad, hd(cfg, m.legajo))) {
         if (r.ym < desde || r.ym > hasta) continue;
         if (!porLeg.has(m.legajo)) porLeg.set(m.legajo, new Map());
         porLeg.get(m.legajo).set(r.fecha, def.rubro === 'art' ? 'ART' : m.codigo === 'MATERNIDAD' ? 'Maternidad' : 'Enfermedad');

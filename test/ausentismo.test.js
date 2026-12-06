@@ -132,3 +132,15 @@ test('licencias largas: racha de enfermedad/ART/maternidad de 30 días o más, u
   assert.equal(A.licenciasLargas(movs, { licLargaDias: 10 }, '2026-01', '2026-12').has(902), false);   // 902: 2 días y otro 2 meses después
   assert.equal(A.normalizar({ licLargaDias: 45 }).licLargaDias, 45); assert.equal(A.normalizar({ licLargaDias: 'x' }).licLargaDias, 30);
 });
+
+test('horas por día propias de un legajo (media jornada) al pasar días a horas', () => {
+  const movs = [mv('2026-03-02', 901, 'HSTRA', 80), mv('2026-03-02', 902, 'HSTRA', 50), mv('2026-03-09', 901, 'EXAMEN', 2), mv('2026-03-09', 902, 'EXAMEN', 2)];
+  const sin = A.calcular(movs, A.porDefecto()), cfg = A.porDefecto(); cfg.horasLegajo = { 902: 5 };
+  const con = A.calcular(movs, A.normalizar(cfg));
+  const hs = (c, l) => Object.values(c.personas.get(l).meses).reduce((a, m) => a + m.empresa + m.sinpago + m.programada, 0);
+  assert.equal(hs(sin, 902), 16);   // general: 2 días × 8 h
+  assert.equal(hs(con, 902), 10);   // media jornada: 2 días × 5 h
+  assert.equal(hs(con, 901), 16);   // el resto no cambia
+  assert.equal(A.normalizar({ horasLegajo: { 1: 0, 2: 30, 3: 'x', 4: 6 } }).horasLegajo[4], 6);
+  assert.deepEqual(Object.keys(A.normalizar({ horasLegajo: { 1: 0, 2: 30, 3: 'x', 4: 6 } }).horasLegajo), ['4']);
+});
