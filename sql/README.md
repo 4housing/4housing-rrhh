@@ -59,3 +59,4 @@ Correr `rrhh_01_tablas.sql` **encima** de ese esquema sin pasar por el 06 deja f
 Corridos el 2026-11-08 (y `rrhh_03_lectura_planificacion.sql` el 2026-11-09, verificado con octubre): `06_rrhh_reemplazo.sql`, `rrhh_01_tablas.sql` y `rrhh_02_catalogo_conceptos.sql`
 (`rrhh_00_sector.sql` no hizo falta: `'rrhh'` ya existía en `sector_portal`). Octubre 2026 importado desde la pantalla;
 verificado contra el F.931: 4 lotes, 47 legajos y remuneraciones (Haberes 4H) idénticas a la declaración jurada.
+| 45 | `rrhh_45_tipo_pago_legajos.sql` | Carga tipo de pago de los legajos 52 y 58 (mensualizado) y 110 (jornalizado); luego se edita en Legajos. |
