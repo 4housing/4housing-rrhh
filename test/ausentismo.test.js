@@ -164,3 +164,25 @@ test('costo de las horas trabajadas: haberes que no son ausencia a «trabajadas�
   assert.equal(ap.costos.trab, 1100); assert.equal(ap.costos.aus, 80); assert.equal(ap.costos.cargas, 300); assert.equal(ap.costos.sin, 55);   // 10010 sin tratamiento (50) + 7777 que no está en el catálogo (5); la retención no cuenta
   assert.equal(ap[0].hsLiq, 160); assert.equal(ap[0].imp, 1100);
 });
+
+test('novedadesDeBase: mismo formato que leer(); solo los meses pedidos; descarta lo inválido', () => {
+  const filas = [{ fecha: '2026-10-05', legajo: 901, cod_novedad: 'hstra', cantidad: '8.00' }, { fecha: '2026-11-02', legajo: 901, cod_novedad: 'HSENF', cantidad: 8 },
+    { fecha: '2026-12-01', legajo: 901, cod_novedad: 'HSTRA', cantidad: 8 }, { fecha: '2026-10-06', legajo: 0, cod_novedad: 'HSTRA', cantidad: 8 }, { fecha: '2026-10-07', legajo: 901, cod_novedad: '', cantidad: 8 },
+    { fecha: '2026-10-08', legajo: 902, cod_novedad: 'ADELANTO', cantidad: null }, { fecha: '2026-10-09', legajo: 902, cod_novedad: 'HSENF', cantidad: -1 }];
+  assert.deepEqual(A.novedadesDeBase(filas, new Set(['2026-10', '2026-11'])), [mv('2026-10-05', 901, 'HSTRA', 8), mv('2026-11-02', 901, 'HSENF', 8), mv('2026-10-08', 902, 'ADELANTO', 0)]);
+  assert.equal(A.novedadesDeBase(filas).length, 4);   // sin filtro de meses entra también diciembre
+});
+
+test('liquidadoDeBase: mismos tipos que leerLiquidado, el mes es el del lote', () => {
+  const b = [{ legajo: 901, periodo: '2026-11', tipo_liquidacion: 'Primera Quincena', nro_concepto: 1010, cantidad: '8.00', importe: '1000.50' }, { legajo: 901, periodo: '2026-11', tipo_liquidacion: 'Mensual', nro_concepto: 1010, cantidad: 8, importe: 5 },
+    { legajo: 901, periodo: '2026-11', tipo_liquidacion: 'Extraordinaria No Remunerativa', nro_concepto: 41015, cantidad: null, importe: 300 }, { legajo: 0, periodo: '2026-11', tipo_liquidacion: 'Bajas', nro_concepto: 1, cantidad: 1, importe: 1 }];
+  assert.deepEqual(A.liquidadoDeBase(b), [{ legajo: 901, ym: '2026-11', concepto: 1010, cantidad: 8, importe: 1000.5 }, { legajo: 901, ym: '2026-11', concepto: 41015, cantidad: 0, importe: 300 }]);
+});
+
+test('combinarFuentes: la base manda en sus meses y el Excel pone el resto; rangosDeMeses', () => {
+  const excel = [mv('2026-09-30', 901, 'HSTRA', 8), mv('2026-10-01', 901, 'HSTRA', 7), mv('2026-12-01', 901, 'HSTRA', 8)], base = [mv('2026-10-01', 901, 'HSTRA', 8), mv('2026-11-02', 901, 'HSTRA', 8)];
+  const r = A.combinarFuentes(excel, base, new Set(['2026-10', '2026-11']), m => m.fecha.slice(0, 7));
+  assert.deepEqual(r.map(m => m.fecha + ':' + m.cantidad), ['2026-09-30:8', '2026-12-01:8', '2026-10-01:8', '2026-11-02:8']);
+  assert.deepEqual(A.combinarFuentes(excel, [], new Set(), m => m.fecha.slice(0, 7)), excel);
+  assert.deepEqual(A.rangosDeMeses(['2026-11', '2026-10', '2026-12', '2025-12', '2026-01', '2026-10']), [['2025-12', '2026-01'], ['2026-10', '2026-12']]);
+});

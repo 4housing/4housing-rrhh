@@ -1,7 +1,7 @@
 /* ==========================================================================
    RRHH · pantalla «Ausentismo» (operarios jornalizados): semáforo de ausencias por mes y por persona, apertura por motivo, costo y ficha individual.
    Se monta con RRHHVistaAusentismo.montar({ sb, $main, esc, PERM, XLSX, Ausentismo, Tabla, titulo }).
-   Se suben dos Excel de Delta (se leen en el navegador y NO se guarda nada de ellos):
+   Los datos salen de la base (lo importado en «Importar de Tango», empresa 4H: manda en los meses que tiene) y, para el histórico que todavía no se importó, de dos Excel de Delta (se leen en el navegador y NO se guarda nada de ellos):
      1) «Novedades registradas» → horas trabajadas y todas las ausencias (también las no pagadas).
      2) «Resumen de conceptos liquidados» (opcional) → horas de feriado (no figuran como novedad) y costo de cada ausencia. Es la liquidación en blanco: NO incluye el efectivo.
    Lo único que se guarda son los parámetros (glosario: rubro y unidad de cada novedad, concepto liquidado → novedad, horas por día, umbrales) en rrhh_ausentismo_param (sql/rrhh_41).
@@ -31,8 +31,8 @@
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra"><label>1) Excel «Novedades registradas» de Delta<input type="file" id="au-file" accept=".xlsx,.xls"></label>'
       + '<label>2) Excel «Resumen de conceptos liquidados» (opcional: feriados y costo)<input type="file" id="au-file2" accept=".xlsx,.xls"></label></div>'
-      + '<p class="nota" style="margin:6px 0 0">Los Excel se leen en tu navegador y <b>no se guardan</b>; lo que sí se puede guardar (botón «Guardar lo cargado») son solo los datos de los operarios que se usan acá, para no volver a subirlos. Del primero salen las horas trabajadas y las ausencias de los <b>operarios jornalizados</b> (los que tienen HSTRA); del segundo, solo legajo, período, concepto, cantidad e importe liquidados. '
-      + 'El costo es el de la liquidación en blanco: <b>no incluye el efectivo</b>.</p><div class="est" id="au-msg" style="margin-top:8px"></div>'
+      + '<p class="nota" style="margin:6px 0 0"><b>Los meses importados en «Importar de Tango» se leen solos de la base</b> y mandan sobre el Excel; los Excel de acá sirven para el histórico que todavía no importaste. Los Excel se leen en tu navegador y <b>no se guardan</b>; lo que sí se puede guardar (botón «Guardar lo cargado») son solo los datos de los operarios que se usan acá, para no volver a subirlos. Del primero salen las horas trabajadas y las ausencias de los <b>operarios jornalizados</b> (los que tienen HSTRA); del segundo, solo legajo, período, concepto, cantidad e importe liquidados. '
+      + 'El costo es el de la liquidación en blanco: <b>no incluye el efectivo</b>.</p><div class="est" id="au-msg" style="margin-top:8px"></div><div class="nota" id="au-fuente" style="margin:6px 0 0"></div>'
       + '<div class="barra" id="au-gbar" style="margin-top:8px;display:none"><button type="button" class="btn" id="au-guardar-datos">Guardar lo cargado</button><span class="nota" id="au-gtxt" style="margin:0"></span></div></div></div>'
       + '<div class="barra"><button type="button" class="btn" data-t="mes">Resumen por mes</button> <button type="button" class="btn sec" data-t="persona">Por persona</button> <button type="button" class="btn sec" data-t="apertura">Apertura y costo</button> <button type="button" class="btn sec" data-t="glosario">Glosario y semáforo</button>'
       + '<span class="sp"></span><button type="button" class="btn sec" id="au-xlsx">Exportar a Excel</button></div>'
@@ -72,8 +72,12 @@
     function recalcular() {
       // quien pasó a mensualizado cuenta como jornalero solo hasta el mes anterior a «mensual desde»
       const corte = new Map(); est.padron.forEach((e, l) => { if (e.mensual_desde) corte.set(l, String(e.mensual_desde).slice(0, 10)); });
-      const movs = corte.size ? est.movs.filter(m => !(corte.has(m.legajo) && m.fecha >= corte.get(m.legajo))) : est.movs;
-      const liq = corte.size ? est.liqFilas.filter(f => !(corte.has(f.legajo) && f.ym >= corte.get(f.legajo).slice(0, 7))) : est.liqFilas;
+      // la base (lo importado en «Importar de Tango») manda en los meses que tiene; el Excel pone el resto
+      const b = est.base || { movs: [], liq: [], mesesNov: new Set(), mesesLiq: new Set() };
+      est.movsEf = A.combinarFuentes(est.movs, b.movs, b.mesesNov, m => m.fecha.slice(0, 7));
+      est.liqEf = A.combinarFuentes(est.liqFilas, b.liq, b.mesesLiq, f => f.ym);
+      const movs = corte.size ? est.movsEf.filter(m => !(corte.has(m.legajo) && m.fecha >= corte.get(m.legajo))) : est.movsEf;
+      const liq = corte.size ? est.liqEf.filter(f => !(corte.has(f.legajo) && f.ym >= corte.get(f.legajo).slice(0, 7))) : est.liqEf;
       est.cfg.horasLegajo = {}; est.padron.forEach((e, l) => { if (Number(e.horas_dia) > 0) est.cfg.horasLegajo[l] = Number(e.horas_dia); });   // media jornada: sus días valen menos horas
       // operario = tuvo horas de jornal (HSTRA) o el padrón lo marca jornalizado (p. ej. quien estuvo todo el período con licencia y no tiene horas)
       est.calc = movs.length ? A.calcular(movs, est.cfg, { esOperario: (l, tuvo) => tuvo || jornalizadoPadron(l) }) : null;
@@ -167,7 +171,7 @@
       // el otro % (con o sin injustificadas y no pagadas), para verlos lado a lado en pantalla ancha
       const otro = new Map(A.porPersona(vista(), est.desde, est.hasta, Object.assign({}, opt(), { inj: !est.inj })).map(r => [r.legajo, r.pct]));
       filas.forEach(f => { f.pctOtro = otro.has(f.legajo) ? otro.get(f.legajo) : null; });
-      const largas = A.licenciasLargas(est.movs, est.cfg, est.desde, est.hasta); filas.forEach(f => { const l = largas.get(f.legajo); f.largaDias = l ? l.dias : 0; f.largaTxt = l ? l.motivo + ' del ' + dmy(l.desde) + ' al ' + dmy(l.hasta) + ' (' + l.dias + ' días corridos)' : ''; });
+      const largas = A.licenciasLargas(est.movsEf || est.movs, est.cfg, est.desde, est.hasta); filas.forEach(f => { const l = largas.get(f.legajo); f.largaDias = l ? l.dias : 0; f.largaTxt = l ? l.motivo + ' del ' + dmy(l.desde) + ' al ' + dmy(l.hasta) + ' (' + l.dias + ' días corridos)' : ''; });
       est.cols = fit([{ k: 'acc', titulo: '', cls: 'izq', min: 34, fijo: true, texto: () => '', html: f => '<button type="button" class="btn-mini" data-fi="' + f.legajo + '" title="Ver la ficha de esta persona">▸</button>' },
         { k: 'persona', titulo: 'Leg. y persona', cls: 'izq', sticky: true, fijo: true, min: 86, texto: f => f.legajo + ' ' + corto(nom(f.legajo)), html: f => '<span title="' + esc(nom(f.legajo)) + '"><b>' + f.legajo + '</b> ' + esc(corto(nom(f.legajo)) || '(sin padrón)') + '</span>' },
         ...colsHoras(), colPct('pct', '% per.', 50), colSem('pct'),
@@ -210,7 +214,7 @@
     function pintarFicha() {
       const el = $('au-ficha'); el.innerHTML = '';
       if (est.tab !== 'persona' || est.ficha == null || !est.calc) return;
-      const leg = est.ficha, meses = A.mesesDe(est.calc, leg, est.desde, est.hasta, opt()), det = A.detalle(est.movs, leg, est.cfg, est.desde, est.hasta), tot = A.totales(est.calc, est.calc.personas.get(leg) || { meses: {} }, est.desde, est.hasta, opt());
+      const leg = est.ficha, meses = A.mesesDe(est.calc, leg, est.desde, est.hasta, opt()), det = A.detalle(est.movsEf || est.movs, leg, est.cfg, est.desde, est.hasta), tot = A.totales(est.calc, est.calc.personas.get(leg) || { meses: {} }, est.desde, est.hasta, opt());
       el.innerHTML = '<div class="card" style="max-width:none;margin-top:14px"><div class="card-h"><h3>' + esc(nom(leg) || 'Legajo ' + leg) + ' · legajo ' + leg + '</h3><span style="margin-left:auto;display:flex;gap:8px"><button type="button" class="btn sec" id="au-fap">Ver apertura y costo</button><button type="button" class="btn sec" id="au-fcerrar">Cerrar</button></span></div><div class="card-b">'
         + '<p class="nota" style="margin:0 0 8px">Período ' + mmyy(est.desde) + ' a ' + mmyy(est.hasta) + ': <b style="color:' + SEM[sem(tot.pct)][2] + '">' + pc(tot.pct) + '</b> ' + pill(sem(tot.pct)) + ' · ' + h1(tot.aus) + ' hs de ausencia sobre ' + h1(tot.trab) + ' hs trabajadas'
         + (est.calc.tieneLiq ? ' · costo ' + esc(pesos(tot.imp)) : '') + '.</p>'
@@ -299,12 +303,12 @@
       $('au-gtxt').textContent = falta.length ? 'Sin guardar: ' + falta.join(' y ') + '. Reemplaza lo guardado antes.' : '';
     }
     function pintar() {
-      barraGuardar();
+      barraGuardar(); pintarFuente();
       document.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('sec', b.dataset.t !== est.tab));
       controles();
       if (est.tab === 'glosario') { pintarGlosario(); return; }
       $('au-ficha').innerHTML = '';
-      if (!est.calc || !est.calc.meses.length) { est.grid = null; est.cols = null; $('au-resumen').textContent = ''; $('au-cont').innerHTML = '<div class="empty">Subí el Excel «Novedades registradas» de Delta para ver el ausentismo.</div>'; return; }
+      if (!est.calc || !est.calc.meses.length) { est.grid = null; est.cols = null; $('au-resumen').textContent = ''; $('au-cont').innerHTML = '<div class="empty">Todavía no hay novedades: importalas en «Importar de Tango» o subí el Excel «Novedades registradas» de Delta.</div>'; return; }
       if (est.tab === 'mes') pintarMes(); else if (est.tab === 'apertura') pintarApertura(); else { pintarPersona(); pintarFicha(); }
     }
 
@@ -317,17 +321,19 @@
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }), hoja = hojaDe(wb, /^novedades registradas/i);
         const r = A.leer(XLSX.utils.sheet_to_json(wb.Sheets[hoja], { defval: null, raw: true }));
         if (!r.movs.some(m => m.codigo === A.COD_TRAB)) { msg('No encontré horas trabajadas (HSTRA) en la hoja «' + hoja + '». ¿Es el Excel de «Novedades registradas»?' + (r.errores.length ? ' ' + r.errores.slice(0, 3).join(' · ') : ''), 'mal'); return; }
-        est.movs = r.movs; est.pendNov = true; est.ficha = null; recalcular();
-        const fs = r.movs.map(m => m.fecha).sort(), sc = Object.keys(est.calc.sinClasificar);
-        msg(r.movs.length + ' novedades (de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + ') · ' + est.calc.personas.size + ' operarios jornalizados.' + (est.liqFilas.length ? ' Liquidado ya cargado: ' + est.calc.usadasLiq + ' renglones usados.' : '') + (sc.length ? ' ⚠ Novedades que no están en el glosario (no cuentan): ' + sc.join(', ') + '.' : '')
-          + (r.errores.length ? ' ⚠ ' + r.errores.length + ' con error y no contadas: ' + r.errores.slice(0, 3).join(' · ') + (r.errores.length > 3 ? '…' : '') : ''), sc.length || r.errores.length ? 'av' : 'ok');
+        est.movs = r.movs; est.pendNov = true; est.ficha = null;
+        if (est.base && r.movs.some(m => m.codigo === A.COD_TRAB && !est.base.ops.has(m.legajo))) await cargarBase();   // operarios nuevos: la liquidación de la base se había traído solo para los anteriores
+        recalcular();
+        const fs = r.movs.map(m => m.fecha).sort(), sc = Object.keys(est.calc.sinClasificar), pisados = est.base ? [...new Set(r.movs.map(m => m.fecha.slice(0, 7)))].filter(m => est.base.mesesNov.has(m)).sort() : [];
+        msg(r.movs.length + ' novedades (de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + ') · ' + est.calc.personas.size + ' operarios jornalizados.' + (est.liqFilas.length ? ' Liquidado ya cargado: ' + est.calc.usadasLiq + ' renglones usados.' : '') + (pisados.length ? ' ℹ Ya están en la base y mandan sobre este Excel: ' + pisados.map(mmyy).join(', ') + '.' : '') + (sc.length ? ' ⚠ Novedades que no están en el glosario (no cuentan): ' + sc.join(', ') + '.' : '')
+          + (r.errores.length ? ' ⚠ ' + r.errores.length + ' con error y no contadas: ' + r.errores.slice(0, 3).join(' · ') + (r.errores.length > 3 ? '…' : '') : ''), sc.length || r.errores.length ? 'av' : 'ok');   // el aviso «ya están en la base» es informativo
         pintar();
       } catch (e) { msg('No se pudo leer el archivo: ' + (e.message || e), 'mal'); }
     });
     $('au-file2').addEventListener('change', async ev => {
       const f = ev.target.files[0]; if (!f) return;
       const f0 = ev.target; setTimeout(() => { try { f0.value = ''; } catch (e) { /* algunos navegadores no dejan limpiar */ } }, 0);   // así se puede volver a elegir el mismo archivo
-      if (!est.movs.length) { msg('Subí primero el Excel «Novedades registradas»: define quiénes son los operarios.', 'av'); ev.target.value = ''; return; }
+      if (!(est.movsEf || est.movs).length) { msg('Primero hacen falta las novedades (importadas en «Importar de Tango» o el Excel «Novedades registradas»): definen quiénes son los operarios.', 'av'); return; }
       msg('Leyendo el resumen de liquidados…');
       try {
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }), hoja = hojaDe(wb, /resumen.*conceptos|conceptos.*liquidados/i);
@@ -363,12 +369,45 @@
       }
       return res;
     }
+    /* Lo importado en «Importar de Tango» (empresa 4H): novedades y liquidado de los meses que tienen lote. Manda sobre el Excel en esos meses. */
+    async function traerPaginas(tabla, cols, filtrar) {
+      const out = [];
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await filtrar(sb.from(tabla).select(cols)).order('id').range(desde, desde + 999);
+        if (error) throw new Error(tabla + ': ' + error.message);
+        out.push(...(data || [])); if (!data || data.length < 1000) break;
+      }
+      return out;
+    }
+    async function cargarBase() {
+      est.base = null; est.errorBase = '';
+      if (!sb) return;
+      try {
+        const l = await sb.from('rrhh_lotes').select('periodo,tipo').eq('empresa', '4H').limit(1000);
+        if (l.error) throw new Error(l.error.message);
+        const mesesNov = new Set((l.data || []).filter(x => x.tipo === 'novedades').map(x => x.periodo)), mesesLiq = new Set((l.data || []).filter(x => x.tipo === 'resumen').map(x => x.periodo));
+        const movs = mesesNov.size ? A.novedadesDeBase(await traerPaginas('rrhh_novedades', 'fecha,legajo,cod_novedad,cantidad', q => q.eq('empresa', '4H').in('periodo', [...mesesNov])), mesesNov) : [];
+        // operarios: con horas de jornal (en la base o en el Excel) o jornalizados en el padrón; solo de ellos se trae el liquidado (el resto no se usa)
+        const ops = new Set(movs.concat(est.movs).filter(m => m.codigo === A.COD_TRAB).map(m => m.legajo)); est.padron.forEach((e, lg) => { if (e.tipo_pago === 'jornalizado') ops.add(lg); });
+        const liq = mesesLiq.size && ops.size ? A.liquidadoDeBase(await traerPaginas('rrhh_liquidacion_filas', 'legajo,periodo,tipo_liquidacion,nro_concepto,importe,cantidad', q => q.eq('empresa', '4H').in('periodo', [...mesesLiq]).in('legajo', [...ops]))) : [];
+        est.base = { movs, liq, mesesNov, mesesLiq, ops };
+      } catch (e) { est.errorBase = e.message || String(e); }
+    }
+    /* De dónde sale cada mes: una línea con los rangos por fuente. */
+    function pintarFuente() {
+      const el = $('au-fuente'); if (!el) return;
+      if (est.errorBase) { el.textContent = 'No pude leer lo importado en «Importar de Tango» (' + est.errorBase + '): se usan solo los Excel.'; return; }
+      const b = est.base; if (!b || (!b.mesesNov.size && !b.mesesLiq.size)) { el.textContent = ''; return; }
+      const lab = ym => MESES[Number(ym.slice(5, 7)) - 1] + ' ' + ym.slice(0, 4), fmt = r => (r[0] === r[1] ? lab(r[0]) : lab(r[0]) + ' a ' + lab(r[1]));
+      const fuentes = (exMeses, baseMeses) => A.rangosDeMeses(exMeses.filter(m => !baseMeses.has(m))).map(r => [r, 'Excel']).concat(A.rangosDeMeses([...baseMeses]).map(r => [r, 'base'])).sort((x, y) => x[0][0].localeCompare(y[0][0])).map(x => fmt(x[0]) + ': ' + x[1]).join(' · ') || 'sin datos';
+      el.textContent = 'De dónde sale cada mes. Novedades → ' + fuentes(est.movs.map(m => m.fecha.slice(0, 7)), b.mesesNov) + '. Liquidado → ' + fuentes(est.liqFilas.map(f => f.ym), b.mesesLiq) + '. («base» = lo importado en «Importar de Tango», empresa 4H; manda sobre el Excel.)';
+    }
     async function cargarGuardados() {
       if (!sb || est.movs.length) return false;
       msg('Cargando los datos guardados…');
       try {
         const g = await leerBloques();
-        if (!g.nov.filas.length) { msg('No hay novedades guardadas en la base. Subí el Excel y apretá «Guardar lo cargado».' + (puedeEditar ? '' : ' Para guardar hace falta permiso de Editar en Liquidación.'), 'av'); return false; }
+        if (!g.nov.filas.length) { if (est.base && est.base.movs.length) return false; msg('No hay novedades guardadas en la base. Subí el Excel y apretá «Guardar lo cargado».' + (puedeEditar ? '' : ' Para guardar hace falta permiso de Editar en Liquidación.'), 'av'); return false; }
         est.movs = g.nov.filas.map(x => ({ fecha: x[0], legajo: Number(x[1]), codigo: x[2], cantidad: Number(x[3]) }));
         est.liqFilas = g.liq.filas.map(x => ({ legajo: Number(x[0]), ym: x[1], concepto: Number(x[2]), cantidad: Number(x[3]), importe: Number(x[4]) }));
         est.pendNov = est.pendLiq = false; est.guardado = { nov: g.nov.en, liq: g.liq.en };
@@ -417,7 +456,9 @@
       } catch (e) { /* sin catálogo: no se costean las horas trabajadas */ }
     }
     Promise.all([cargarCfg(), cargarNombres(), cargarCatalogo()]).then(async () => {
+      await cargarBase();
       const deBase = est.movs.length ? false : await cargarGuardados();
+      if (!est.movs.length && est.base && est.base.movs.length) { recalcular(); msg('Datos de la base (importados en «Importar de Tango»): ' + est.base.movs.length + ' novedades' + (est.base.liq.length ? ' y ' + est.base.liq.length + ' renglones liquidados' : '') + '. El Excel sirve para el histórico que todavía no importaste.', 'ok'); }
       if (est.movs.length && !deBase) {
         recalcular();
         msg('Se conservan los archivos que ya cargaste en esta sesión (' + est.movs.length + ' novedades' + (est.liqFilas.length ? ' y el resumen de liquidados' : '') + '). ' + (est.pendNov || est.pendLiq ? ' Todavía hay datos sin guardar: si refrescás la página hay que volver a subirlos.' : ' Ya están guardados: si refrescás se cargan solos.'), 'ok');
