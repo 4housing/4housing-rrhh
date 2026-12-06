@@ -18,8 +18,8 @@
   const pesos = n => '$ ' + Math.round(n).toLocaleString('es-AR');
   const miles = n => Math.round(n / 1000).toLocaleString('es-AR');
   const corto = n => { const [ap, resto] = String(n || '').split(','); const no = String(resto || '').trim().split(' ')[0] || ''; return ap.trim() + (no ? ', ' + no.slice(0, 3) + '.' : ''); };
-  const SEM = { verde: ['Verde', '#d9f0de', '#1e6b32'], amarillo: ['Amarillo', '#fff1c2', '#8a6a00'], rojo: ['Rojo', '#f8d7d4', '#a5271f'], sin: ['Sin datos', '#eceff1', '#5f6368'] };
-  const SEMC = { verde: 'Verde', amarillo: 'Amar.', rojo: 'Rojo', sin: 's/d' };   // etiqueta corta en las tablas (la completa va en el cursor y en el Excel)
+  const SEM = { verde: ['Verde', '#d9f0de', '#1e6b32'], amarillo: ['Amarillo', '#fff1c2', '#8a6a00'], rojo: ['Rojo', '#f8d7d4', '#a5271f'], sin: ['Sin datos', '#eceff1', '#5f6368'], larga: ['Licencia larga (fuera del semáforo)', '#e3e3df', '#55554f'] };
+  const SEMC = { verde: 'Verde', amarillo: 'Amar.', rojo: 'Rojo', sin: 's/d', larga: 'Gris' };   // etiqueta corta en las tablas (la completa va en el cursor y en el Excel)
   const pill = (k, corta) => '<span title="' + SEM[k][0] + '" style="background:' + SEM[k][1] + ';color:' + SEM[k][2] + ';padding:1px 6px;border-radius:4px;font-weight:600">' + (corta ? SEMC[k] : SEM[k][0]) + '</span>';
 
   function montar(ctx) {
@@ -126,9 +126,11 @@
     };
     const tid = base => base + (ancha() ? '-ancha' : '-tablet');
     const colsHoras = () => [num('trab', 'Hs\ntrab.'), num('empresa', 'Lic.\nemp.'), num('art', 'Lic.\nART'), num('sinpago', 'Aus.\ninj.'), num('programada', 'Vac. y\ndesc.' + (est.prog ? '' : ' *')), num('feriado', 'Feri-\nados' + (opt().fer ? '' : ' *'))];
+    /* Semáforo de una fila: quien tuvo licencia larga en el período va en gris (no es ausentismo gestionable: se mide aparte). largaDias solo existe en «Por persona». */
+    const semF = (f, k) => (f.largaDias ? 'larga' : sem(f[k]));
     const colPct = (k, titulo, min) => ({ k, titulo, tipo: 'n', cls: 'der', fijo: true, min: min || 50, texto: f => pc(f[k]), valor: f => (f[k] == null ? -1 : f[k]),
-      html: f => (f[k] == null ? '–' : '<span style="color:' + SEM[sem(f[k])][2] + ';font-weight:700">' + esc(pc(f[k])) + '</span>') });
-    const colSem = k => ({ k: k + 'S', titulo: 'Sem.', cls: 'izq', fijo: true, min: 48, texto: f => SEM[sem(f[k])][0], html: f => pill(sem(f[k]), true) });
+      html: f => (f[k] == null ? '–' : '<span style="color:' + SEM[semF(f, k)][2] + ';font-weight:700">' + esc(pc(f[k])) + '</span>') });
+    const colSem = k => ({ k: k + 'S', titulo: 'Sem.', cls: 'izq', fijo: true, min: 48, texto: f => SEM[semF(f, k)][0], html: f => pill(semF(f, k), true) });
     const colCosto = () => ({ k: 'imp', titulo: 'Costo\n$ mil', tipo: 'n', cls: 'der', fijo: true, min: 56, texto: f => (est.calc.tieneLiq ? miles(f.imp) : '–'), valor: f => f.imp });
     const sumas = rows => { const s = k => rows.reduce((a, f) => a + f[k], 0), t = s('trab'), a = s('aus'); return { t, a, pct: t + a > 0 ? a / (t + a) * 100 : null, s }; };
     const pieCosto = rows => (est.calc.tieneLiq ? miles(rows.reduce((a, f) => a + f.imp, 0)) : '–');
@@ -159,9 +161,9 @@
       est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-persona-v3'), columnas: est.cols, esc, compacta: true,
         pie: rows => { const x = sumas(rows); return ['', 'TOTAL · ' + rows.length, h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', '', ...(ancha() ? [''] : []), pieCosto(rows)]; } });
       est.grid.render(filas);
-      const cnt = { verde: 0, amarillo: 0, rojo: 0, sin: 0 }; filas.forEach(f => { cnt[sem(f.pct)]++; });
-      $('au-resumen').innerHTML = '<b>' + filas.length + '</b> operarios · verde: ' + cnt.verde + ' · amarillo: ' + cnt.amarillo + ' · rojo: ' + cnt.rojo + '<br>' + esc(umbralTxt())
-        + '<br>«Lic. larga» marca a quien tuvo ' + est.cfg.licLargaDias + ' días corridos o más seguidos de enfermedad, ART o maternidad en el período (el cursor muestra las fechas); esas horas igual cuentan en el %.<br>El % de cada persona es de todo el período elegido; «% últ. 3 meses» (solo en pantalla ancha) mira solo los últimos 3 meses del período. Un mes suelto de una persona es muy variable (un solo día ya pesa varios puntos).' + notaExcluidos() + notaCosto();
+      const cnt = { verde: 0, amarillo: 0, rojo: 0, sin: 0, larga: 0 }; filas.forEach(f => { cnt[semF(f, 'pct')]++; });
+      $('au-resumen').innerHTML = '<b>' + filas.length + '</b> operarios · verde: ' + cnt.verde + ' · amarillo: ' + cnt.amarillo + ' · rojo: ' + cnt.rojo + (cnt.larga ? ' · gris (licencia larga): ' + cnt.larga : '') + '<br>' + esc(umbralTxt())
+        + '<br>«Lic. larga» marca a quien tuvo ' + est.cfg.licLargaDias + ' días corridos o más seguidos de enfermedad, ART o maternidad en el período (el cursor muestra las fechas); esas horas igual cuentan en el %, pero la persona va en <b>gris</b> y no suma en verde, amarillo ni rojo (la licencia larga no es un ausentismo que se gestione como las faltas sueltas).<br>El % de cada persona es de todo el período elegido; «% últ. 3 meses» (solo en pantalla ancha) mira solo los últimos 3 meses del período. Un mes suelto de una persona es muy variable (un solo día ya pesa varios puntos).' + notaExcluidos() + notaCosto();
     }
 
     function pintarApertura() {
@@ -237,6 +239,9 @@
         + '<b>Pagada por la empresa</b>: enfermedad, justificadas y licencias varias. <b>Licencia ART</b>: se paga en el recibo y después la ART la reintegra o no (a confirmar con RRHH): por eso tiene su tilde. <b>No pagada</b> (injustificadas, licencia sin goce, excedencia): no son horas pagadas: quedan fuera del % salvo que tildes «Incluir injustificadas y no pagadas» (ausentismo total, con o sin costo). '
         + '<b>Vacaciones y descanso</b> y <b>feriados</b>: días que se pagan sin trabajar; se pueden incluir o no en el %. Las horas de feriado salen solo de lo liquidado. <b>No es ausencia</b>: horas extra, adelantos y demás. '
         + 'Las novedades en horas cuentan en el mes de su fecha; las que vienen en días se reparten desde la fecha (solo lunes a viernes). Los feriados dentro de una licencia no se descuentan. El descanso de almuerzo (conceptos 1100 y 1102) no es una ausencia.</p>'
+        + '<p class="nota" style="margin:10px 0 0"><b>Criterio del semáforo.</b> Los cortes son una <b>meta</b> definida por RRHH y administración (diciembre 2026), no un estándar externo ni un percentil de los datos: con vacaciones, descanso y feriados contados, verde hasta 18 % y amarillo hasta 24 %; sin ellos, verde hasta 6 % y amarillo hasta 10 %. '
+        + 'Cada juego de cortes solo vale para la definición con la que se calculó el %: al cambiar los tildes cambia la vara. Las personas con licencia larga (' + c.licLargaDias + ' días corridos seguidos o más de enfermedad, ART o maternidad) van en gris y no se pintan: se miden aparte. '
+        + 'Con el tilde de injustificadas y no pagadas se usan los mismos cortes; a revisar con unos meses de datos. Las metas se revisan una vez por trimestre.</p>'
         + (puedeEditar ? '' : '<p class="nota" style="margin:6px 0 0">Para cambiar los parámetros hace falta permiso de <b>Editar</b> en «Liquidación».</p>') + '</div></div>';
       const leerForm = () => {
         const n = id => Number(String($(id).value).replace(',', '.')), o = { horasDia: n('au-hd'), incluirProgramadas: $('au-pd').checked, incluirFeriados: $('au-pf').checked, incluirArt: $('au-pa').checked, incluirInjustificadas: $('au-pi').checked, licLargaDias: n('au-ll'),
