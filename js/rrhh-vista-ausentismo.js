@@ -310,54 +310,45 @@
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.hoja); XLSX.writeFile(wb, 'ausentismo_' + (est.tab === 'mes' ? 'por_mes' : est.tab === 'apertura' ? 'apertura' : 'por_persona') + '.xlsx');
     });
     const uuid = () => ((self.crypto && self.crypto.randomUUID) ? self.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.random() * 16 | 0; return (c === 'x' ? n : (n & 3 | 8)).toString(16); }));
-    /* Lee toda la tabla. Pide la primera página con el total y baja el resto en paralelo (si la base entrega menos de 1000 por pedido o no informa el total, sigue página por página). */
-    async function leerTabla(tabla, cols) {
-      const pag = (d) => sb.from(tabla).select(cols, { count: 'exact' }).order('id', { ascending: true }).range(d, d + 999);
-      const p0 = await pag(0); if (p0.error) throw new Error(tabla + ': ' + p0.error.message);
-      const rows = (p0.data || []).slice(), total = typeof p0.count === 'number' ? p0.count : null;
-      if (total != null && rows.length === 1000 && total > 1000) {
-        const resto = await Promise.all(Array.from({ length: Math.ceil((total - 1000) / 1000) }, (_, k) => pag(1000 * (k + 1))));
-        for (const r of resto) { if (r.error) throw new Error(tabla + ': ' + r.error.message); rows.push(...(r.data || [])); }
+    /* Lo guardado vive en pocas filas («bloques» de hasta 2000 renglones, sql/rrhh_44): se leen de una vez. Si por una carga a medias hubiera dos lotes del mismo tipo, se usa el más nuevo. */
+    async function leerBloques() {
+      const q = await sb.from('rrhh_aus_datos').select('tipo,lote,cargado_en,datos').order('id', { ascending: true });
+      if (q.error) throw new Error('rrhh_aus_datos: ' + q.error.message);
+      const res = { nov: { filas: [], en: null }, liq: { filas: [], en: null } };
+      for (const t of ['nov', 'liq']) {
+        const bl = (q.data || []).filter(b => b.tipo === t); if (!bl.length) continue;
+        const ult = bl.reduce((a, b) => (String(b.cargado_en) > String(a.cargado_en) ? b : a)).lote;
+        for (const b of bl) if (b.lote === ult) res[t].filas.push(...(Array.isArray(b.datos) ? b.datos : []));
+        res[t].en = bl.filter(b => b.lote === ult).map(b => b.cargado_en).sort().pop();
       }
-      let desde = rows.length;
-      while (rows.length && (total == null || rows.length < total)) {                  // lo que falte (o todo, si no hay total) página por página, hasta una vacía
-        const q = await pag(desde); if (q.error) throw new Error(tabla + ': ' + q.error.message);
-        if (!q.data || !q.data.length) break;
-        rows.push(...q.data); desde = rows.length;
-        if (desde > 400000) throw new Error(tabla + ': demasiadas filas');
-      }
-      if (total != null && rows.length !== total) throw new Error(tabla + ': lectura incompleta (' + rows.length + ' de ' + total + ')');
-      return rows;
+      return res;
     }
     async function cargarGuardados() {
       if (!sb || est.movs.length) return false;
       msg('Cargando los datos guardados…');
       try {
-        const nov = await leerTabla('rrhh_aus_nov', 'fecha,legajo,codigo,cantidad,cargado_en');
-        if (!nov.length) { msg('No hay novedades guardadas en la base (la tabla está vacía). Subí el Excel y apretá «Guardar lo cargado».' + (puedeEditar ? '' : ' Para guardar hace falta permiso de Editar en Liquidación.'), 'av'); return false; }
-        const liq = await leerTabla('rrhh_aus_liq', 'legajo,ym,concepto,cantidad,importe,cargado_en');
-        est.movs = nov.map(x => ({ fecha: x.fecha, legajo: x.legajo, codigo: x.codigo, cantidad: Number(x.cantidad) }));
-        est.liqFilas = liq.map(x => ({ legajo: x.legajo, ym: x.ym, concepto: x.concepto, cantidad: Number(x.cantidad), importe: Number(x.importe) }));
-        est.pendNov = est.pendLiq = false;
-        const fN = nov.map(x => x.cargado_en).sort().pop(), fL = liq.length ? liq.map(x => x.cargado_en).sort().pop() : null;
-        est.guardado = { nov: fN, liq: fL };
+        const g = await leerBloques();
+        if (!g.nov.filas.length) { msg('No hay novedades guardadas en la base. Subí el Excel y apretá «Guardar lo cargado».' + (puedeEditar ? '' : ' Para guardar hace falta permiso de Editar en Liquidación.'), 'av'); return false; }
+        est.movs = g.nov.filas.map(x => ({ fecha: x[0], legajo: Number(x[1]), codigo: x[2], cantidad: Number(x[3]) }));
+        est.liqFilas = g.liq.filas.map(x => ({ legajo: Number(x[0]), ym: x[1], concepto: Number(x[2]), cantidad: Number(x[3]), importe: Number(x[4]) }));
+        est.pendNov = est.pendLiq = false; est.guardado = { nov: g.nov.en, liq: g.liq.en };
         recalcular();
         const fs = est.movs.map(m => m.fecha).sort();
-        msg('Datos guardados: novedades cargadas el ' + dmy(String(fN).slice(0, 10)) + ' (' + est.movs.length + ' movimientos de ' + est.calc.personas.size + ' operarios, de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + ')'
-          + (fL ? '; liquidados cargados el ' + dmy(String(fL).slice(0, 10)) + ' (' + est.liqFilas.length + ' renglones)' : '; sin conceptos liquidados guardados (sin feriados ni costo)') + '. Para actualizar, subí el Excel nuevo y guardalo.', 'ok');
+        msg('Datos guardados: novedades cargadas el ' + dmy(String(g.nov.en).slice(0, 10)) + ' (' + est.movs.length + ' movimientos de ' + est.calc.personas.size + ' operarios, de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + ')'
+          + (g.liq.en ? '; liquidados cargados el ' + dmy(String(g.liq.en).slice(0, 10)) + ' (' + est.liqFilas.length + ' renglones)' : '; sin conceptos liquidados guardados (sin feriados ni costo)') + '. Para actualizar, subí el Excel nuevo y guardalo.', 'ok');
         return true;
-      } catch (e) { msg('No pude leer lo guardado (' + (e.message || e) + '). ¿Se corrió sql/rrhh_43_ausentismo_datos.sql? Podés subir los Excel igual, pero no se van a poder guardar.', 'av'); return false; }
+      } catch (e) { msg('No pude leer lo guardado (' + (e.message || e) + '). ¿Se corrió sql/rrhh_44_ausentismo_bloques.sql? Podés subir los Excel igual, pero no se van a poder guardar.', 'av'); return false; }
     }
-    async function guardarTabla(tabla, filas, mapa) {
+    async function guardarBloques(tipo, renglones) {
       const id = uuid();
       try {
-        for (let i = 0; i < filas.length; i += 1000) {
-          const { error } = await sb.from(tabla).insert(filas.slice(i, i + 1000).map(f => Object.assign({ lote: id }, mapa(f))));
+        for (let i = 0; i < renglones.length; i += 2000) {
+          const { error } = await sb.from('rrhh_aus_datos').insert({ lote: id, tipo, datos: renglones.slice(i, i + 2000) });
           if (error) throw new Error(error.message);
         }
-        const d = await sb.from(tabla).delete().neq('lote', id);                       // recién ahora se borra la carga anterior
+        const d = await sb.from('rrhh_aus_datos').delete().eq('tipo', tipo).neq('lote', id);       // recién ahora se borra la carga anterior
         if (d.error) throw new Error('se guardó lo nuevo pero no se pudo borrar lo anterior: ' + d.error.message);
-      } catch (e) { await sb.from(tabla).delete().eq('lote', id); throw e; }          // no deja una carga a medias
+      } catch (e) { await sb.from('rrhh_aus_datos').delete().eq('tipo', tipo).eq('lote', id); throw e; }   // no deja una carga a medias
     }
     $('au-guardar-datos').addEventListener('click', async () => {
       if (!est.pendNov && !est.pendLiq) return;
@@ -366,15 +357,15 @@
         const ops = new Set(est.movs.filter(m => m.codigo === A.COD_TRAB).map(m => m.legajo)), partes = [];
         if (est.pendNov) {
           const filas = est.movs.filter(m => ops.has(m.legajo));
-          await guardarTabla('rrhh_aus_nov', filas, m => ({ fecha: m.fecha, legajo: m.legajo, codigo: m.codigo, cantidad: m.cantidad })); est.pendNov = false; partes.push(filas.length + ' novedades de ' + ops.size + ' operarios');
+          await guardarBloques('nov', filas.map(m => [m.fecha, m.legajo, m.codigo, m.cantidad])); est.pendNov = false; partes.push(filas.length + ' novedades de ' + ops.size + ' operarios');
         }
         if (est.pendLiq) {
           const usa = new Set([...Object.keys(A.CONCEPTOS), ...Object.keys(est.cfg.conceptos)]);
           const filas = est.liqFilas.filter(f => ops.has(f.legajo) && usa.has(String(f.concepto)));
-          await guardarTabla('rrhh_aus_liq', filas, f => ({ legajo: f.legajo, ym: f.ym, concepto: f.concepto, cantidad: f.cantidad, importe: f.importe })); est.pendLiq = false; partes.push(filas.length + ' renglones liquidados');
+          await guardarBloques('liq', filas.map(f => [f.legajo, f.ym, f.concepto, f.cantidad, f.importe])); est.pendLiq = false; partes.push(filas.length + ' renglones liquidados');
         }
         msg('Guardado: ' + partes.join(' y ') + '. La próxima vez que abras Ausentismo se cargan solos.', 'ok');
-      } catch (e) { msg('No se pudo guardar: ' + (e.message || e) + ' (¿se corrió sql/rrhh_43_ausentismo_datos.sql y tenés permiso de Editar en Liquidación?)', 'mal'); }
+      } catch (e) { msg('No se pudo guardar: ' + (e.message || e) + ' (¿se corrió sql/rrhh_44_ausentismo_bloques.sql y tenés permiso de Editar en Liquidación?)', 'mal'); }
       finally { b.disabled = false; barraGuardar(); }
     });
     Promise.all([cargarCfg(), cargarNombres()]).then(async () => {
