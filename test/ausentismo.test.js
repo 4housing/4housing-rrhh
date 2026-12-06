@@ -58,9 +58,9 @@ test('porPersona: % del período y de los últimos 3 meses', () => {
 
 test('semáforo y glosario: umbrales por modo, normalización de lo guardado', () => {
   const cfg = A.porDefecto();
-  assert.deepEqual([cfg.umbrales.sin, cfg.umbrales.con, cfg.horasDia, cfg.incluirProgramadas, cfg.incluirFeriados], [{ verde: 6, amarillo: 10 }, { verde: 10, amarillo: 18 }, 8, true, true]);
+  assert.deepEqual([cfg.umbrales.sin, cfg.umbrales.con, cfg.horasDia, cfg.incluirProgramadas, cfg.incluirFeriados], [{ verde: 6, amarillo: 10 }, { verde: 18, amarillo: 24 }, 8, true, true]);
   assert.deepEqual([5.9, 6, 9.99, 10, 10.01].map(p => A.semaforo(p, null, false)), ['verde', 'verde', 'amarillo', 'amarillo', 'rojo']);
-  assert.equal(A.semaforo(15, null, true), 'amarillo'); assert.equal(A.semaforo(null, null, true), 'sin');
+  assert.deepEqual([15, 18, 20, 24, 25].map(p => A.semaforo(p, null, true)), ['verde', 'verde', 'amarillo', 'amarillo', 'rojo']); assert.equal(A.semaforo(null, null, true), 'sin');
   const n = A.normalizar({ horasDia: 'x', incluirProgramadas: false, umbrales: { sin: { verde: 12, amarillo: 4 } }, novedades: { hsinj: { grupo: 'empresa', unidad: 'HS' }, MALO: { grupo: 'zzz', unidad: 'HS' }, HSTRA: { grupo: 'empresa', unidad: 'HS' } } });
   assert.equal(n.horasDia, 8); assert.equal(n.incluirProgramadas, false);
   assert.deepEqual(n.umbrales.sin, { verde: 4, amarillo: 12 });             // si vienen al revés, se ordenan
@@ -89,8 +89,8 @@ test('aplicarLiquidado: feriados reales (solo liquidado), costo por novedad y ti
   const sin = A.totales(c, c.personas.get(901), '2026-10', '2026-10', { prog: true, fer: false }), con = A.totales(c, c.personas.get(901), '2026-10', '2026-10', { prog: true, fer: true });
   assert.deepEqual([sin.feriado, sin.imp, sin.impArt, sin.aus], [16, 1000 + 1100 + 3200 + 1700, 1700, 24]);
   assert.equal(con.aus, 40); casi(con.pct, 40 / 200 * 100); casi(sin.pct, 24 / 184 * 100);
-  assert.equal(A.semaforo(15, null, { prog: false, fer: true }), 'amarillo');      // con feriados se usa el juego «con»
-  assert.equal(A.semaforo(15, null, { prog: false, fer: false }), 'rojo');
+  assert.equal(A.semaforo(20, null, { prog: false, fer: true }), 'amarillo');      // con feriados se usa el juego «con»
+  assert.equal(A.semaforo(15, null, { prog: false, fer: false }), 'rojo');         // sin vacaciones ni feriados rige «sin» (6 / 10)
   const m = A.porMes(c, '2026-10', '2026-11', true); assert.deepEqual(m.map(x => [x.conCosto, x.personas]), [[true, 1], [true, 1]]);
 });
 
@@ -118,4 +118,17 @@ test('glosario: rubro define el grupo; conceptos liquidados editables; lo guarda
   assert.equal(n.novedades.X1, undefined); assert.equal(n.incluirFeriados, true);
   assert.deepEqual([n.conceptos[1010], n.conceptos[1555], n.conceptos[77], n.conceptos.abc], ['', 'HSENF', undefined, undefined]);
   assert.equal(A.normalizar(null).conceptos[1490], 'VACJOR'); assert.equal(A.normalizar(null).conceptos[1100], undefined);
+});
+
+test('licencias largas: racha de enfermedad/ART/maternidad de 30 días o más, uniendo fines de semana y feriados', () => {
+  const mv2 = (fecha, legajo, codigo, cantidad) => ({ fecha, legajo, codigo, cantidad });
+  const dias = []; for (let d = new Date('2026-03-02T12:00:00Z'); d <= new Date('2026-04-17T12:00:00Z'); d = new Date(d.getTime() + 86400000)) { const w = d.getUTCDay(); if (w >= 1 && w <= 5) dias.push(mv2(d.toISOString().slice(0, 10), 901, 'HSENF', 8)); }
+  const movs = [...dias, mv2('2026-03-02', 902, 'HSENF', 8), mv2('2026-03-03', 902, 'HSENF', 8), mv2('2026-05-04', 902, 'HSENF', 8), mv2('2026-03-02', 903, 'LICART', 8), mv2('2026-03-02', 904, 'HSINJ', 8)];
+  const L = A.licenciasLargas(movs, null, '2026-01', '2026-12');
+  assert.deepEqual([...L.keys()], [901]);                                          // 902 tiene días sueltos (no es racha); 903 es un solo día; 904 es injustificada (no cuenta)
+  assert.equal(L.get(901).dias, 47); assert.equal(L.get(901).desde, '2026-03-02'); assert.equal(L.get(901).hasta, '2026-04-17'); assert.equal(L.get(901).motivo, 'Enfermedad');
+  assert.equal(A.licenciasLargas(movs, null, '2026-03', '2026-03').get(901).dias, 30);       // solo cuenta lo que cae en el período pedido (marzo: del 2 al 31)
+  assert.equal(A.licenciasLargas(movs, null, '2026-05', '2026-12').size, 0);
+  assert.equal(A.licenciasLargas(movs, { licLargaDias: 10 }, '2026-01', '2026-12').has(902), false);   // 902: 2 días y otro 2 meses después
+  assert.equal(A.normalizar({ licLargaDias: 45 }).licLargaDias, 45); assert.equal(A.normalizar({ licLargaDias: 'x' }).licLargaDias, 30);
 });

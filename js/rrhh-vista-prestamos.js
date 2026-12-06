@@ -71,12 +71,14 @@
     async function cargarGuardados() {
       if (est.movs.length) { msg('Se conservan los datos que ya estaban en pantalla.' + (est.sinGuardar ? ' Esta carga todavía no está guardada.' : ''), 'ok'); $('pr-res').hidden = false; $('pr-gbar').style.display = est.sinGuardar && puedeEditar ? '' : 'none'; pintar(); return; }
       if (!sb) return;
+      msg('Cargando los datos guardados…');
       try {
         const rows = []; let desde = 0;
         for (;;) {
           const q = await sb.from('rrhh_prestamo_mov').select('fecha,legajo,nombre,tipo,importe,cargado_en').order('id', { ascending: true }).range(desde, desde + 999);
           if (q.error) throw new Error(q.error.message);
-          rows.push(...(q.data || [])); if (!q.data || q.data.length < 1000) break; desde += 1000;
+          if (!q.data || !q.data.length) break;          // se sigue hasta una página vacía: si la base entrega menos de 1000 por pedido, igual se lee todo
+          rows.push(...q.data); desde += q.data.length;
         }
         if (est.sinGuardar) return;                                                  // si ya subió un Excel mientras se leía lo guardado, no se pisa
         if (!rows.length) { msg('Todavía no hay una carga guardada. Subí el Excel y, si querés conservarla, apretá «Guardar esta carga».'); return; }

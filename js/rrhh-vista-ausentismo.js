@@ -106,7 +106,7 @@
     /* ---------- columnas ---------- */
     const num = (k, titulo, min) => ({ k, titulo, tipo: 'n', cls: 'der', fijo: true, min: min || 46, texto: f => h1(f[k]), valor: f => f[k] });
     /* En pantallas anchas los títulos van completos y las columnas se reparten el ancho (hasta 1,9 veces); en tablet (≈ 820 px) quedan angostas y sin scroll. */
-    const LARGO = { 'Hs\ntrab.': 'Horas\ntrabajadas', 'Lic.\nemp.': 'Licencias\nempresa', 'Lic.\nART': 'Licencia\nART', 'Aus.\ninj.': 'Ausencias\ninjust.', 'Feri-\nados': 'Feriados', '% aus.': '% de\nausentismo', '% per.': '% del\nperíodo', 'Sem.': 'Semáforo', 'Costo\n$ mil': 'Costo\n($ miles)', 'Ope-\nr.': 'Operarios', '% últ.\n3 m.': '% últimos\n3 meses' };
+    const LARGO = { 'Hs\ntrab.': 'Horas\ntrabajadas', 'Lic.\nemp.': 'Licencias\nempresa', 'Lic.\nART': 'Licencia\nART', 'Aus.\ninj.': 'Ausencias\ninjust.', 'Feri-\nados': 'Feriados', '% aus.': '% de\nausentismo', '% per.': '% del\nperíodo', 'Sem.': 'Semáforo', 'Costo\n$ mil': 'Costo\n($ miles)', 'Ope-\nr.': 'Operarios', 'Lic.\nlarga': 'Licencia\nlarga', '% últ.\n3 m.': '% últimos\n3 meses' };
     const ancha = () => ($('au-cont').clientWidth || 0) >= 1250;
     const fit = cols => {
       if (!ancha()) return cols;
@@ -140,15 +140,18 @@
 
     function pintarPersona() {
       const filas = A.porPersona(vista(), est.desde, est.hasta, opt()); est.hoja = 'Por persona';
+      const largas = A.licenciasLargas(est.movs, est.cfg, est.desde, est.hasta); filas.forEach(f => { const l = largas.get(f.legajo); f.largaDias = l ? l.dias : 0; f.largaTxt = l ? l.motivo + ' del ' + dmy(l.desde) + ' al ' + dmy(l.hasta) + ' (' + l.dias + ' días corridos)' : ''; });
       est.cols = fit([{ k: 'acc', titulo: '', cls: 'izq', min: 34, fijo: true, texto: () => '', html: f => '<button type="button" class="btn-mini" data-fi="' + f.legajo + '" title="Ver la ficha de esta persona">▸</button>' },
-        { k: 'persona', titulo: 'Leg. y persona', cls: 'izq', sticky: true, fijo: true, min: 96, texto: f => f.legajo + ' ' + corto(nom(f.legajo)), html: f => '<span title="' + esc(nom(f.legajo)) + '"><b>' + f.legajo + '</b> ' + esc(corto(nom(f.legajo)) || '(sin padrón)') + '</span>' },
-        ...colsHoras(), colPct('pct', '% per.', 50), colSem('pct'), colPct('pct3', '% últ.\n3 m.', 50), colCosto()]);
+        { k: 'persona', titulo: 'Leg. y persona', cls: 'izq', sticky: true, fijo: true, min: 86, texto: f => f.legajo + ' ' + corto(nom(f.legajo)), html: f => '<span title="' + esc(nom(f.legajo)) + '"><b>' + f.legajo + '</b> ' + esc(corto(nom(f.legajo)) || '(sin padrón)') + '</span>' },
+        ...colsHoras(), colPct('pct', '% per.', 50), colSem('pct'),
+        { k: 'largaDias', titulo: 'Lic.\nlarga', tipo: 'n', cls: 'der', fijo: true, min: 46, texto: f => (f.largaDias ? f.largaDias + ' d' : ''), valor: f => f.largaDias, html: f => (f.largaDias ? '<span title="' + esc(f.largaTxt) + '" style="background:#fde8d0;color:#8a4a00;padding:1px 5px;border-radius:4px;font-weight:600">' + f.largaDias + ' d</span>' : '') },
+        ...(ancha() ? [colPct('pct3', '% últ.\n3 m.', 50)] : []), colCosto()]);   // en tablet no entra: «% últimos 3 meses» solo en pantalla ancha
       est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-persona-v3'), columnas: est.cols, esc, compacta: true,
-        pie: rows => { const x = sumas(rows); return ['', 'TOTAL · ' + rows.length, h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', '', pieCosto(rows)]; } });
+        pie: rows => { const x = sumas(rows); return ['', 'TOTAL · ' + rows.length, h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', '', ...(ancha() ? [''] : []), pieCosto(rows)]; } });
       est.grid.render(filas);
       const cnt = { verde: 0, amarillo: 0, rojo: 0, sin: 0 }; filas.forEach(f => { cnt[sem(f.pct)]++; });
       $('au-resumen').innerHTML = '<b>' + filas.length + '</b> operarios · verde: ' + cnt.verde + ' · amarillo: ' + cnt.amarillo + ' · rojo: ' + cnt.rojo + '<br>' + esc(umbralTxt())
-        + '<br>El % de cada persona es de todo el período elegido; «% últ. 3 meses» mira solo los últimos 3 meses del período. Un mes suelto de una persona es muy variable (un solo día ya pesa varios puntos).' + notaExcluidos() + notaCosto();
+        + '<br>«Lic. larga» marca a quien tuvo ' + est.cfg.licLargaDias + ' días corridos o más seguidos de enfermedad, ART o maternidad en el período (el cursor muestra las fechas); esas horas igual cuentan en el %.<br>El % de cada persona es de todo el período elegido; «% últ. 3 meses» (solo en pantalla ancha) mira solo los últimos 3 meses del período. Un mes suelto de una persona es muy variable (un solo día ya pesa varios puntos).' + notaExcluidos() + notaCosto();
     }
 
     function pintarApertura() {
@@ -205,7 +208,7 @@
       $('au-cont').innerHTML = '<div class="card" style="max-width:none"><div class="card-h"><h3>Semáforo y parámetros</h3></div><div class="card-b">'
         + '<div class="barra"><label>Horas por día (para pasar días a horas)' + ent('au-hd', c.horasDia) + '</label><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pd"' + (c.incluirProgramadas ? ' checked' : '') + dis + '> Incluir vacaciones y descanso por defecto</label>'
         + '<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pf"' + (c.incluirFeriados ? ' checked' : '') + dis + '> Incluir feriados por defecto</label>'
-        + '<label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pa"' + (c.incluirArt ? ' checked' : '') + dis + '> Incluir licencia ART por defecto</label></div>'
+        + '<label>Licencia larga desde (días corridos)' + ent('au-ll', c.licLargaDias, 44) + '</label><label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="au-pa"' + (c.incluirArt ? ' checked' : '') + dis + '> Incluir licencia ART por defecto</label></div>'
         + '<p class="nota" style="margin:10px 0 4px"><b>Umbrales del semáforo</b> (en % de ausentismo): <b>verde</b> si el % es menor o igual al primer valor, <b>amarillo</b> si es menor o igual al segundo, <b>rojo</b> si es mayor.</p>'
         + '<div class="barra"><span>Sin vacaciones, descanso ni feriados: verde hasta ' + ent('au-us-v', c.umbrales.sin.verde, 44) + ' % · amarillo hasta ' + ent('au-us-a', c.umbrales.sin.amarillo, 44) + ' %</span>'
         + '<span>Si se incluye alguno de ellos: verde hasta ' + ent('au-uc-v', c.umbrales.con.verde, 44) + ' % · amarillo hasta ' + ent('au-uc-a', c.umbrales.con.amarillo, 44) + ' %</span></div>'
@@ -226,9 +229,9 @@
         + 'Las novedades en horas cuentan en el mes de su fecha; las que vienen en días se reparten desde la fecha (solo lunes a viernes). Los feriados dentro de una licencia no se descuentan. El descanso de almuerzo (conceptos 1100 y 1102) no es una ausencia.</p>'
         + (puedeEditar ? '' : '<p class="nota" style="margin:6px 0 0">Para cambiar los parámetros hace falta permiso de <b>Editar</b> en «Liquidación».</p>') + '</div></div>';
       const leerForm = () => {
-        const n = id => Number(String($(id).value).replace(',', '.')), o = { horasDia: n('au-hd'), incluirProgramadas: $('au-pd').checked, incluirFeriados: $('au-pf').checked, incluirArt: $('au-pa').checked,
+        const n = id => Number(String($(id).value).replace(',', '.')), o = { horasDia: n('au-hd'), incluirProgramadas: $('au-pd').checked, incluirFeriados: $('au-pf').checked, incluirArt: $('au-pa').checked, licLargaDias: n('au-ll'),
           umbrales: { sin: { verde: n('au-us-v'), amarillo: n('au-us-a') }, con: { verde: n('au-uc-v'), amarillo: n('au-uc-a') } }, novedades: {}, conceptos: {} };
-        const malo = [o.horasDia, o.umbrales.sin.verde, o.umbrales.sin.amarillo, o.umbrales.con.verde, o.umbrales.con.amarillo].some(v => !Number.isFinite(v) || v < 0) || !(o.horasDia > 0 && o.horasDia <= 24);
+        const malo = !(o.licLargaDias >= 1 && o.licLargaDias <= 366) || [o.horasDia, o.umbrales.sin.verde, o.umbrales.sin.amarillo, o.umbrales.con.verde, o.umbrales.con.amarillo].some(v => !Number.isFinite(v) || v < 0) || !(o.horasDia > 0 && o.horasDia <= 24);
         document.querySelectorAll('.au-ru').forEach(s => { o.novedades[s.dataset.c] = { rubro: s.value, unidad: [...document.querySelectorAll('.au-un')].find(u => u.dataset.c === s.dataset.c).value }; });
         document.querySelectorAll('.au-cn').forEach(s => { if (s.dataset.n !== '__nuevo') o.conceptos[s.dataset.n] = s.value; });
         return { o, malo };
@@ -307,20 +310,31 @@
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.hoja); XLSX.writeFile(wb, 'ausentismo_' + (est.tab === 'mes' ? 'por_mes' : est.tab === 'apertura' ? 'apertura' : 'por_persona') + '.xlsx');
     });
     const uuid = () => ((self.crypto && self.crypto.randomUUID) ? self.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.random() * 16 | 0; return (c === 'x' ? n : (n & 3 | 8)).toString(16); }));
+    /* Lee toda la tabla. Pide la primera página con el total y baja el resto en paralelo (si la base entrega menos de 1000 por pedido o no informa el total, sigue página por página). */
     async function leerTabla(tabla, cols) {
-      const rows = []; let desde = 0;
-      for (;;) {
-        const q = await sb.from(tabla).select(cols).order('id', { ascending: true }).range(desde, desde + 999);
-        if (q.error) throw new Error(q.error.message);
-        rows.push(...(q.data || [])); if (!q.data || q.data.length < 1000) break; desde += 1000;
+      const pag = (d) => sb.from(tabla).select(cols, { count: 'exact' }).order('id', { ascending: true }).range(d, d + 999);
+      const p0 = await pag(0); if (p0.error) throw new Error(tabla + ': ' + p0.error.message);
+      const rows = (p0.data || []).slice(), total = typeof p0.count === 'number' ? p0.count : null;
+      if (total != null && rows.length === 1000 && total > 1000) {
+        const resto = await Promise.all(Array.from({ length: Math.ceil((total - 1000) / 1000) }, (_, k) => pag(1000 * (k + 1))));
+        for (const r of resto) { if (r.error) throw new Error(tabla + ': ' + r.error.message); rows.push(...(r.data || [])); }
       }
+      let desde = rows.length;
+      while (rows.length && (total == null || rows.length < total)) {                  // lo que falte (o todo, si no hay total) página por página, hasta una vacía
+        const q = await pag(desde); if (q.error) throw new Error(tabla + ': ' + q.error.message);
+        if (!q.data || !q.data.length) break;
+        rows.push(...q.data); desde = rows.length;
+        if (desde > 400000) throw new Error(tabla + ': demasiadas filas');
+      }
+      if (total != null && rows.length !== total) throw new Error(tabla + ': lectura incompleta (' + rows.length + ' de ' + total + ')');
       return rows;
     }
     async function cargarGuardados() {
       if (!sb || est.movs.length) return false;
+      msg('Cargando los datos guardados…');
       try {
         const nov = await leerTabla('rrhh_aus_nov', 'fecha,legajo,codigo,cantidad,cargado_en');
-        if (!nov.length) return false;
+        if (!nov.length) { msg('No hay novedades guardadas en la base (la tabla está vacía). Subí el Excel y apretá «Guardar lo cargado».' + (puedeEditar ? '' : ' Para guardar hace falta permiso de Editar en Liquidación.'), 'av'); return false; }
         const liq = await leerTabla('rrhh_aus_liq', 'legajo,ym,concepto,cantidad,importe,cargado_en');
         est.movs = nov.map(x => ({ fecha: x.fecha, legajo: x.legajo, codigo: x.codigo, cantidad: Number(x.cantidad) }));
         est.liqFilas = liq.map(x => ({ legajo: x.legajo, ym: x.ym, concepto: x.concepto, cantidad: Number(x.cantidad), importe: Number(x.importe) }));
