@@ -1,8 +1,9 @@
 /* ==========================================================================
    RRHH · solapa «Préstamos»: adelantos de sueldo según las NOVEDADES de Delta (cuándo se dan y cuándo se proyecta devolverlos).
    Se monta con RRHHVistaPrestamos.montar({ sb, $main, esc, PERM, XLSX, Prestamos, Tabla, titulo }).
-   Se sube el Excel «Novedades registradas» de Delta; se calcula en pantalla y NO se guarda nada (ni en la base ni en el navegador).
-   La conciliación contable se hace aparte. Permiso: sección «liquidación» (Ver).
+   Se sube el Excel «Novedades registradas» de Delta y se calcula en pantalla. Solo los movimientos ADELANTO/DESCADEL (no el Excel) se pueden guardar en rrhh_prestamo_mov (sql/rrhh_42):
+   al abrir la solapa se cargan los guardados. Guardar reemplaza la carga anterior.
+   La conciliación contable se hace aparte. Permiso: sección «liquidación» (Ver para mirar, Editar para guardar).
    ========================================================================== */
 (function (root) {
   'use strict';
@@ -13,16 +14,19 @@
   const hoyIso = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   const ETQ = { saldado: ['Saldado', '#e8f0e0', '#3d5a1f'], plan: ['Con plan', '#d6e9f8', '#1d4f7a'], sinplan: ['Sin plan', '#ffe0b3', '#8a4a00'], demas: ['De más', '#f8d7d4', '#a5271f'] };
 
+  const RECUERDO = {};   // estado de la pantalla en memoria de la página: sobrevive al cambiar de solapa y se pierde al refrescar
   function montar(ctx) {
-    const { $main, esc, PERM, XLSX, Tabla, titulo } = ctx, P = ctx.Prestamos || root.RRHHPrestamos;
+    const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, P = ctx.Prestamos || root.RRHHPrestamos;
     titulo('Préstamos', 'Adelantos de sueldo: cuándo se dan y cuándo se devuelven (según las novedades)');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los préstamos hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
-    const est = { movs: [], vista: 'persona', grid: null, cols: null };
+    const puedeEditar = PERM.editar.has('liquidacion');
+    const est = RECUERDO.est || (RECUERDO.est = { movs: [], vista: 'persona', grid: null, cols: null, sinGuardar: false, guardadoEn: null, hoy: '' });
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra">'
       + '<label>Excel «Novedades registradas» de Delta<input type="file" id="pr-file" accept=".xlsx,.xls"></label>'
-      + '<label>Hoy es<input type="date" id="pr-hoy" value="' + hoyIso() + '"></label></div>'
-      + '<p class="nota" style="margin:6px 0 0">Se usan solo ADELANTO y DESCADEL, de todas las fechas del archivo. Los descuentos con fecha posterior a «Hoy es» son la <b>proyección</b>. El archivo no se guarda: se lee en tu navegador.</p>'
+      + '<label>Hoy es<input type="date" id="pr-hoy" value="' + (est.hoy || hoyIso()) + '"></label></div>'
+      + '<p class="nota" style="margin:6px 0 0">Se usan solo ADELANTO y DESCADEL, de todas las fechas del archivo. Los descuentos con fecha posterior a «Hoy es» son la <b>proyección</b>. El archivo en sí no se guarda: se lee en tu navegador. Lo que se puede guardar son solo los movimientos de adelantos y descuentos, para no tener que volver a cargarlos.</p>'
+      + '<div class="barra" id="pr-gbar" style="margin-top:8px;display:none"><button type="button" class="btn" id="pr-guardar">Guardar esta carga</button><span class="nota" style="margin:0">Reemplaza lo guardado antes.</span></div>'
       + '<div class="est" id="pr-msg" style="margin-top:8px"></div></div></div>'
       + '<div id="pr-res" hidden><div class="barra"><button type="button" class="btn" data-v="persona">Por persona</button> <button type="button" class="btn sec" data-v="recibo">Por recibo de sueldo</button>'
       + '<span class="sp"></span><button type="button" class="btn sec" id="pr-xlsx">Exportar a Excel</button></div><div id="pr-resumen" class="nota" style="margin:6px 0"></div><div id="pr-tabla"></div>'
@@ -63,21 +67,60 @@
       est.grid.render(filas);
     }
 
+    const lote = r => ({ fecha: r.fecha, legajo: r.legajo, nombre: r.nombre || '', tipo: r.tipo, importe: Number(r.importe) });
+    async function cargarGuardados() {
+      if (est.movs.length) { msg('Se conservan los datos que ya estaban en pantalla.' + (est.sinGuardar ? ' Esta carga todavía no está guardada.' : ''), 'ok'); $('pr-res').hidden = false; $('pr-gbar').style.display = est.sinGuardar && puedeEditar ? '' : 'none'; pintar(); return; }
+      if (!sb) return;
+      try {
+        const rows = []; let desde = 0;
+        for (;;) {
+          const q = await sb.from('rrhh_prestamo_mov').select('fecha,legajo,nombre,tipo,importe,cargado_en').order('id', { ascending: true }).range(desde, desde + 999);
+          if (q.error) throw new Error(q.error.message);
+          rows.push(...(q.data || [])); if (!q.data || q.data.length < 1000) break; desde += 1000;
+        }
+        if (est.sinGuardar) return;                                                  // si ya subió un Excel mientras se leía lo guardado, no se pisa
+        if (!rows.length) { msg('Todavía no hay una carga guardada. Subí el Excel y, si querés conservarla, apretá «Guardar esta carga».'); return; }
+        est.movs = rows.map(lote); est.guardadoEn = rows.map(x => x.cargado_en).sort().pop(); est.sinGuardar = false;
+        const fs = est.movs.map(m => m.fecha).sort();
+        msg('Carga guardada el ' + dmy(String(est.guardadoEn).slice(0, 10)) + ': ' + est.movs.length + ' movimientos (de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + '). Para actualizarla, subí un Excel nuevo y guardalo.', 'ok');
+        $('pr-res').hidden = false; pintar();
+      } catch (e) { msg('No pude leer lo guardado (' + (e.message || e) + '). ¿Se corrió sql/rrhh_42_prestamos_mov.sql? Podés subir el Excel igual, pero no se va a poder guardar.', 'av'); }
+    }
+    $('pr-guardar').addEventListener('click', async () => {
+      if (!est.movs.length || !est.sinGuardar) return;
+      const b = $('pr-guardar'); b.disabled = true; msg('Guardando…');
+      const id = (self.crypto && self.crypto.randomUUID) ? self.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.random() * 16 | 0; return (c === 'x' ? n : (n & 3 | 8)).toString(16); });
+      try {
+        for (let i = 0; i < est.movs.length; i += 500) {
+          const { error } = await sb.from('rrhh_prestamo_mov').insert(est.movs.slice(i, i + 500).map(m => ({ lote: id, fecha: m.fecha, legajo: m.legajo, nombre: m.nombre || null, tipo: m.tipo, importe: m.importe })));
+          if (error) throw new Error(error.message);
+        }
+        const d = await sb.from('rrhh_prestamo_mov').delete().neq('lote', id);       // recién ahora se borra la carga anterior
+        if (d.error) throw new Error('se guardó lo nuevo pero no se pudo borrar lo anterior: ' + d.error.message);
+        est.sinGuardar = false; est.guardadoEn = new Date().toISOString(); $('pr-gbar').style.display = 'none';
+        msg('Guardado: ' + est.movs.length + ' movimientos. La próxima vez que abras Préstamos se cargan solos.', 'ok');
+      } catch (e) {
+        await sb.from('rrhh_prestamo_mov').delete().eq('lote', id);                   // no deja una carga a medias
+        msg('No se pudo guardar: ' + (e.message || e) + ' (¿se corrió sql/rrhh_42_prestamos_mov.sql y tenés permiso de Editar en Liquidación?)', 'mal');
+      } finally { b.disabled = false; }
+    });
     $('pr-file').addEventListener('change', async ev => {
       const f = ev.target.files[0]; if (!f) return;
+      setTimeout(() => { try { ev.target.value = ''; } catch (e) { /* algunos navegadores no dejan limpiar */ } }, 0);   // así se puede volver a elegir el mismo archivo
       msg('Leyendo…');
       try {
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true });
         const hoja = wb.SheetNames.find(s => /novedades/i.test(s) && /registradas/i.test(s)) || wb.SheetNames.find(s => !/ayuda/i.test(s));
         const r = P.leer(XLSX.utils.sheet_to_json(wb.Sheets[hoja], { defval: null, raw: true }));
         if (!r.movs.length) { msg('No encontré adelantos ni descuentos en la hoja «' + hoja + '». ¿Es el Excel de «Novedades registradas»?' + (r.errores.length ? ' ' + r.errores.slice(0, 3).join(' · ') : ''), 'mal'); $('pr-res').hidden = true; return; }
-        est.movs = r.movs;
+        est.movs = r.movs; est.sinGuardar = true; $('pr-gbar').style.display = puedeEditar && sb ? '' : 'none';
         const fs = r.movs.map(m => m.fecha).sort();
         msg(r.movs.length + ' movimientos (de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + '); ' + r.ignoradas + ' renglones de otras novedades ignorados.' + (r.errores.length ? ' ⚠ ' + r.errores.length + ' con error y no contados: ' + r.errores.slice(0, 3).join(' · ') + (r.errores.length > 3 ? '…' : '') : ''), r.errores.length ? 'av' : 'ok');
         $('pr-res').hidden = false; pintar();
       } catch (e) { msg('No se pudo leer el archivo: ' + (e.message || e), 'mal'); }
     });
-    $('pr-hoy').addEventListener('change', () => { if (est.movs.length) pintar(); });
+    cargarGuardados();
+    $('pr-hoy').addEventListener('change', () => { est.hoy = $('pr-hoy').value; if (est.movs.length) pintar(); });
     $main.addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (b) { est.vista = b.dataset.v; pintar(); } });
     $('pr-xlsx').addEventListener('click', () => {
       if (!est.grid || !est.cols) return;

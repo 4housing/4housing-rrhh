@@ -9,6 +9,7 @@
    ========================================================================== */
 (function (root) {
   'use strict';
+  const RECUERDO = {};   // estado de la pantalla, solo en memoria de la página: sobrevive al cambiar de solapa (archivos cargados, período, tildes, filtros) y se pierde al refrescar
   const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const mmyy = ym => ym.slice(5, 7) + '/' + ym.slice(0, 4);
   const dmy = iso => (iso ? iso.split('-').reverse().join('/') : '');
@@ -26,12 +27,13 @@
     titulo('Ausentismo', 'Semáforo de ausencias de operarios jornalizados (en horas) y su costo');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver el ausentismo hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
-    const est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null, padron: new Map(), filtro: 'activos', art: true };
+    const est = RECUERDO.est || (RECUERDO.est = { cfg: A.porDefecto(), guardada: false, notaCfg: '', movs: [], liqFilas: [], calc: null, nombres: new Map(), tab: 'mes', desde: '', hasta: '', prog: true, fer: false, persona: null, grid: null, cols: null, hoja: '', uid: null, ficha: null, padron: new Map(), filtro: 'activos', art: true, listo: false, pendNov: false, pendLiq: false, guardado: null });
     const $ = id => document.getElementById(id);
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra"><label>1) Excel «Novedades registradas» de Delta<input type="file" id="au-file" accept=".xlsx,.xls"></label>'
       + '<label>2) Excel «Resumen de conceptos liquidados» (opcional: feriados y costo)<input type="file" id="au-file2" accept=".xlsx,.xls"></label></div>'
-      + '<p class="nota" style="margin:6px 0 0">Se leen en tu navegador y <b>no se guardan</b>. Del primero salen las horas trabajadas y las ausencias de los <b>operarios jornalizados</b> (los que tienen HSTRA); del segundo, solo legajo, período, concepto, cantidad e importe liquidados. '
-      + 'El costo es el de la liquidación en blanco: <b>no incluye el efectivo</b>.</p><div class="est" id="au-msg" style="margin-top:8px"></div></div></div>'
+      + '<p class="nota" style="margin:6px 0 0">Los Excel se leen en tu navegador y <b>no se guardan</b>; lo que sí se puede guardar (botón «Guardar lo cargado») son solo los datos de los operarios que se usan acá, para no volver a subirlos. Del primero salen las horas trabajadas y las ausencias de los <b>operarios jornalizados</b> (los que tienen HSTRA); del segundo, solo legajo, período, concepto, cantidad e importe liquidados. '
+      + 'El costo es el de la liquidación en blanco: <b>no incluye el efectivo</b>.</p><div class="est" id="au-msg" style="margin-top:8px"></div>'
+      + '<div class="barra" id="au-gbar" style="margin-top:8px;display:none"><button type="button" class="btn" id="au-guardar-datos">Guardar lo cargado</button><span class="nota" id="au-gtxt" style="margin:0"></span></div></div></div>'
       + '<div class="barra"><button type="button" class="btn" data-t="mes">Resumen por mes</button> <button type="button" class="btn sec" data-t="persona">Por persona</button> <button type="button" class="btn sec" data-t="apertura">Apertura y costo</button> <button type="button" class="btn sec" data-t="glosario">Glosario y semáforo</button>'
       + '<span class="sp"></span><button type="button" class="btn sec" id="au-xlsx">Exportar a Excel</button></div>'
       + '<div id="au-ctl" class="barra" style="margin:6px 0"></div><div id="au-resumen" class="nota" style="margin:0 0 6px"></div><div id="au-cont"></div><div id="au-ficha"></div>';
@@ -47,7 +49,7 @@
         if (r.data && r.data.valor) { est.cfg = A.normalizar(r.data.valor); est.guardada = true; est.notaCfg = ''; }
         else est.notaCfg = 'Todavía no hay parámetros guardados: se usan los valores sugeridos.';
       } catch (e) { est.notaCfg = 'No pude leer los parámetros guardados (' + (e.message || e) + '). Se usan los valores sugeridos; ¿se corrió sql/rrhh_41_ausentismo_param.sql?'; }
-      est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados; est.art = est.cfg.incluirArt;
+      if (!est.listo) { est.prog = est.cfg.incluirProgramadas; est.fer = est.cfg.incluirFeriados; est.art = est.cfg.incluirArt; est.listo = true; }   // los tildes elegidos en esta sesión no se pisan
     }
     async function cargarNombres() {
       try {
@@ -248,7 +250,13 @@
       $('au-sug').addEventListener('click', () => { est.cfg = A.porDefecto(); est.notaCfg = 'Valores sugeridos cargados en pantalla: no se guardan hasta que aprietes «Guardar parámetros».'; pintarGlosario(); });
     }
 
+    function barraGuardar() {
+      const falta = [est.pendNov ? 'las novedades' : '', est.pendLiq ? 'los conceptos liquidados' : ''].filter(Boolean);
+      $('au-gbar').style.display = falta.length && puedeEditar && sb ? '' : 'none';
+      $('au-gtxt').textContent = falta.length ? 'Sin guardar: ' + falta.join(' y ') + '. Reemplaza lo guardado antes.' : '';
+    }
     function pintar() {
+      barraGuardar();
       document.querySelectorAll('[data-t]').forEach(b => b.classList.toggle('sec', b.dataset.t !== est.tab));
       controles();
       if (est.tab === 'glosario') { pintarGlosario(); return; }
@@ -260,12 +268,13 @@
     const hojaDe = (wb, re) => wb.SheetNames.find(s => re.test(s)) || wb.SheetNames.find(s => !/ayuda|_metadata|^[A-Z_]+$/.test(s));
     $('au-file').addEventListener('change', async ev => {
       const f = ev.target.files[0]; if (!f) return;
+      const f0 = ev.target; setTimeout(() => { try { f0.value = ''; } catch (e) { /* algunos navegadores no dejan limpiar */ } }, 0);   // así se puede volver a elegir el mismo archivo
       msg('Leyendo…');
       try {
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }), hoja = hojaDe(wb, /^novedades registradas/i);
         const r = A.leer(XLSX.utils.sheet_to_json(wb.Sheets[hoja], { defval: null, raw: true }));
         if (!r.movs.some(m => m.codigo === A.COD_TRAB)) { msg('No encontré horas trabajadas (HSTRA) en la hoja «' + hoja + '». ¿Es el Excel de «Novedades registradas»?' + (r.errores.length ? ' ' + r.errores.slice(0, 3).join(' · ') : ''), 'mal'); return; }
-        est.movs = r.movs; est.ficha = null; recalcular();
+        est.movs = r.movs; est.pendNov = true; est.ficha = null; recalcular();
         const fs = r.movs.map(m => m.fecha).sort(), sc = Object.keys(est.calc.sinClasificar);
         msg(r.movs.length + ' novedades (de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + ') · ' + est.calc.personas.size + ' operarios jornalizados.' + (est.liqFilas.length ? ' Liquidado ya cargado: ' + est.calc.usadasLiq + ' renglones usados.' : '') + (sc.length ? ' ⚠ Novedades que no están en el glosario (no cuentan): ' + sc.join(', ') + '.' : '')
           + (r.errores.length ? ' ⚠ ' + r.errores.length + ' con error y no contadas: ' + r.errores.slice(0, 3).join(' · ') + (r.errores.length > 3 ? '…' : '') : ''), sc.length || r.errores.length ? 'av' : 'ok');
@@ -274,13 +283,14 @@
     });
     $('au-file2').addEventListener('change', async ev => {
       const f = ev.target.files[0]; if (!f) return;
+      const f0 = ev.target; setTimeout(() => { try { f0.value = ''; } catch (e) { /* algunos navegadores no dejan limpiar */ } }, 0);   // así se puede volver a elegir el mismo archivo
       if (!est.movs.length) { msg('Subí primero el Excel «Novedades registradas»: define quiénes son los operarios.', 'av'); ev.target.value = ''; return; }
       msg('Leyendo el resumen de liquidados…');
       try {
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }), hoja = hojaDe(wb, /resumen.*conceptos|conceptos.*liquidados/i);
         const r = A.leerLiquidado(XLSX.utils.sheet_to_json(wb.Sheets[hoja], { defval: null, raw: true }));
         if (!r.filas.length) { msg('No encontré liquidaciones de quincena en la hoja «' + hoja + '». ¿Es el «Resumen de conceptos liquidados»?' + (r.errores.length ? ' ' + r.errores.slice(0, 3).join(' · ') : ''), 'mal'); return; }
-        est.liqFilas = r.filas; recalcular();
+        est.liqFilas = r.filas; est.pendLiq = true; recalcular();
         const ms = est.calc.mesesLiq;
         msg('Liquidado: ' + est.calc.usadasLiq + ' renglones de ausencias y feriados de los operarios (liquidaciones de ' + mmyy(ms[0]) + ' a ' + mmyy(ms[ms.length - 1]) + '). Es la liquidación en blanco: el costo no incluye efectivo.' + (r.errores.length ? ' ⚠ ' + r.errores.length + ' renglones con error y no contados.' : ''), r.errores.length ? 'av' : 'ok');
         pintar();
@@ -296,7 +306,71 @@
       const aoa = [cols.map(c => L.tituloPlano(c.titulo))].concat(est.grid.filtradas().map(f => cols.map(c => (c.tipo === 'n' && c.k !== 'legajo' ? (c.k.startsWith('pct') ? (f[c.k] == null ? '' : Math.round(f[c.k] * 10) / 10) : f[c.k]) : L.textoDe(c, f)))));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), est.hoja); XLSX.writeFile(wb, 'ausentismo_' + (est.tab === 'mes' ? 'por_mes' : est.tab === 'apertura' ? 'apertura' : 'por_persona') + '.xlsx');
     });
-    Promise.all([cargarCfg(), cargarNombres()]).then(pintar);
+    const uuid = () => ((self.crypto && self.crypto.randomUUID) ? self.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.random() * 16 | 0; return (c === 'x' ? n : (n & 3 | 8)).toString(16); }));
+    async function leerTabla(tabla, cols) {
+      const rows = []; let desde = 0;
+      for (;;) {
+        const q = await sb.from(tabla).select(cols).order('id', { ascending: true }).range(desde, desde + 999);
+        if (q.error) throw new Error(q.error.message);
+        rows.push(...(q.data || [])); if (!q.data || q.data.length < 1000) break; desde += 1000;
+      }
+      return rows;
+    }
+    async function cargarGuardados() {
+      if (!sb || est.movs.length) return false;
+      try {
+        const nov = await leerTabla('rrhh_aus_nov', 'fecha,legajo,codigo,cantidad,cargado_en');
+        if (!nov.length) return false;
+        const liq = await leerTabla('rrhh_aus_liq', 'legajo,ym,concepto,cantidad,importe,cargado_en');
+        est.movs = nov.map(x => ({ fecha: x.fecha, legajo: x.legajo, codigo: x.codigo, cantidad: Number(x.cantidad) }));
+        est.liqFilas = liq.map(x => ({ legajo: x.legajo, ym: x.ym, concepto: x.concepto, cantidad: Number(x.cantidad), importe: Number(x.importe) }));
+        est.pendNov = est.pendLiq = false;
+        const fN = nov.map(x => x.cargado_en).sort().pop(), fL = liq.length ? liq.map(x => x.cargado_en).sort().pop() : null;
+        est.guardado = { nov: fN, liq: fL };
+        recalcular();
+        const fs = est.movs.map(m => m.fecha).sort();
+        msg('Datos guardados: novedades cargadas el ' + dmy(String(fN).slice(0, 10)) + ' (' + est.movs.length + ' movimientos de ' + est.calc.personas.size + ' operarios, de ' + dmy(fs[0]) + ' a ' + dmy(fs[fs.length - 1]) + ')'
+          + (fL ? '; liquidados cargados el ' + dmy(String(fL).slice(0, 10)) + ' (' + est.liqFilas.length + ' renglones)' : '; sin conceptos liquidados guardados (sin feriados ni costo)') + '. Para actualizar, subí el Excel nuevo y guardalo.', 'ok');
+        return true;
+      } catch (e) { msg('No pude leer lo guardado (' + (e.message || e) + '). ¿Se corrió sql/rrhh_43_ausentismo_datos.sql? Podés subir los Excel igual, pero no se van a poder guardar.', 'av'); return false; }
+    }
+    async function guardarTabla(tabla, filas, mapa) {
+      const id = uuid();
+      try {
+        for (let i = 0; i < filas.length; i += 1000) {
+          const { error } = await sb.from(tabla).insert(filas.slice(i, i + 1000).map(f => Object.assign({ lote: id }, mapa(f))));
+          if (error) throw new Error(error.message);
+        }
+        const d = await sb.from(tabla).delete().neq('lote', id);                       // recién ahora se borra la carga anterior
+        if (d.error) throw new Error('se guardó lo nuevo pero no se pudo borrar lo anterior: ' + d.error.message);
+      } catch (e) { await sb.from(tabla).delete().eq('lote', id); throw e; }          // no deja una carga a medias
+    }
+    $('au-guardar-datos').addEventListener('click', async () => {
+      if (!est.pendNov && !est.pendLiq) return;
+      const b = $('au-guardar-datos'); b.disabled = true; msg('Guardando…');
+      try {
+        const ops = new Set(est.movs.filter(m => m.codigo === A.COD_TRAB).map(m => m.legajo)), partes = [];
+        if (est.pendNov) {
+          const filas = est.movs.filter(m => ops.has(m.legajo));
+          await guardarTabla('rrhh_aus_nov', filas, m => ({ fecha: m.fecha, legajo: m.legajo, codigo: m.codigo, cantidad: m.cantidad })); est.pendNov = false; partes.push(filas.length + ' novedades de ' + ops.size + ' operarios');
+        }
+        if (est.pendLiq) {
+          const usa = new Set([...Object.keys(A.CONCEPTOS), ...Object.keys(est.cfg.conceptos)]);
+          const filas = est.liqFilas.filter(f => ops.has(f.legajo) && usa.has(String(f.concepto)));
+          await guardarTabla('rrhh_aus_liq', filas, f => ({ legajo: f.legajo, ym: f.ym, concepto: f.concepto, cantidad: f.cantidad, importe: f.importe })); est.pendLiq = false; partes.push(filas.length + ' renglones liquidados');
+        }
+        msg('Guardado: ' + partes.join(' y ') + '. La próxima vez que abras Ausentismo se cargan solos.', 'ok');
+      } catch (e) { msg('No se pudo guardar: ' + (e.message || e) + ' (¿se corrió sql/rrhh_43_ausentismo_datos.sql y tenés permiso de Editar en Liquidación?)', 'mal'); }
+      finally { b.disabled = false; barraGuardar(); }
+    });
+    Promise.all([cargarCfg(), cargarNombres()]).then(async () => {
+      const deBase = est.movs.length ? false : await cargarGuardados();
+      if (est.movs.length && !deBase) {
+        recalcular();
+        msg('Se conservan los archivos que ya cargaste en esta sesión (' + est.movs.length + ' novedades' + (est.liqFilas.length ? ' y el resumen de liquidados' : '') + '). ' + (est.pendNov || est.pendLiq ? ' Todavía hay datos sin guardar: si refrescás la página hay que volver a subirlos.' : ' Ya están guardados: si refrescás se cargan solos.'), 'ok');
+      }
+      pintar();
+    });
   }
   const api = { montar };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.RRHHVistaAusentismo = api;
