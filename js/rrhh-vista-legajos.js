@@ -54,6 +54,7 @@
         est.filas = await traerTodo(sb, 'rrhh_empleados', '*', ['legajo']); est.cats = await PE.cargarCategorias(sb);   // el grupo sale de la categoría, igual que en la pantalla Categorías
         est.hayColumnas = est.filas.length ? 'alta_original' in est.filas[0] : true;
         est.hayGrupo = est.filas.length ? 'grupo' in est.filas[0] : true;
+        est.hayMensual = est.filas.length ? 'mensual_desde' in est.filas[0] : true;
       } catch (e) { $('lg-tabla').innerHTML = '<div class="empty">No pude cargar los legajos: ' + esc(e.message) + '</div>'; return; }
       pintar();
     }
@@ -67,7 +68,7 @@
         { k: 'nombre', titulo: 'Persona', cls: 'izq', sticky: true, min: 118, fijo: true, texto: f => nombreCorto(f.nombre), valor: f => f.nombre, html: f => '<span title="' + attr(f.nombre) + '">' + esc(nombreCorto(f.nombre)) + '</span>' },
         { k: 'grupo', titulo: 'Grupo', cls: 'izq', min: 74, fijo: true, texto: f => PE.grupoTxt(f.grupo), html: f => '<span title="' + attr(f.deptoTxt) + '">' + esc(PE.grupoTxt(f.grupo) || '—') + '</span>' },
         { k: 'deptoTxt', titulo: 'Departamento', cls: 'izq', min: 92, fijo: true, texto: f => f.deptoTxt },
-        { k: 'tipo_pago', titulo: 'Pago', cls: 'izq', min: 52, fijo: true, texto: f => (f.tipo_pago === 'jornalizado' ? 'Jornal' : f.tipo_pago === 'mensualizado' ? 'Mensual' : ''), html: f => (f.tipo_pago ? esc(f.tipo_pago === 'jornalizado' ? 'Jornal' : 'Mensual') : '<span title="Sin definir: Ausentismo lo trata como jornalero" style="color:#b5563f;cursor:help">—</span>') },
+        { k: 'tipo_pago', titulo: 'Pago', cls: 'izq', min: 52, fijo: true, texto: f => (f.tipo_pago === 'jornalizado' ? 'Jornal' : f.tipo_pago === 'mensualizado' ? 'Mensual' : ''), html: f => (f.tipo_pago ? '<span' + (f.mensual_desde ? ' title="Mensualizado desde ' + attr(dmy(f.mensual_desde)) + ' (antes jornalizado)"' : '') + '>' + esc(f.tipo_pago === 'jornalizado' ? 'Jornal' : 'Mensual') + (f.mensual_desde ? '*' : '') + '</span>' : '<span title="Sin definir: Ausentismo lo trata como jornalero" style="color:#b5563f;cursor:help">—</span>') },
         { k: 'alta_original', titulo: 'Alta\noriginal', cls: 'izq', min: 76, fijo: true, texto: f => (f.alta_original && f.ultima_alta && f.alta_original !== f.ultima_alta ? dmyc(f.alta_original) : ''), valor: f => f.original || '' },
         { k: 'ultima_alta', titulo: 'Última\nalta', cls: 'izq', min: 76, fijo: true, texto: f => dmyc(f.ultima_alta), valor: f => f.ultima_alta || '',
           html: f => esc(dmyc(f.ultima_alta)) + (f.dif ? ' <span title="Tango informa otra fecha de ingreso: ' + attr(dmy(f.alta_tango)) + '" style="color:#b5563f;cursor:help">⚠</span>' : '') },
@@ -94,6 +95,7 @@
         <label>Egreso<input type="date" id="lg-eg" value="${e.fecha_egreso || ''}"></label>
         ${est.hayGrupo ? '<label>Grupo<select id="lg-gr"><option value="">(según su categoría: ' + esc(PE.grupoTxt(PE.grupoDe({ ...e, grupo: null }, est.cats)) || 'sin categoría') + ')</option>' + Object.entries(PE.GRUPOS).map(([k, v]) => '<option value="' + k + '"' + (e.grupo === k ? ' selected' : '') + '>' + esc(v) + '</option>').join('') + '</select></label>' : ''}
         <label>Tipo de pago<select id="lg-tp"><option value="">(sin definir)</option><option value="jornalizado"${e.tipo_pago === 'jornalizado' ? ' selected' : ''}>Jornalizado</option><option value="mensualizado"${e.tipo_pago === 'mensualizado' ? ' selected' : ''}>Mensualizado</option></select></label>
+        ${est.hayMensual ? '<label title="Solo si fue jornalero y pasó a mensualizado: Ausentismo lo cuenta hasta el mes anterior">Mensualizado desde<input type="date" id="lg-md" value="' + (e.mensual_desde || '') + '"></label>' : ''}
         <button type="button" class="btn" id="lg-guardar">Guardar</button></div>
         <p class="nota" style="margin-bottom:0">Tango informa como ingreso: <b>${esc(dmy(e.alta_tango) || 'sin dato')}</b>. Si dejás la alta original vacía, se usa la última alta. Queda registrado quién y cuándo ajustó las altas. El <b>grupo</b> se define acá, a mano, y es el que ven todas las solapas; si lo dejás en «según su categoría» se deduce del Catálogo de Categorías.${est.hayGrupo ? '' : ' <b>Falta correr sql/rrhh_33_empleado_grupo.sql en Supabase para poder asignar el grupo.</b>'}</p><div class="est" id="lg-msg" style="margin-top:8px"></div></div></div>`;
       $('lg-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -110,7 +112,7 @@
       b.disabled = true;
       try {
         const antes = est.filas.find(x => x.legajo === est.abierto) || {};
-        const { data, error } = await sb.from('rrhh_empleados').update({ alta_original: ao, ultima_alta: ua, fecha_egreso: eg, alta_ajustada_por: est.uid, alta_ajustada_en: new Date().toISOString(), tipo_pago: $('lg-tp').value || null, ...(est.hayGrupo && $('lg-gr') ? { grupo: $('lg-gr').value || null } : {}) }).eq('legajo', est.abierto).select();
+        const { data, error } = await sb.from('rrhh_empleados').update({ alta_original: ao, ultima_alta: ua, fecha_egreso: eg, alta_ajustada_por: est.uid, alta_ajustada_en: new Date().toISOString(), tipo_pago: $('lg-tp').value || null, ...(est.hayMensual && $('lg-md') ? { mensual_desde: $('lg-md').value || null } : {}), ...(est.hayGrupo && $('lg-gr') ? { grupo: $('lg-gr').value || null } : {}) }).eq('legajo', est.abierto).select();
         if (error) throw new Error(error.message);
         const i = est.filas.findIndex(x => x.legajo === est.abierto); if (i >= 0 && data[0]) est.filas[i] = data[0];
         if (T && data[0]) { const av = await T.registrar(sb, est.abierto, T.cambiosEdicion(antes, data[0], ['alta_original', 'ultima_alta', 'fecha_egreso', 'grupo']), 'Manual (Legajos)'); if (av) alert(av); }

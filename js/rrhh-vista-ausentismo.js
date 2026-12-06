@@ -53,21 +53,27 @@
     }
     async function cargarNombres() {
       try {
-        let r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo').limit(2000);
+        let r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo,mensual_desde').limit(2000);   // mensual_desde: sql/rrhh_47
+        if (r.error) r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo').limit(2000);
         if (r.error) r = await sb.from('rrhh_empleados').select('legajo,nombre').limit(2000);
         if (!r.error) { est.nombres = new Map((r.data || []).map(e => [e.legajo, e.nombre])); est.padron = new Map((r.data || []).map(e => [e.legajo, e])); }
       } catch (e) { /* sin padrón: se muestra solo el legajo y no se puede filtrar */ }
     }
     /* Vista filtrada: fuera los mensualizados (según el padrón) y, por defecto, solo legajos activos. Sin padrón cargado no se filtra nada. */
+    // «mensual desde»: fue jornalero hasta esa fecha, así que sigue en la vista y recalcular() cuenta solo los meses anteriores
     const vista = () => {
       const c = est.calc; if (!c || !est.padron.size) return c;
-      const ps = new Map([...c.personas].filter(([l]) => { const e = est.padron.get(l); if (e && e.tipo_pago === 'mensualizado') return false; return est.filtro === 'todos' || (e && e.activo !== false); }));
+      const ps = new Map([...c.personas].filter(([l]) => { const e = est.padron.get(l); if (e && e.tipo_pago === 'mensualizado' && !e.mensual_desde) return false; return est.filtro === 'todos' || (e && e.activo !== false); }));
       return Object.assign({}, c, { personas: ps });
     };
     const nom = leg => est.nombres.get(leg) || '';
     function recalcular() {
-      est.calc = est.movs.length ? A.calcular(est.movs, est.cfg) : null;
-      if (est.calc && est.liqFilas.length) A.aplicarLiquidado(est.calc, est.liqFilas);
+      // quien pasó a mensualizado cuenta como jornalero solo hasta el mes anterior a «mensual desde»
+      const corte = new Map(); est.padron.forEach((e, l) => { if (e.mensual_desde) corte.set(l, String(e.mensual_desde).slice(0, 10)); });
+      const movs = corte.size ? est.movs.filter(m => !(corte.has(m.legajo) && m.fecha >= corte.get(m.legajo))) : est.movs;
+      const liq = corte.size ? est.liqFilas.filter(f => !(corte.has(f.legajo) && f.ym >= corte.get(f.legajo).slice(0, 7))) : est.liqFilas;
+      est.calc = movs.length ? A.calcular(movs, est.cfg) : null;
+      if (est.calc && liq.length) A.aplicarLiquidado(est.calc, liq);
       if (est.calc && est.calc.meses.length) {
         const ms = est.calc.meses;
         if (!ms.includes(est.desde)) est.desde = ms.includes('2025-04') ? '2025-04' : ms[0];
