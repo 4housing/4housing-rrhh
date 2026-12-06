@@ -123,6 +123,44 @@
     return out;
   }
 
+  /** Novedades de la base (rrhh_novedades, empresa 4H: lo que se importó en «Importar de Tango») → el mismo formato que leer(): [{fecha, legajo, codigo, cantidad}].
+   *  `meses` (Set de 'AAAA-MM', opcional): solo se quedan las filas de esos meses (un lote puede traer algún día del mes siguiente; ese mes lo cubre el Excel). */
+  function novedadesDeBase(filas, meses) {
+    const out = [];
+    for (const f of filas || []) {
+      const codigo = String(f.cod_novedad == null ? '' : f.cod_novedad).trim().toUpperCase(), fecha = aIso(f.fecha), legajo = Number(f.legajo);
+      const cantidad = f.cantidad == null || f.cantidad === '' ? 0 : Number(f.cantidad);
+      if (!codigo || !fecha || !Number.isInteger(legajo) || legajo <= 0 || !Number.isFinite(cantidad) || cantidad < 0) continue;
+      if (meses && !meses.has(fecha.slice(0, 7))) continue;
+      out.push({ fecha, legajo, codigo, cantidad });
+    }
+    return out;
+  }
+  /** Liquidado de la base (rrhh_liquidacion_filas, empresa 4H) → el mismo formato que leerLiquidado().filas: [{legajo, ym, concepto, cantidad, importe}], con los mismos tipos de liquidación.
+   *  El mes es el período del lote (la base no guarda el «período liquidado» de cada renglón). */
+  function liquidadoDeBase(filas) {
+    const out = [];
+    for (const f of filas || []) {
+      if (!TIPOS_LIQ.includes(norm(f.tipo_liquidacion))) continue;
+      const legajo = Number(f.legajo), concepto = Number(f.nro_concepto), ym = String(f.periodo || '').slice(0, 7);
+      const cantidad = f.cantidad == null || f.cantidad === '' ? 0 : Number(f.cantidad), importe = f.importe == null || f.importe === '' ? 0 : Number(f.importe);
+      if (!Number.isInteger(legajo) || legajo <= 0 || !Number.isInteger(concepto) || !/^\d{4}-\d{2}$/.test(ym) || !Number.isFinite(cantidad) || !Number.isFinite(importe)) continue;
+      out.push({ legajo, ym, concepto, cantidad, importe });
+    }
+    return out;
+  }
+  /** Une las dos fuentes: la base manda en los meses que tiene; el Excel pone el resto. `mesDe(x)` da el 'AAAA-MM' de cada renglón. */
+  function combinarFuentes(excel, base, mesesBase, mesDe) {
+    const mb = mesesBase instanceof Set ? mesesBase : new Set(mesesBase || []);
+    return (excel || []).filter(x => !mb.has(mesDe(x))).concat(base || []);
+  }
+  /** [ 'AAAA-MM', ... ] → rangos [[desde, hasta], ...] de meses seguidos (para decir de dónde sale cada mes). */
+  function rangosDeMeses(meses) {
+    const ms = [...new Set(meses)].sort(), out = [];
+    for (const m of ms) { const u = out[out.length - 1]; if (u && sumarMeses(u[1], 1) === m) u[1] = m; else out.push([m, m]); }
+    return out;
+  }
+
   const sumarDias = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 86400000).toISOString().slice(0, 10);
   /** Horas por día de un legajo: la propia (media jornada) o la general. */
   const hd = (cfg, legajo) => (cfg.horasLegajo && cfg.horasLegajo[legajo]) || cfg.horasDia;
@@ -316,5 +354,5 @@
     const o = opcion(opt), u = normalizar(cfg0).umbrales[o.prog || o.fer ? 'con' : 'sin'];
     return pct <= u.verde ? 'verde' : pct <= u.amarillo ? 'amarillo' : 'rojo';
   }
-  return { GRUPOS, UNIDADES, RUBROS, ORDEN_RUBROS, GRUPO_DE_RUBRO, CATALOGO, CONCEPTOS, COD_TRAB, porDefecto, normalizar, aIso, leer, leerLiquidado, repartir, calcular, aplicarLiquidado, totales, porMes, porPersona, mesesDe, apertura, detalle, licenciasLargas, semaforo, sumarMeses };
+  return { novedadesDeBase, liquidadoDeBase, combinarFuentes, rangosDeMeses, GRUPOS, UNIDADES, RUBROS, ORDEN_RUBROS, GRUPO_DE_RUBRO, CATALOGO, CONCEPTOS, COD_TRAB, porDefecto, normalizar, aIso, leer, leerLiquidado, repartir, calcular, aplicarLiquidado, totales, porMes, porPersona, mesesDe, apertura, detalle, licenciasLargas, semaforo, sumarMeses };
 });
