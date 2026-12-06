@@ -189,7 +189,14 @@
         ...(hayK ? [num2('pctTrab', '% s/ lo\ntrabajado', 70, f => (f.pctTrab != null ? pc(f.pctTrab) : '–'))] : []),
         { k: 'cuenta', titulo: 'En el\n%', cls: 'izq', fijo: true, min: 44, texto: f => (f.rubro === 'trab' ? '' : f.cuenta ? 'Sí' : 'No') }]);
       est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-apertura-v3'), columnas: est.cols, esc, compacta: true,
-        pie: rows => { const r = rows.filter(f => f.nivel === 0 && f.rubro !== 'trab'); return ['TOTAL ausencias', h1(r.reduce((a, f) => a + f.hs, 0)), pc(r.reduce((a, f) => a + (f.pct || 0), 0)), conLiq ? h1(r.reduce((a, f) => a + f.hsLiq, 0)) : '–', conLiq ? pesos(r.reduce((a, f) => a + f.imp, 0)) : '–', '', ...(hayK ? [''] : []), '']; } });
+        pie: rows => {
+          const r = rows.filter(f => f.nivel === 0 && f.rubro !== 'trab'), t = rows.find(f => f.rubro === 'trab'), sm = k => r.reduce((a, f) => a + (f[k] || 0), 0);
+          const aus = ['TOTAL ausencias', h1(sm('hs')), pc(sm('pct')), conLiq ? h1(sm('hsLiq')) : '–', conLiq ? pesos(sm('imp')) : '–', hayK ? pc(sm('pctImp')) : '', ...(hayK ? [pc(sm('pctTrab'))] : []), ''];
+          if (!hayK || !t) return aus;
+          const K = filas.costos, tot = t.imp + sm('imp');   // haberes de lo filtrado; las cargas son de todo el período (no se abren por motivo)
+          return [aus, ['TOTAL haberes (nómina)', h1(t.hs + sm('hs')), '100,0 %', h1(t.hsLiq + sm('hsLiq')), pesos(tot), '100,0 %', '', ''],
+            ['Cargas sociales (aparte)', '', '', '', pesos(K.cargas), '', '', ''], ['TOTAL con cargas sociales', '', '', '', pesos(tot + K.cargas), '', '', '']];
+        } });
       est.grid.render(filas);
       const quien = est.persona == null ? 'todos los operarios' : (nom(est.persona) || 'legajo ' + est.persona);
       $('au-resumen').innerHTML = 'Apertura de las <b>horas teóricas</b> (trabajadas + todo lo no trabajado) de <b>' + esc(quien) + '</b>, ' + mmyy(est.desde) + ' a ' + mmyy(est.hasta) + '. Los % suman 100 con las horas trabajadas y no dependen de los tildes; «En el %» dice si ese motivo entra hoy en el semáforo.'

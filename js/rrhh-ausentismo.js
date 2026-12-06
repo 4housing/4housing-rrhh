@@ -257,10 +257,10 @@
       a.hs += v.hs; a.hsLiq += v.hsLiq; a.imp += v.imp; if (v.hs || v.hsLiq || v.imp) a.lineas.push({ cod: c, ...v });
       hsTot += v.hs; impTot += v.imp;
     }
-    const den = trab + hsTot, pc = h => (den > 0 ? h / den * 100 : null), pi = i => (impTot > 0 ? i / impTot * 100 : null);
+    const den = trab + hsTot, pc = h => (den > 0 ? h / den * 100 : null), pi = i => { const b = K.trab > 0 ? K.trab + impTot : impTot; return b > 0 ? i / b * 100 : null; };   // con costo de las trabajadas, el % del costo es sobre el total de haberes (trabajadas + ausencias)
     const cuenta = r => (r === 'vac' || r === 'desc' ? o.prog : r === 'fer' ? o.fer : r === 'art' ? o.art : r === 'inj' || r === 'sinpago' ? o.inj : true);
     const conK = K.trab > 0, pt = i => (conK ? i / K.trab * 100 : null);
-    const out = [{ clave: 'trab', rubro: 'trab', etiqueta: 'Horas trabajadas', nivel: 0, hs: r1(trab), hsLiq: r1(K.hsTrab), imp: K.trab, pct: pc(trab), pctImp: null, pctTrab: null, cuenta: true }];
+    const out = [{ clave: 'trab', rubro: 'trab', etiqueta: 'Horas trabajadas', nivel: 0, hs: r1(trab), hsLiq: r1(K.hsTrab), imp: K.trab, pct: pc(trab), pctImp: conK ? pi(K.trab) : null, pctTrab: conK ? 100 : null, cuenta: true }];
     for (const r of ORDEN_RUBROS) {
       const a = rubros[r] || { hs: 0, hsLiq: 0, imp: 0, lineas: [] };
       out.push({ clave: r, rubro: r, etiqueta: RUBROS[r], nivel: 0, hs: r1(a.hs), hsLiq: r1(a.hsLiq), imp: a.imp, pct: pc(a.hs), pctImp: pi(a.imp), pctTrab: pt(a.imp), cuenta: cuenta(r) });
