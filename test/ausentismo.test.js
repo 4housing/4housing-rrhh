@@ -55,7 +55,7 @@ test('porPersona: % del período y de los últimos 3 meses', () => {
 
 test('semáforo y glosario: umbrales por modo, normalización de lo guardado', () => {
   const cfg = A.porDefecto();
-  assert.deepEqual([cfg.umbrales.sin, cfg.umbrales.con, cfg.horasDia, cfg.incluirProgramadas, cfg.incluirFeriados], [{ verde: 6, amarillo: 10 }, { verde: 10, amarillo: 18 }, 8, true, false]);
+  assert.deepEqual([cfg.umbrales.sin, cfg.umbrales.con, cfg.horasDia, cfg.incluirProgramadas, cfg.incluirFeriados], [{ verde: 6, amarillo: 10 }, { verde: 10, amarillo: 18 }, 8, true, true]);
   assert.deepEqual([5.9, 6, 9.99, 10, 10.01].map(p => A.semaforo(p, null, false)), ['verde', 'verde', 'amarillo', 'amarillo', 'rojo']);
   assert.equal(A.semaforo(15, null, true), 'amarillo'); assert.equal(A.semaforo(null, null, true), 'sin');
   const n = A.normalizar({ horasDia: 'x', incluirProgramadas: false, umbrales: { sin: { verde: 12, amarillo: 4 } }, novedades: { hsinj: { grupo: 'empresa', unidad: 'HS' }, MALO: { grupo: 'zzz', unidad: 'HS' }, HSTRA: { grupo: 'empresa', unidad: 'HS' } } });

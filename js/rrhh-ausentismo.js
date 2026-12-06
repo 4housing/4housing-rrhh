@@ -50,7 +50,7 @@
   function porDefecto() {
     const novedades = {}; Object.keys(CATALOGO).forEach(k => { novedades[k] = { rubro: CATALOGO[k][2], grupo: GRUPO_DE_RUBRO[CATALOGO[k][2]], unidad: CATALOGO[k][1] }; });
     const conceptos = {}; Object.keys(CONCEPTOS).forEach(k => { conceptos[k] = CONCEPTOS[k][1]; });
-    return { horasDia: 8, incluirProgramadas: true, incluirFeriados: false, umbrales: { sin: { verde: 6, amarillo: 10 }, con: { verde: 10, amarillo: 18 } }, novedades, conceptos };
+    return { horasDia: 8, incluirProgramadas: true, incluirFeriados: true, umbrales: { sin: { verde: 6, amarillo: 10 }, con: { verde: 10, amarillo: 18 } }, novedades, conceptos };
   }
   const nro = (v, d) => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : d; };
   /** Mezcla lo guardado con lo sugerido y descarta lo inválido (lo guardado nunca rompe la pantalla). */
