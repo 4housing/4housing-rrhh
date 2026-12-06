@@ -103,6 +103,16 @@
 
     /* ---------- columnas ---------- */
     const num = (k, titulo, min) => ({ k, titulo, tipo: 'n', cls: 'der', fijo: true, min: min || 46, texto: f => h1(f[k]), valor: f => f[k] });
+    /* En pantallas anchas los títulos van completos y las columnas se reparten el ancho (hasta 1,9 veces); en tablet (≈ 820 px) quedan angostas y sin scroll. */
+    const LARGO = { 'Hs\ntrab.': 'Horas\ntrabajadas', 'Lic.\nemp.': 'Licencias\nempresa', 'Lic.\nART': 'Licencia\nART', 'Aus.\ninj.': 'Ausencias\ninjust.', 'Feri-\nados': 'Feriados', '% aus.': '% de\nausentismo', '% per.': '% del\nperíodo', 'Sem.': 'Semáforo', 'Costo\n$ mil': 'Costo\n($ miles)', 'Ope-\nr.': 'Operarios', '% últ.\n3 m.': '% últimos\n3 meses' };
+    const ancha = () => ($('au-cont').clientWidth || 0) >= 1250;
+    const fit = cols => {
+      if (!ancha()) return cols;
+      const out = cols.map(c => { let t = c.titulo; if (LARGO[t]) t = LARGO[t]; else if (/^Vac\. y\ndesc\./.test(t)) t = t.replace('Vac. y\ndesc.', 'Vacaciones\ny descansos'); return Object.assign({}, c, { titulo: t }); });
+      const suma = out.reduce((a, c) => a + (c.min || 0), 0), f = Math.max(1, Math.min(1.9, (($('au-cont').clientWidth || 0) - 30) / suma));
+      return out.map(c => (c.titulo && c.min ? Object.assign({}, c, { min: Math.round(c.min * f) }) : c));
+    };
+    const tid = base => base + (ancha() ? '-ancha' : '-tablet');
     const colsHoras = () => [num('trab', 'Hs\ntrab.'), num('empresa', 'Lic.\nemp.'), num('art', 'Lic.\nART'), num('sinpago', 'Aus.\ninj.'), num('programada', 'Vac. y\ndesc.' + (est.prog ? '' : ' *')), num('feriado', 'Feri-\nados' + (opt().fer ? '' : ' *'))];
     const colPct = (k, titulo, min) => ({ k, titulo, tipo: 'n', cls: 'der', fijo: true, min: min || 50, texto: f => pc(f[k]), valor: f => (f[k] == null ? -1 : f[k]),
       html: f => (f[k] == null ? '–' : '<span style="color:' + SEM[sem(f[k])][2] + ';font-weight:700">' + esc(pc(f[k])) + '</span>') });
@@ -113,10 +123,10 @@
 
     function pintarMes() {
       const filas = A.porMes(vista(), est.desde, est.hasta, opt()); est.hoja = 'Por mes';
-      est.cols = [{ k: 'ym', titulo: 'Mes', cls: 'izq', sticky: true, fijo: true, min: 74, texto: f => mmyy(f.ym) + (f.parcial ? ' (parc.)' : ''), valor: f => f.ym },
+      est.cols = fit([{ k: 'ym', titulo: 'Mes', cls: 'izq', sticky: true, fijo: true, min: 74, texto: f => mmyy(f.ym) + (f.parcial ? ' (parc.)' : ''), valor: f => f.ym },
         { k: 'personas', titulo: 'Ope-\nr.', tipo: 'n', cls: 'der', fijo: true, min: 38, texto: f => String(f.personas), valor: f => f.personas },
-        ...colsHoras(), colPct('pct', '% aus.', 56), colSem('pct'), colCosto()];
-      est.grid = Tabla.crear({ el: $('au-cont'), id: 'ausentismo-mes-v2', columnas: est.cols, esc, compacta: true,
+        ...colsHoras(), colPct('pct', '% aus.', 56), colSem('pct'), colCosto()]);
+      est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-mes-v3'), columnas: est.cols, esc, compacta: true,
         pie: rows => { const x = sumas(rows); return ['TOTAL · ' + rows.length, '', h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', pieCosto(rows)]; } });
       est.grid.render(filas);
       const x = sumas(filas), imp = filas.reduce((a, f) => a + f.imp, 0), art = filas.reduce((a, f) => a + f.impArt, 0);
@@ -128,10 +138,10 @@
 
     function pintarPersona() {
       const filas = A.porPersona(vista(), est.desde, est.hasta, opt()); est.hoja = 'Por persona';
-      est.cols = [{ k: 'acc', titulo: '', cls: 'izq', min: 34, fijo: true, texto: () => '', html: f => '<button type="button" class="btn-mini" data-fi="' + f.legajo + '" title="Ver la ficha de esta persona">▸</button>' },
+      est.cols = fit([{ k: 'acc', titulo: '', cls: 'izq', min: 34, fijo: true, texto: () => '', html: f => '<button type="button" class="btn-mini" data-fi="' + f.legajo + '" title="Ver la ficha de esta persona">▸</button>' },
         { k: 'persona', titulo: 'Leg. y persona', cls: 'izq', sticky: true, fijo: true, min: 96, texto: f => f.legajo + ' ' + corto(nom(f.legajo)), html: f => '<span title="' + esc(nom(f.legajo)) + '"><b>' + f.legajo + '</b> ' + esc(corto(nom(f.legajo)) || '(sin padrón)') + '</span>' },
-        ...colsHoras(), colPct('pct', '% per.', 50), colSem('pct'), colPct('pct3', '% últ.\n3 m.', 50), colCosto()];
-      est.grid = Tabla.crear({ el: $('au-cont'), id: 'ausentismo-persona-v2', columnas: est.cols, esc, compacta: true,
+        ...colsHoras(), colPct('pct', '% per.', 50), colSem('pct'), colPct('pct3', '% últ.\n3 m.', 50), colCosto()]);
+      est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-persona-v3'), columnas: est.cols, esc, compacta: true,
         pie: rows => { const x = sumas(rows); return ['', 'TOTAL · ' + rows.length, h1(x.s('trab')), h1(x.s('empresa')), h1(x.s('art')), h1(x.s('sinpago')), h1(x.s('programada')), h1(x.s('feriado')), pc(x.pct), '', '', pieCosto(rows)]; } });
       est.grid.render(filas);
       const cnt = { verde: 0, amarillo: 0, rojo: 0, sin: 0 }; filas.forEach(f => { cnt[sem(f.pct)]++; });
@@ -142,11 +152,11 @@
     function pintarApertura() {
       const filas = A.apertura(vista(), est.desde, est.hasta, est.persona, opt()); est.hoja = 'Apertura';
       const conLiq = est.calc.tieneLiq, num2 = (k, t, min, f) => ({ k, titulo: t, tipo: 'n', cls: 'der', fijo: true, min, texto: f, valor: r => (r[k] == null ? -1 : r[k]) });
-      est.cols = [{ k: 'etiqueta', titulo: 'Motivo', cls: 'izq', sticky: true, fijo: true, min: 190, texto: f => (f.nivel ? '   ↳ ' : '') + f.etiqueta, html: f => (f.nivel ? '<span style="color:var(--muted)">&nbsp;&nbsp;↳ ' + esc(f.etiqueta) + '</span>' : '<b>' + esc(f.etiqueta) + '</b>'), valor: f => f.clave },
+      est.cols = fit([{ k: 'etiqueta', titulo: 'Motivo', cls: 'izq', sticky: true, fijo: true, min: 190, texto: f => (f.nivel ? '   ↳ ' : '') + f.etiqueta, html: f => (f.nivel ? '<span style="color:var(--muted)">&nbsp;&nbsp;↳ ' + esc(f.etiqueta) + '</span>' : '<b>' + esc(f.etiqueta) + '</b>'), valor: f => f.clave },
         num2('hs', 'Horas', 56, f => h1(f.hs)), num2('pct', '% de las\nhs teóricas', 70, f => pc(f.pct)), num2('hsLiq', 'Hs\nliquidadas', 64, f => (conLiq && f.rubro !== 'trab' ? h1(f.hsLiq) : '–')),
         num2('imp', 'Costo ($)', 92, f => (conLiq && f.rubro !== 'trab' ? pesos(f.imp) : '–')), num2('pctImp', '% del\ncosto', 56, f => (conLiq && f.pctImp != null ? pc(f.pctImp) : '–')),
-        { k: 'cuenta', titulo: 'En el\n%', cls: 'izq', fijo: true, min: 44, texto: f => (f.rubro === 'trab' ? '' : f.cuenta ? 'Sí' : 'No') }];
-      est.grid = Tabla.crear({ el: $('au-cont'), id: 'ausentismo-apertura-v1', columnas: est.cols, esc, compacta: true,
+        { k: 'cuenta', titulo: 'En el\n%', cls: 'izq', fijo: true, min: 44, texto: f => (f.rubro === 'trab' ? '' : f.cuenta ? 'Sí' : 'No') }]);
+      est.grid = Tabla.crear({ el: $('au-cont'), id: tid('ausentismo-apertura-v2'), columnas: est.cols, esc, compacta: true,
         pie: rows => { const r = rows.filter(f => f.nivel === 0 && f.rubro !== 'trab'); return ['TOTAL ausencias', h1(r.reduce((a, f) => a + f.hs, 0)), pc(r.reduce((a, f) => a + (f.pct || 0), 0)), conLiq ? h1(r.reduce((a, f) => a + f.hsLiq, 0)) : '–', conLiq ? pesos(r.reduce((a, f) => a + f.imp, 0)) : '–', '', '']; } });
       est.grid.render(filas);
       const quien = est.persona == null ? 'todos los operarios' : (nom(est.persona) || 'legajo ' + est.persona);
