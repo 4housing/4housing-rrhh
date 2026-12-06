@@ -50,7 +50,7 @@
   function porDefecto() {
     const novedades = {}; Object.keys(CATALOGO).forEach(k => { novedades[k] = { rubro: CATALOGO[k][2], grupo: GRUPO_DE_RUBRO[CATALOGO[k][2]], unidad: CATALOGO[k][1] }; });
     const conceptos = {}; Object.keys(CONCEPTOS).forEach(k => { conceptos[k] = CONCEPTOS[k][1]; });
-    return { horasDia: 8, incluirProgramadas: true, incluirFeriados: true, incluirArt: true, licLargaDias: 30, umbrales: { sin: { verde: 6, amarillo: 10 }, con: { verde: 18, amarillo: 24 } }, novedades, conceptos };
+    return { horasDia: 8, incluirProgramadas: true, incluirFeriados: true, incluirArt: true, incluirInjustificadas: false, licLargaDias: 30, umbrales: { sin: { verde: 6, amarillo: 10 }, con: { verde: 18, amarillo: 24 } }, novedades, conceptos };
   }
   const nro = (v, d) => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : d; };
   /** Mezcla lo guardado con lo sugerido y descarta lo inválido (lo guardado nunca rompe la pantalla). */
@@ -62,6 +62,7 @@
     if (typeof g.incluirProgramadas === 'boolean') cfg.incluirProgramadas = g.incluirProgramadas;
     if (typeof g.incluirFeriados === 'boolean') cfg.incluirFeriados = g.incluirFeriados;
     if (typeof g.incluirArt === 'boolean') cfg.incluirArt = g.incluirArt;
+    if (typeof g.incluirInjustificadas === 'boolean') cfg.incluirInjustificadas = g.incluirInjustificadas;
     cfg.licLargaDias = Math.round(nro(g.licLargaDias, cfg.licLargaDias)) || cfg.licLargaDias;
     for (const k of ['sin', 'con']) {
       const u = g.umbrales && g.umbrales[k]; if (!u) continue;
@@ -180,7 +181,7 @@
   }
 
   const r1 = x => Math.round(x * 10) / 10;
-  const opcion = o => (typeof o === 'object' && o ? { prog: !!o.prog, fer: !!o.fer, art: o.art !== false } : { prog: !!o, fer: false, art: true });
+  const opcion = o => (typeof o === 'object' && o ? { prog: !!o.prog, fer: !!o.fer, art: o.art !== false, inj: !!o.inj } : { prog: !!o, fer: false, art: true, inj: false });
   /** Rubro de un código según el glosario. */
   const rubroDe = (calc, cod) => ((calc.cfg.novedades[cod] || {}).rubro) || 'no';
   /** Costo de un mes de una persona: total de lo liquidado en rubros de ausencia y la parte que reintegra la ART. */
@@ -190,7 +191,7 @@
     return { imp, impArt: art };
   }
   function completar(t, opt) {
-    const o = opcion(opt), aus = t.empresa + (o.art ? t.art : 0) + (o.prog ? t.programada : 0) + (o.fer ? t.feriado : 0), den = t.trab + aus;
+    const o = opcion(opt), aus = t.empresa + (o.art ? t.art : 0) + (o.prog ? t.programada : 0) + (o.fer ? t.feriado : 0) + (o.inj ? t.sinpago : 0), den = t.trab + aus;
     return { trab: r1(t.trab), empresa: r1(t.empresa), art: r1(t.art), sinpago: r1(t.sinpago), programada: r1(t.programada), feriado: r1(t.feriado), imp: t.imp || 0, impArt: t.impArt || 0, aus: r1(aus), pct: den > 0 ? aus / den * 100 : null };
   }
   const vacioT = () => ({ trab: 0, empresa: 0, art: 0, sinpago: 0, programada: 0, feriado: 0, imp: 0, impArt: 0 });
@@ -245,7 +246,7 @@
       hsTot += v.hs; impTot += v.imp;
     }
     const den = trab + hsTot, pc = h => (den > 0 ? h / den * 100 : null), pi = i => (impTot > 0 ? i / impTot * 100 : null);
-    const cuenta = r => (r === 'vac' || r === 'desc' ? o.prog : r === 'fer' ? o.fer : r === 'art' ? o.art : r === 'inj' || r === 'sinpago' ? false : true);
+    const cuenta = r => (r === 'vac' || r === 'desc' ? o.prog : r === 'fer' ? o.fer : r === 'art' ? o.art : r === 'inj' || r === 'sinpago' ? o.inj : true);
     const out = [{ clave: 'trab', rubro: 'trab', etiqueta: 'Horas trabajadas', nivel: 0, hs: r1(trab), hsLiq: 0, imp: 0, pct: pc(trab), pctImp: null, cuenta: true }];
     for (const r of ORDEN_RUBROS) {
       const a = rubros[r] || { hs: 0, hsLiq: 0, imp: 0, lineas: [] };

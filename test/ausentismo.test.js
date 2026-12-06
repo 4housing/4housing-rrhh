@@ -144,3 +144,13 @@ test('horas por día propias de un legajo (media jornada) al pasar días a horas
   assert.equal(A.normalizar({ horasLegajo: { 1: 0, 2: 30, 3: 'x', 4: 6 } }).horasLegajo[4], 6);
   assert.deepEqual(Object.keys(A.normalizar({ horasLegajo: { 1: 0, 2: 30, 3: 'x', 4: 6 } }).horasLegajo), ['4']);
 });
+
+test('tilde «injustificadas y no pagadas»: suma al numerador y al denominador del %; apagado no cambia nada', () => {
+  const movs = [mv('2026-03-02', 901, 'HSTRA', 160), mv('2026-03-03', 901, 'HSENF', 8), mv('2026-03-04', 901, 'HSINJ', 8), mv('2026-03-05', 901, 'LICSSDO', 1)];
+  const c = A.calcular(movs, A.porDefecto()), t = A.totales(c, c.personas.get(901), '2026-03', '2026-03', { prog: true, fer: false, art: true });
+  const con = A.totales(c, c.personas.get(901), '2026-03', '2026-03', { prog: true, fer: false, art: true, inj: true });
+  casi(t.pct, 8 / 168 * 100);                       // apagado: solo la enfermedad (8) sobre 160 + 8
+  casi(con.pct, (8 + 8 + 8) / (160 + 24) * 100);    // encendido: + 8 injustificadas + 1 día sin goce (8 h)
+  assert.equal(A.porDefecto().incluirInjustificadas, false);
+  assert.equal(A.normalizar({ incluirInjustificadas: true }).incluirInjustificadas, true);
+});
