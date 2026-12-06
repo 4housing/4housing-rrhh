@@ -50,7 +50,7 @@
   function porDefecto() {
     const novedades = {}; Object.keys(CATALOGO).forEach(k => { novedades[k] = { rubro: CATALOGO[k][2], grupo: GRUPO_DE_RUBRO[CATALOGO[k][2]], unidad: CATALOGO[k][1] }; });
     const conceptos = {}; Object.keys(CONCEPTOS).forEach(k => { conceptos[k] = CONCEPTOS[k][1]; });
-    return { horasDia: 8, incluirProgramadas: true, incluirFeriados: true, incluirArt: true, umbrales: { sin: { verde: 6, amarillo: 10 }, con: { verde: 10, amarillo: 18 } }, novedades, conceptos };
+    return { horasDia: 8, incluirProgramadas: true, incluirFeriados: true, incluirArt: true, licLargaDias: 30, umbrales: { sin: { verde: 6, amarillo: 10 }, con: { verde: 18, amarillo: 24 } }, novedades, conceptos };
   }
   const nro = (v, d) => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) && n >= 0 ? n : d; };
   /** Mezcla lo guardado con lo sugerido y descarta lo inválido (lo guardado nunca rompe la pantalla). */
@@ -60,6 +60,7 @@
     if (typeof g.incluirProgramadas === 'boolean') cfg.incluirProgramadas = g.incluirProgramadas;
     if (typeof g.incluirFeriados === 'boolean') cfg.incluirFeriados = g.incluirFeriados;
     if (typeof g.incluirArt === 'boolean') cfg.incluirArt = g.incluirArt;
+    cfg.licLargaDias = Math.round(nro(g.licLargaDias, cfg.licLargaDias)) || cfg.licLargaDias;
     for (const k of ['sin', 'con']) {
       const u = g.umbrales && g.umbrales[k]; if (!u) continue;
       const v = nro(u.verde, cfg.umbrales[k].verde), a = nro(u.amarillo, cfg.umbrales[k].amarillo);
@@ -261,11 +262,34 @@
     }
     return out.sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
+  /** Licencias largas: por legajo, la racha más larga de días de enfermedad, ART o maternidad (novedades que el glosario clasifica como enfermedad o ART, y MATERNIDAD)
+   *  dentro de los meses [desde, hasta]. Dos días de licencia separados por hasta 4 días corridos (fin de semana o feriado) son la misma racha.
+   *  Devuelve Map(legajo → { dias (corridos, de la primera a la última fecha), desde, hasta, motivo }) solo si dias ≥ minDias (por defecto cfg.licLargaDias). */
+  function licenciasLargas(movs, cfg0, desde, hasta, minDias) {
+    const cfg = normalizar(cfg0), min = minDias || cfg.licLargaDias, porLeg = new Map();
+    for (const m of movs) {
+      if (m.codigo === COD_TRAB) continue;
+      const def = cfg.novedades[m.codigo]; if (!def || !(def.rubro === 'enf' || def.rubro === 'art' || m.codigo === 'MATERNIDAD')) continue;
+      for (const r of repartir(m, def.unidad, cfg.horasDia)) {
+        if (r.ym < desde || r.ym > hasta) continue;
+        if (!porLeg.has(m.legajo)) porLeg.set(m.legajo, new Map());
+        porLeg.get(m.legajo).set(r.fecha, def.rubro === 'art' ? 'ART' : m.codigo === 'MATERNIDAD' ? 'Maternidad' : 'Enfermedad');
+      }
+    }
+    const dif = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 86400000), out = new Map();
+    for (const [leg, mp] of porLeg) {
+      const fs = [...mp.keys()].sort(); let ini = fs[0], prev = fs[0], mejor = null, cuenta = {};
+      const cerrar = () => { const dias = dif(ini, prev) + 1; if (dias >= min && (!mejor || dias > mejor.dias)) mejor = { dias, desde: ini, hasta: prev, motivo: Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a])[0] }; };
+      for (const f of fs) { if (dif(prev, f) > 4) { cerrar(); ini = f; cuenta = {}; } cuenta[mp.get(f)] = (cuenta[mp.get(f)] || 0) + 1; prev = f; }
+      cerrar(); if (mejor) out.set(leg, mejor);
+    }
+    return out;
+  }
   /** 'verde' | 'amarillo' | 'rojo' | 'sin' (sin datos). Usa el juego «con» si se incluye vacaciones/descanso o feriados. */
   function semaforo(pct, cfg0, opt) {
     if (pct == null || !Number.isFinite(pct)) return 'sin';
     const o = opcion(opt), u = normalizar(cfg0).umbrales[o.prog || o.fer ? 'con' : 'sin'];
     return pct <= u.verde ? 'verde' : pct <= u.amarillo ? 'amarillo' : 'rojo';
   }
-  return { GRUPOS, UNIDADES, RUBROS, ORDEN_RUBROS, GRUPO_DE_RUBRO, CATALOGO, CONCEPTOS, COD_TRAB, porDefecto, normalizar, aIso, leer, leerLiquidado, repartir, calcular, aplicarLiquidado, totales, porMes, porPersona, mesesDe, apertura, detalle, semaforo, sumarMeses };
+  return { GRUPOS, UNIDADES, RUBROS, ORDEN_RUBROS, GRUPO_DE_RUBRO, CATALOGO, CONCEPTOS, COD_TRAB, porDefecto, normalizar, aIso, leer, leerLiquidado, repartir, calcular, aplicarLiquidado, totales, porMes, porPersona, mesesDe, apertura, detalle, licenciasLargas, semaforo, sumarMeses };
 });
