@@ -93,19 +93,22 @@
     function gantt() {
       const filas = p.filas = armarFilas(), rg = P.rangoSemanas(p.per.desde, p.per.hasta), ancho = rg.semanas <= 20 ? 30 : rg.semanas <= 40 ? 24 : 18;
       p.per = { desde: rg.ym1, hasta: rg.ym2 };
-      const g = P.gantt({ filas, tramos: tramosConPedidos(), corte, desde: rg.desde, semanas: rg.semanas }), semCorte = P.lunes(corte);
+      const gf = p.gf || (p.gf = {}), valG = { legajo: f => String(f.legajo), nombre: f => f.nombre || '', disp: f => dec(f.disponible) };
+      const vis = filas.filter(f => Object.keys(valG).every(k => !gf[k] || gf[k].has(valG[k](f))));
+      const g = P.gantt({ filas: vis, tramos: tramosConPedidos(), corte, desde: rg.desde, semanas: rg.semanas }), semCorte = P.lunes(corte);
+      const fb = k => '<button type="button" class="th-fil' + (gf[k] ? ' on' : '') + '" data-gf="' + k + '" title="Filtrar" aria-label="Filtrar">▾</button>';
       let meses = '', ult = null, span = 0;
       const cierre = () => { if (span) meses += '<th colspan="' + span + '" style="text-align:left;font-size:10px;padding:0 2px;border-left:1px solid #cdd5c5">' + esc(ult) + '</th>'; };
       g.semanas.forEach(w => { const [a, m] = w.split('-'), et = MESES[Number(m) - 1] + ' ' + a.slice(2); if (et !== ult) { cierre(); ult = et; span = 0; } span++; }); cierre();
       const dias = g.semanas.map(w => '<th style="font-size:9px;font-weight:600;padding:0;width:' + ancho + 'px;min-width:' + ancho + 'px;text-align:center;' + (w === semCorte ? 'background:#d6ecfa;' : '') + '">' + w.slice(8) + '</th>').join('');
       const cuerpo = g.filas.map((fg, i) => {
-        const f = filas[i];
-        return '<tr><td class="izq" style="position:sticky;left:0;background:#fff;z-index:1;white-space:nowrap">' + f.legajo + '</td><td class="izq" style="position:sticky;left:42px;background:#fff;z-index:1;white-space:nowrap" title="' + esc(f.nombre) + '">' + esc(f.corto) + '</td>'
-          + '<td style="position:sticky;left:164px;background:#fff;z-index:1;text-align:center;border-right:2px solid #cdd5c5">' + esc(dec(f.disponible)) + '</td>'
+        const f = vis[i];
+        return '<tr><td class="izq" style="position:sticky;left:0;background:#fff;z-index:1;white-space:nowrap">' + f.legajo + '</td><td class="izq" style="position:sticky;left:54px;background:#fff;z-index:1;white-space:nowrap" title="' + esc(f.nombre) + '">' + esc(f.corto) + '</td>'
+          + '<td style="position:sticky;left:176px;background:#fff;z-index:1;text-align:center;border-right:2px solid #cdd5c5">' + esc(dec(f.disponible)) + '</td>'
           + fg.celdas.map((c, j) => '<td style="padding:0;height:20px;border-left:1px solid #eef1ea;' + (g.semanas[j] === semCorte && !c ? 'background:#e8f4fc;' : '') + (c === 1 ? 'background:#5baa6b;' : c === 2 ? 'background:#4a90d9;' : c === 3 ? 'background:#e0a030;' : '') + '"' + (fg.detalle[j] ? ' title="' + esc(fg.detalle[j]) + '"' : '') + '></td>').join('') + '</tr>';
       }).join('');
-      $('va-tabla').innerHTML = selectorPeriodo() + '<p class="nota" style="margin:0 0 6px"><span style="display:inline-block;width:12px;height:12px;background:#5baa6b;vertical-align:-2px"></span> ya tomadas (hasta el corte) · <span style="display:inline-block;width:12px;height:12px;background:#4a90d9;vertical-align:-2px"></span> planificadas (después del corte) · <span style="display:inline-block;width:12px;height:12px;background:#e0a030;vertical-align:-2px"></span> pedido cargado en la app que todavía no está en Tango · celeste: semana de hoy · cada columna es una semana (lunes); pasá el cursor por una marca para ver las fechas.</p>'
-        + '<div class="tblwrap" style="overflow:auto"><table class="tbl fija" style="width:auto;table-layout:fixed"><thead><tr><th rowspan="2" class="izq" style="position:sticky;left:0;background:#dde6d3;z-index:2;width:42px;min-width:42px">Leg.</th><th rowspan="2" class="izq" style="position:sticky;left:42px;background:#dde6d3;z-index:2;width:122px;min-width:122px">Persona</th><th rowspan="2" style="position:sticky;left:164px;background:#dde6d3;z-index:2;width:74px;min-width:74px;border-right:2px solid #cdd5c5">Disponible</th>' + meses + '</tr><tr>' + dias + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div>';
+      $('va-tabla').innerHTML = selectorPeriodo() + (Object.keys(gf).length ? '<p class="nota" style="margin:0 0 6px"><b>' + vis.length + ' de ' + filas.length + ' personas</b> <button type="button" class="btn sec" id="gp-limpiar">Quitar filtros</button></p>' : '') + '<p class="nota" style="margin:0 0 6px"><span style="display:inline-block;width:12px;height:12px;background:#5baa6b;vertical-align:-2px"></span> ya tomadas (hasta el corte) · <span style="display:inline-block;width:12px;height:12px;background:#4a90d9;vertical-align:-2px"></span> planificadas (después del corte) · <span style="display:inline-block;width:12px;height:12px;background:#e0a030;vertical-align:-2px"></span> pedido cargado en la app que todavía no está en Tango · celeste: semana de hoy · cada columna es una semana (lunes); pasá el cursor por una marca para ver las fechas.</p>'
+        + '<div class="tblwrap" style="overflow:auto"><table class="tbl fija" style="width:auto;table-layout:fixed"><thead><tr><th rowspan="2" class="izq" style="position:sticky;left:0;background:#dde6d3;z-index:2;width:54px;min-width:54px"><span>Leg.</span>' + fb('legajo') + '</th><th rowspan="2" class="izq" style="position:sticky;left:54px;background:#dde6d3;z-index:2;width:122px;min-width:122px"><span>Persona</span>' + fb('nombre') + '</th><th rowspan="2" style="position:sticky;left:176px;background:#dde6d3;z-index:2;width:86px;min-width:86px;border-right:2px solid #cdd5c5"><span>Disponible</span>' + fb('disp') + '</th>' + meses + '</tr><tr>' + dias + '</tr></thead><tbody>' + cuerpo + '</tbody></table></div>';
       est.grid = null; est.cols = null;
       // Si el «hasta» queda antes del «desde», el «hasta» se iguala al «desde» (al cambiar de a un selector se pasa por estados intermedios).
       const cambio = () => {
@@ -115,6 +118,12 @@
       };
       ['gp-md', 'gp-ad', 'gp-mh', 'gp-ah'].forEach(id => $(id).addEventListener('change', cambio));
       $('gp-def').addEventListener('click', () => { p.per = P.periodoPorDefecto(corte); gantt(); });
+      if ($('gp-limpiar')) $('gp-limpiar').addEventListener('click', () => { p.gf = {}; gantt(); });
+      $('va-tabla').querySelectorAll('[data-gf]').forEach(b => b.addEventListener('click', () => {
+        const k = b.dataset.gf, otros = filas.filter(f => Object.keys(valG).every(j => j === k || !gf[j] || gf[j].has(valG[j](f))));   // opciones que dejan los otros filtros (como en Excel)
+        const ops = [...new Set(otros.map(valG[k]))].sort((a, c) => (k === 'nombre' ? a.localeCompare(c, 'es') : Number(String(a).replace(',', '.')) - Number(String(c).replace(',', '.'))));
+        Tabla.filtroPopup({ boton: b, titulo: k === 'legajo' ? 'Leg.' : k === 'nombre' ? 'Persona' : 'Disponible', opciones: ops, seleccion: gf[k] ? [...gf[k]].filter(t => ops.includes(t)) : null, esc, alAplicar: sel => { if (sel) gf[k] = new Set(sel); else delete gf[k]; gantt(); } });
+      }));
     }
 
     function panelEdicion(leg) {
