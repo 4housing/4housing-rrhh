@@ -17,7 +17,7 @@
   const DEPTOS = { '01': 'GERENCIA ADMIN Y FINANZAS', '02': 'GERENCIA COMERCIAL', '03': 'GERENCIA TECNICA', '04': 'GERENCIA COMPRAS Y LOGISTICA', '05': 'GERENCIA OPERACIONES' };
   const CAMPOS = ['nombre', 'departamento', 'categoria_recibo', 'alta_tango', 'fecha_egreso'];
   const ETIQUETAS = { nombre: 'Nombre', departamento: 'Departamento', categoria_recibo: 'Categoría de recibo', categoria_efectivo: 'Categoría de efectivo', alta_tango: 'Ingreso (Tango)', fecha_egreso: 'Egreso',
-    alta_original: 'Alta original', ultima_alta: 'Última alta', grupo: 'Grupo', legajo_nuevo: 'Legajo nuevo' };
+    alta_original: 'Alta original', ultima_alta: 'Última alta', grupo: 'Grupo', tipo_pago: 'Tipo de pago', mensual_desde: 'Mensualizado desde', horas_dia: 'Horas por día', legajo_nuevo: 'Legajo nuevo' };
   const norm = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const txt = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
   const pad = n => String(n).padStart(2, '0');
