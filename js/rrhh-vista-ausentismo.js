@@ -53,7 +53,8 @@
     }
     async function cargarNombres() {
       try {
-        let r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo,mensual_desde').limit(2000);   // mensual_desde: sql/rrhh_47
+        let r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo,mensual_desde,horas_dia').limit(2000);   // mensual_desde: sql/rrhh_47; horas_dia: sql/rrhh_48
+        if (r.error) r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo,mensual_desde').limit(2000);
         if (r.error) r = await sb.from('rrhh_empleados').select('legajo,nombre,tipo_pago,activo').limit(2000);
         if (r.error) r = await sb.from('rrhh_empleados').select('legajo,nombre').limit(2000);
         if (!r.error) { est.nombres = new Map((r.data || []).map(e => [e.legajo, e.nombre])); est.padron = new Map((r.data || []).map(e => [e.legajo, e])); }
@@ -72,6 +73,7 @@
       const corte = new Map(); est.padron.forEach((e, l) => { if (e.mensual_desde) corte.set(l, String(e.mensual_desde).slice(0, 10)); });
       const movs = corte.size ? est.movs.filter(m => !(corte.has(m.legajo) && m.fecha >= corte.get(m.legajo))) : est.movs;
       const liq = corte.size ? est.liqFilas.filter(f => !(corte.has(f.legajo) && f.ym >= corte.get(f.legajo).slice(0, 7))) : est.liqFilas;
+      est.cfg.horasLegajo = {}; est.padron.forEach((e, l) => { if (Number(e.horas_dia) > 0) est.cfg.horasLegajo[l] = Number(e.horas_dia); });   // media jornada: sus días valen menos horas
       est.calc = movs.length ? A.calcular(movs, est.cfg) : null;
       if (est.calc && liq.length) A.aplicarLiquidado(est.calc, liq);
       if (est.calc && est.calc.meses.length) {
