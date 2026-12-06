@@ -312,18 +312,21 @@
     const uuid = () => ((self.crypto && self.crypto.randomUUID) ? self.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const n = Math.random() * 16 | 0; return (c === 'x' ? n : (n & 3 | 8)).toString(16); }));
     async function leerTabla(tabla, cols) {
       const rows = []; let desde = 0;
-      for (;;) {
+      for (;;) {                                                                       // se sigue hasta que una página venga vacía (si la base entrega menos de 1000 por pedido, igual se lee todo)
         const q = await sb.from(tabla).select(cols).order('id', { ascending: true }).range(desde, desde + 999);
-        if (q.error) throw new Error(q.error.message);
-        rows.push(...(q.data || [])); if (!q.data || q.data.length < 1000) break; desde += 1000;
+        if (q.error) throw new Error(tabla + ': ' + q.error.message);
+        if (!q.data || !q.data.length) break;
+        rows.push(...q.data); desde += q.data.length;
+        if (desde > 400000) throw new Error(tabla + ': demasiadas filas');
       }
       return rows;
     }
     async function cargarGuardados() {
       if (!sb || est.movs.length) return false;
+      msg('Cargando los datos guardados…');
       try {
         const nov = await leerTabla('rrhh_aus_nov', 'fecha,legajo,codigo,cantidad,cargado_en');
-        if (!nov.length) return false;
+        if (!nov.length) { msg('No hay novedades guardadas en la base (la tabla está vacía). Subí el Excel y apretá «Guardar lo cargado».' + (puedeEditar ? '' : ' Para guardar hace falta permiso de Editar en Liquidación.'), 'av'); return false; }
         const liq = await leerTabla('rrhh_aus_liq', 'legajo,ym,concepto,cantidad,importe,cargado_en');
         est.movs = nov.map(x => ({ fecha: x.fecha, legajo: x.legajo, codigo: x.codigo, cantidad: Number(x.cantidad) }));
         est.liqFilas = liq.map(x => ({ legajo: x.legajo, ym: x.ym, concepto: x.concepto, cantidad: Number(x.cantidad), importe: Number(x.importe) }));
