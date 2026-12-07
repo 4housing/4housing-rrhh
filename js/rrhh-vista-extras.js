@@ -12,6 +12,9 @@
   const hoyIso = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
   const ESTADO = { autorizada: ['Por pasar', '#ffe0b3', '#8a4a00'], pasada: ['Pasada', '#d6e9f8', '#1d4f7a'], anulada: ['Anulada', '#f8d7d4', '#a5271f'] };
 
+  // Las de efectivo no van a Delta: quedan «Autorizada» y alimentan la liquidación en efectivo
+  const vistaEstado = f => (f.estado === 'autorizada' && root.RRHHExtras && root.RRHHExtras.TIPOS[f.tipo] && root.RRHHExtras.TIPOS[f.tipo].destino === 'efectivo' ? ['Efectivo', '#d9f0de', '#1e6b32'] : ESTADO[f.estado]);
+
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, X = ctx.Ext || root.RRHHExtras;
     titulo('Extras mensualizados', 'Horas extra, sábados y feriados de quienes no fichan: los carga el supervisor');
@@ -25,14 +28,15 @@
         + '<label><span id="ex-uni">Horas</span> <input type="number" id="ex-cant" min="0.25" max="24" step="0.25" style="width:80px"></label>'
         + '<label>Comentario <input id="ex-com" maxlength="200" placeholder="tarea, obra (opcional)" style="min-width:180px"></label>'
         + '<button type="button" class="btn" id="ex-cargar">Cargar y autorizar</button></div>'
-        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada. Sábado y feriado son 1 día. No hay topes de horas. Un mismo legajo, día y tipo no se puede cargar dos veces.</p></div></div>' : '')
+        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada. Sábado y feriado son 1 día; los de efectivo (extra en efectivo, sábado, feriado) no van a Delta. No hay topes de horas. Un mismo legajo, día y tipo no se puede cargar dos veces.</p></div></div>' : '')
       + '<div class="barra"><button type="button" class="btn" data-f="pendiente">Por pasar a Delta</button> <button type="button" class="btn sec" data-f="todas">Todas (últimos 90 días)</button><span class="sp"></span>'
       + (puedePasar ? '<button type="button" class="btn sec" id="ex-pasar">Marcar como pasadas</button> ' : '') + '<button type="button" class="btn sec" id="ex-delta">Exportar para Delta</button> <button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="ex-msg" style="margin:8px 0"></div><div id="ex-res" class="nota" style="margin:0 0 6px"></div><div id="ex-tabla"></div>'
-      + '<p class="nota" style="margin-top:8px"><b>Por pasar</b> = autorizada y todavía no cargada en Delta · <b>Pasada</b> = RRHH ya la cargó. Códigos de Delta: extra 50% → HRSEX1 (en 4H o en 4H OC según el tipo), sábado → SABADO y feriado → FERIADO (4H OC). '
+      + '<p class="nota" style="margin-top:8px"><b>Extra 50% (recibo)</b> va a Delta: queda «Por pasar» hasta que RRHH la carga (código HRSEX1 de 4H) y la marca como <b>Pasada</b>. '
+      + '<b>Extra 50% (efectivo), sábado y feriado</b> se pagan en efectivo: NO van a Delta, quedan en estado «Efectivo» y alimentan la solapa «Liquidación». '
       + '«Exportar para Delta» y «Marcar como pasadas» actúan sobre las «Por pasar» que estén a la vista (filtros incluidos). Para anular una carga ya pasada hay que corregirla en Delta.</p>';
     const msg = (t, c) => { const e = $('ex-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
-    const aOnce = () => est.grid ? est.grid.filtradas().filter(f => f.estado === 'autorizada') : [];
+    const aOnce = () => est.grid ? est.grid.filtradas().filter(X.porPasar) : [];
 
     async function cargar() {
       msg('Cargando…');
@@ -47,7 +51,7 @@
     }
     function pintar() {
       document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('sec', b.dataset.f !== est.solo));
-      const filas = est.solo === 'pendiente' ? est.filas.filter(f => f.estado === 'autorizada') : est.filas;
+      const filas = est.solo === 'pendiente' ? est.filas.filter(X.porPasar) : est.filas;
       const cols = [];
       if (puedeCargar) cols.push({ k: 'acc', titulo: '', fijo: true, min: 62, anchoMin: 62, sticky: true, texto: () => '', html: f => (f.estado === 'autorizada' ? '<button type="button" class="btn sec" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' : '') });
       cols.push({ k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, fijo: true, min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
@@ -55,14 +59,14 @@
         { k: 'fecha', titulo: 'Fecha', cls: 'izq', fijo: true, min: 70, texto: f => diaC(f.fecha), valor: f => f.fecha },
         { k: 'tipo', titulo: 'Tipo', cls: 'izq', fijo: true, min: 108, texto: f => (X.TIPOS[f.tipo] ? X.TIPOS[f.tipo].etq : f.tipo) },
         { k: 'cantidad', titulo: 'Cant.', tipo: 'n', fijo: true, min: 46, texto: f => String(Number(f.cantidad)).replace('.', ','), valor: f => Number(f.cantidad) },
-        { k: 'estado', titulo: 'Estado', cls: 'izq', fijo: true, min: 64, texto: f => ESTADO[f.estado][0], html: f => { const e = ESTADO[f.estado]; return '<span style="background:' + e[1] + ';color:' + e[2] + ';padding:1px 6px;border-radius:4px;font-weight:600"' + (f.motivo_anulada ? ' title="' + esc(f.motivo_anulada) + '"' : '') + '>' + esc(e[0]) + '</span>'; } },
+        { k: 'estado', titulo: 'Estado', cls: 'izq', fijo: true, min: 64, texto: f => vistaEstado(f)[0], html: f => { const e = vistaEstado(f); return '<span style="background:' + e[1] + ';color:' + e[2] + ';padding:1px 6px;border-radius:4px;font-weight:600"' + (f.motivo_anulada ? ' title="' + esc(f.motivo_anulada) + '"' : '') + '>' + esc(e[0]) + '</span>'; } },
         { k: 'com', titulo: 'Coment.', cls: 'izq', fijo: true, min: 40, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
       est.cols = cols;
-      est.grid = Tabla.crear({ el: $('ex-tabla'), id: 'extras-v1', columnas: cols, esc, compacta: true, vacio: est.solo === 'pendiente' ? 'No hay extras por pasar a Delta.' : 'No hay extras cargadas en los últimos 90 días.',
+      est.grid = Tabla.crear({ el: $('ex-tabla'), id: 'extras-v1', columnas: cols, esc, compacta: true, vacio: est.solo === 'pendiente' ? 'No hay extras por pasar a Delta (lo de efectivo está en «Todas»).' : 'No hay extras cargadas en los últimos 90 días.',
         pie: rows => cols.map((c, i) => (c.k === 'persona' ? 'TOTAL · ' + rows.length : c.k === 'cantidad' ? String(Math.round(rows.reduce((s, f) => s + Number(f.cantidad), 0) * 100) / 100).replace('.', ',') : '')) });
       est.grid.render(filas);
       const p = X.pendientes(est.filas), txt = emp => (p[emp].cargas ? p[emp].cargas + ' carga(s): ' + Object.entries(p[emp].porCodigo).map(([c, v]) => c + ' ' + String(v).replace('.', ',')).join(' · ') : 'nada');
-      $('ex-res').innerHTML = '<b>Por pasar a Delta</b> · 4H (recibo): ' + esc(txt('4H')) + ' · 4H OC (efectivo): ' + esc(txt('4H_OC')) + '.';
+      $('ex-res').innerHTML = '<b>Por pasar a Delta</b> (solo lo que va por recibo): ' + esc(txt('4H')) + '. Lo de efectivo no va a Delta: va a la solapa «Liquidación».';
     }
 
     $main.addEventListener('click', async ev => {
@@ -97,16 +101,16 @@
       await cargar(); msg(r.data + ' carga(s) marcadas como pasadas.', 'ok');
     });
     $('ex-delta').addEventListener('click', () => {
-      const d = X.paraDelta(aOnce()), n = d['4H'].length + d['4H_OC'].length;
+      const d = X.paraDelta(aOnce()), n = d['4H'].length;
       if (!n) { msg('No hay extras «Por pasar» a la vista para exportar.', 'warn'); return; }
       const wb = XLSX.utils.book_new(), enc = ['Fecha', 'Número de legajo', 'Código de novedad', 'Cantidad', 'Valor', 'Observaciones'];
-      for (const emp of ['4H', '4H_OC']) if (d[emp].length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([enc].concat(d[emp].map(f => [f.fecha.split('-').reverse().join('/'), f.legajo, f.codigo, f.cantidad, f.valor, f.observaciones]))), emp === '4H' ? 'Novedades 4H' : 'Novedades 4H OC');
+      for (const emp of ['4H']) if (d[emp].length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([enc].concat(d[emp].map(f => [f.fecha.split('-').reverse().join('/'), f.legajo, f.codigo, f.cantidad, f.valor, f.observaciones]))), emp === '4H' ? 'Novedades 4H' : 'Novedades 4H OC');
       XLSX.writeFile(wb, 'extras_para_delta_' + hoyIso() + '.xlsx');
-      msg(n + ' renglón(es) exportados (' + d['4H'].length + ' de 4H y ' + d['4H_OC'].length + ' de 4H OC). Cargalos en Delta y después tocá «Marcar como pasadas».', 'ok');
+      msg(n + ' renglón(es) exportados (por recibo, 4H). Cargalos en Delta y después tocá «Marcar como pasadas».', 'ok');
     });
     $('ex-xlsx').addEventListener('click', () => {
       if (!est.grid) return;
-      const aoa = [['Legajo', 'Persona', 'Fecha', 'Tipo', 'Código', 'Cantidad', 'Estado', 'Comentario', 'Cargó']].concat(est.grid.filtradas().map(f => { const t = X.TIPOS[f.tipo] || {}; return [f.legajo, f.persona, f.fecha, t.etq || f.tipo, t.codigo || '', Number(f.cantidad), ESTADO[f.estado][0], f.comentario || '', f.cargado_por || '']; }));
+      const aoa = [['Legajo', 'Persona', 'Fecha', 'Tipo', 'Código', 'Cantidad', 'Estado', 'Comentario', 'Cargó']].concat(est.grid.filtradas().map(f => { const t = X.TIPOS[f.tipo] || {}; return [f.legajo, f.persona, f.fecha, t.etq || f.tipo, t.codigo || '', Number(f.cantidad), vistaEstado(f)[0], f.comentario || '', f.cargado_por || '']; }));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Extras'); XLSX.writeFile(wb, 'extras_mensualizados.xlsx');
     });
     await cargarPersonas(); await cargar();

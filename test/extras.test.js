@@ -18,12 +18,14 @@ test('duplicada: mismo legajo, fecha y tipo; las anuladas no cuentan', () => {
   assert.equal(X.duplicada(fs, { legajo: 901, fecha: '2026-11-07', tipo: 'feriado' }), false);
 });
 
-test('paraDelta: solo autorizadas, por empresa, con el código de Delta, ordenadas; pendientes suma por código', () => {
-  const fs = [F(1, 902, '2026-11-14', 'sabado', 1, 'autorizada', 'Cierre'), F(2, 901, '2026-11-07', 'sabado', 1), F(3, 901, '2026-11-02', 'extra50', 2.5), F(4, 901, '2026-11-20', 'feriado', 1, 'pasada'),
-    F(5, 903, '2026-11-09', 'extra50oc', 1.5), F(6, 903, '2026-11-10', 'extra50', 1, 'anulada'), F(7, 901, '2026-11-21', 'feriado', 1)];
+test('paraDelta: solo las de recibo (extra 50%) autorizadas; las de efectivo no van a Delta; pendientes suma por código', () => {
+  const fs = [F(1, 902, '2026-11-14', 'sabado', 1, 'autorizada', 'Cierre'), F(3, 901, '2026-11-02', 'extra50', 2.5), F(4, 901, '2026-11-20', 'feriado', 1, 'pasada'),
+    F(5, 903, '2026-11-09', 'extra50oc', 1.5), F(6, 903, '2026-11-10', 'extra50', 1, 'anulada'), F(7, 901, '2026-11-05', 'extra50', 1, 'autorizada', 'Obra')];
   const d = X.paraDelta(fs);
-  assert.deepEqual(d['4H'], [{ fecha: '2026-11-02', legajo: 901, codigo: 'HRSEX1', cantidad: 2.5, valor: 0, observaciones: '' }]);
-  assert.deepEqual(d['4H_OC'].map(f => [f.fecha, f.legajo, f.codigo, f.cantidad]), [['2026-11-07', 901, 'SABADO', 1], ['2026-11-09', 903, 'HRSEX1', 1.5], ['2026-11-14', 902, 'SABADO', 1], ['2026-11-21', 901, 'FERIADO', 1]]);
-  assert.equal(d['4H_OC'][2].observaciones, 'Cierre');
-  const p = X.pendientes(fs); assert.deepEqual(p['4H'], { cargas: 1, porCodigo: { HRSEX1: 2.5 } }); assert.deepEqual(p['4H_OC'], { cargas: 4, porCodigo: { SABADO: 2, HRSEX1: 1.5, FERIADO: 1 } });
+  assert.deepEqual(d['4H'].map(f => [f.fecha, f.legajo, f.codigo, f.cantidad, f.observaciones]), [['2026-11-02', 901, 'HRSEX1', 2.5, ''], ['2026-11-05', 901, 'HRSEX1', 1, 'Obra']]);
+  assert.deepEqual(d['4H_OC'], []);
+  const p = X.pendientes(fs); assert.deepEqual(p['4H'], { cargas: 2, porCodigo: { HRSEX1: 3.5 } }); assert.deepEqual(p['4H_OC'], { cargas: 0, porCodigo: {} });
+  assert.equal(X.porPasar(F(1, 1, '2026-11-02', 'extra50', 1)), true);
+  assert.equal(X.porPasar(F(1, 1, '2026-11-02', 'sabado', 1)), false);
+  assert.equal(X.porPasar(F(1, 1, '2026-11-02', 'extra50', 1, 'pasada')), false);
 });

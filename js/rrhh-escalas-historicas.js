@@ -189,7 +189,7 @@
       if (o.grupo === 'operario') {
         const prev = presentismoVigente(o.escCat, c, mesAnterior(o.mes)), ad = vigenteAdicional(o.adic || [], c, o.mes);
         out.filas.push({ categoria: c, anterior: Number(src.valor_hora), valor_hora: redondear(Number(src.valor_hora) * f, u), adicional: ad ? Number(ad.adicional_hora) : null, presentismo: prev ? prev.valor : null });
-      } else out.filas.push({ categoria: c, anteriorSueldo: Number(src.sueldo_recibo), anteriorCopar: Number(src.copar) || 0, sueldo_recibo: redondear(Number(src.sueldo_recibo) * f, u), copar: redondear((Number(src.copar) || 0) * f, u) });
+      } else out.filas.push({ categoria: c, anteriorSueldo: src.sueldo_recibo == null ? null : Number(src.sueldo_recibo), anteriorCopar: Number(src.copar) || 0, sueldo_recibo: src.sueldo_recibo == null ? null : redondear(Number(src.sueldo_recibo) * f, u), copar: redondear((Number(src.copar) || 0) * f, u) });
     }
     return out;
   }
