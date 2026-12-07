@@ -191,14 +191,12 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
       <button class="navbtn" type="button" data-vista="fichadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>Fichadas</span></button>
       <button class="navbtn" type="button" data-vista="vacaciones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Vacaciones</button>
       <button class="navbtn" type="button" data-vista="autorizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12l4 4 10-10"/></svg>Autorizaciones</button>
-      <button class="navbtn" type="button" data-vista="extras"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>Extras mensualizados</button>
       <button class="navbtn" type="button" data-vista="previsiones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9l2 2 3-3M8 15h8"/></svg><span>Previsiones para Tango</span></button>
       <button class="navbtn" type="button" data-vista="novedades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>Novedades</button>
       <button class="navbtn" type="button" data-vista="prestamos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M9.5 9.5c0-1 1-1.7 2.5-1.7s2.5.7 2.5 1.7-1 1.5-2.5 1.9-2.5.9-2.5 2 1 1.7 2.5 1.7 2.5-.7 2.5-1.7"/></svg><span>Préstamos</span></button>
       <button class="navbtn" type="button" data-vista="ausentismo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="8.2" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="15.8" r="1.5"/></svg><span>Ausentismo</span></button>
       <button class="navbtn" type="button" data-vista="copar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Copar operarios</span></button>
-      <button class="navbtn" type="button" data-vista="coparadmin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>$ Copar Admin</span></button>
-      <button class="navbtn" type="button" data-vista="beneficios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></svg><span>Beneficios</span></button>
+      <button class="navbtn" type="button" data-vista="efectivomens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Efectivo mensualizados</span></button>
       <button class="navbtn" type="button" data-vista="bonoproy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg><span>Bonos de proyecto</span></button>
       <div class="nav-group-lbl">Controlar</div>
       <button class="navbtn" type="button" data-vista="importar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Importar de Tango</span></button>
@@ -282,6 +280,8 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-autorizar.js"></script>
 <script src="js/rrhh-extras.js"></script>
 <script src="js/rrhh-vista-extras.js"></script>
+<script src="js/rrhh-efectivo-mens.js"></script>
+<script src="js/rrhh-vista-efectivo-mens.js"></script>
 <script src="js/rrhh-prestamos.js"></script>
 <script src="js/rrhh-vista-prestamos.js"></script>
 <script src="js/rrhh-prestamos-efvo.js"></script>
@@ -347,7 +347,9 @@ function vistaSinSector(perfil){
 // (son sueldos: el valor por defecto es negar). Solo visión (lector) nunca edita. La base es la que manda; esto solo evita
 // mostrar pantallas que después no se podrían usar.
 const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'autorizar'];
-const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', coparadmin: 'costos', beneficios: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar', extras: 'autorizar', prestamos: 'liquidacion', ausentismo: 'liquidacion', previsiones: 'liquidacion' };
+// Una vista puede abrirse con permiso Ver en cualquiera de las secciones de su lista (cada solapa de adentro vuelve a controlar el suyo)
+const puedeVerVista = v => { const s = VISTA_SECCION[v]; return Array.isArray(s) ? s.some(x => PERM.ver.has(x)) : PERM.ver.has(s); };
+const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', efectivomens: ['costos', 'autorizar', 'liquidacion'], controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar', prestamos: 'liquidacion', ausentismo: 'liquidacion', previsiones: 'liquidacion' };
 const PERM = { ver: new Set(), editar: new Set() };
 function permisosRrhh(perfil, fila){
   if (perfil.es_direccion) { RRHH_SECCIONES.forEach(x => { PERM.ver.add(x); PERM.editar.add(x); }); return; }
@@ -362,9 +364,9 @@ function vistaApp(perfil, cargo, fila){
   $gate.hidden = true; $app.hidden = false;
   document.getElementById('who-nombre').textContent = (perfil.nombre || perfil.email || '') + (cargo ? ' · ' + cargo : '');
   permisosRrhh(perfil, fila);
-  document.querySelectorAll('#nav .navbtn').forEach(b => { b.hidden = !PERM.ver.has(VISTA_SECCION[b.dataset.vista]); });
+  document.querySelectorAll('#nav .navbtn').forEach(b => { b.hidden = !puedeVerVista(b.dataset.vista); });
   document.querySelectorAll('#nav .nav-group-lbl').forEach(l => { let n = l.nextElementSibling, hay = false; while (n && !n.classList.contains('nav-group-lbl')) { if (n.classList.contains('navbtn') && !n.hidden) hay = true; n = n.nextElementSibling; } l.hidden = !hay; });
-  const primera = ['importar', 'costos', 'controles', 'autorizar'].find(v => PERM.ver.has(VISTA_SECCION[v]));
+  const primera = ['importar', 'costos', 'controles', 'autorizar'].find(v => puedeVerVista(v));
   if (!primera) {
     pantallaAcceso('Tu usuario (<b>' + esc(perfil.nombre || perfil.email) + '</b>) tiene acceso a Recursos Humanos pero ninguna sección habilitada.<br><span style="font-size:12px;color:var(--muted)">Pedile a dirección que te tilde las secciones en la pantalla de Usuarios del portal.</span>',
       'Cerrar sesión', salir);
@@ -386,8 +388,7 @@ const VISTAS = {
   escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Paritaria: RRHHParitariaUOM, Tabla: RRHHTabla, titulo }),
   escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
-  coparadmin: () => RRHHVistaCoparAdmin.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCoparAdmin, Tabla: RRHHTabla, titulo }),
-  beneficios: () => RRHHVistaBeneficios.montar({ sb, $main, esc, PERM, XLSX, Ben: RRHHBeneficios, Tabla: RRHHTabla, titulo }),
+  efectivomens: () => RRHHVistaEfectivoMens.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCoparAdmin, Ext: RRHHExtras, Ben: RRHHBeneficios, Efm: RRHHEfectivoMens }),
   legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
   categorias: () => RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat: RRHHCategorias, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
   vacaciones: () => RRHHVistaVacaciones.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
@@ -395,7 +396,6 @@ const VISTAS = {
   fichadas: () => RRHHVistaFichadas.montar({ sb, $main, esc, PERM, XLSX, Fichadas: RRHHFichadas, Novedades: RRHHNovedades, Tabla: RRHHTabla, titulo }),
   asientos: () => RRHHVistaAsientos.montar({ sb, Proyectos: RRHHProyectos, $main, esc, PERM, XLSX, Asientos: RRHHAsientos, Tabla: RRHHTabla, titulo }),
   autorizar: () => RRHHVistaAutorizar.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo }),
-  extras: () => RRHHVistaExtras.montar({ sb, $main, esc, PERM, XLSX, Ext: RRHHExtras, Tabla: RRHHTabla, titulo }),
   previsiones: () => RRHHVistaPrevisiones.montar({ sb, $main, esc, PERM, XLSX, Previsiones: RRHHPrevisiones, Tabla: RRHHTabla, titulo }),
   prestamos: () => RRHHVistaPrestamosHub.montar({ sb, $main, esc, PERM, XLSX, Prestamos: RRHHPrestamos, Pre: RRHHPrestamosEfvo, Tabla: RRHHTabla, titulo }),
   ausentismo: () => RRHHVistaAusentismo.montar({ sb, $main, esc, PERM, XLSX, Ausentismo: RRHHAusentismo, Tabla: RRHHTabla, titulo }),
