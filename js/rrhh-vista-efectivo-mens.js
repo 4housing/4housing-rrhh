@@ -32,7 +32,7 @@
     const $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { emp: [], escCat: [], lotes: [], ben: null, extras: [], extrasError: '', mes: mesHoy, res: null, grid: null };
     $main.innerHTML = '<div class="barra"><label>Mes <select id="lq-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="lq-xlsx">Exportar a Excel</button></div>'
-      + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla"></div>'
+      + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla" class="es-centro"></div>'
       + '<p class="nota"><b>A pagar</b> = copar de la escala + extras, sábados y feriados + beneficios (Combo Hogar resta; cochera y combustible suman), redondeado <b>hacia arriba al millar siguiente</b>. '
       + '<b>Base</b> = sueldo del recibo + copar de la escala (sin presentismo ni antigüedad). Hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día '
       + '(derivado de liquidaciones de Tango de octubre; si <b>Tango</b> liquidó ese mes se muestra al lado para comparar). Cuenta solo lo cargado como extra de <b>efectivo</b> (no la «Extra 50% (recibo)», que va a Delta) y solo los beneficios del mes <b>guardados</b>. Solo para ver por pantalla.</p>';
@@ -91,7 +91,7 @@
         { k: 'base', titulo: 'Base', tipo: 'n', min: 76, texto: f => ars(f.base), html: f => '<span title="Bruto de recibo $ ' + ars(f.sueldo / E.NETO) + ' (sueldo ' + ars(f.sueldo) + ' ÷ 0,83) + copar $ ' + ars(f.copar) + (f.escalaDesde && f.escalaDesde !== est.mes ? ' · escala de ' + mmy(f.escalaDesde) : '') + '">' + ars(f.base) + '</span>', valor: f => f.base },
         num('copar', 'Copar', f => f.copar, 74),
         { k: 'extras', titulo: 'Extras', tipo: 'n', min: 72, texto: f => ars(f.extras), html: f => (f.extras || E.detalleCant(f.cant) ? '<span title="' + esc(E.detalleCant(f.cant)) + '" style="cursor:help">' + ars(f.extras) + '</span>' : ''), valor: f => f.extras },
-        ...r.benCols.map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 72)),
+        ...r.benCols.map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 100)),
         ...(r.totales.bono ? [num('bono', 'Bono\nproyecto', f => f.bono, 76)] : []),
         ...(r.totales.adelantos ? [num('adelantos', 'Adelan-\ntos', f => f.adelantos, 72)] : []),
         { k: 'total', titulo: 'A pagar', tipo: 'n', min: 84, texto: f => ars(f.total), html: f => '<b title="Subtotal $ ' + ars(f.subtotal) + ' + redondeo $ ' + ars(f.redondeo) + '">' + ars(f.total) + '</b>', valor: f => f.total }];
@@ -99,7 +99,7 @@
       cols.push({ k: 'estado', titulo: 'Estado', cls: 'izq', min: 68, texto: f => ESTADOS[f.estado][0], html: f => { const c = ESTADOS[f.estado]; return '<span title="' + esc(c[3]) + '" style="background:' + c[1] + ';color:' + c[2] + ';padding:1px 6px;border-radius:4px;font-weight:600">' + esc(c[0]) + '</span>'; } });
       cols.forEach(c => { c.fijo = true; });
       const sum = (rows, k) => ars(rows.reduce((s, f) => s + (f[k] || 0), 0));
-      est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-mens-v1', columnas: cols, esc, compacta: true, vacio: 'No hay mensualizados con escala ni movimientos en este mes.',
+      est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-mens-v2', columnas: cols, esc, compacta: true, vacio: 'No hay mensualizados con escala ni movimientos en este mes.',
         pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : ['copar', 'extras', 'adelantos', 'total', 'tango', 'dif'].includes(c.k) ? sum(rows, c.k) : c.k[0] === 'b' && c.k !== 'base' ? ars(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
       est.grid.render(r.filas);
     }
