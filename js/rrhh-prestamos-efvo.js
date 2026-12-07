@@ -27,7 +27,7 @@
     return null;
   }
 
-  /** «04 - 105 Apellido, Nombre» → { codigo:'04', legajo:105, nombre:'Apellido, Nombre' } · «200 - LABASE» → { codigo:'200', legajo:null, nombre:'LABASE' }. */
+  /** «04 - 105 Apellido, Nombre» → { codigo:'04', legajo:105, nombre:'Apellido, Nombre' } · «200 - PROVEEDOR SA» → { codigo:'200', legajo:null, nombre:'PROVEEDOR SA' }. */
   function parseAuxiliar(txt) {
     const s = String(txt == null ? '' : txt).trim(), m = s.match(/^([^-]+?)\s*-\s*(?:(\d+)\s+)?(.+)$/);
     return m ? { codigo: m[1].trim(), legajo: m[2] ? Number(m[2]) : null, nombre: m[3].trim() } : { codigo: '', legajo: null, nombre: s };

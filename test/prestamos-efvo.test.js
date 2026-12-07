@@ -13,7 +13,7 @@ const PAD = [{ legajo: 901, nombre: 'Prueba, Uno' }, { legajo: 902, nombre: 'Pru
 
 test('parseAuxiliar y tipoPrestamo', () => {
   assert.deepEqual(P.parseAuxiliar('04 - 105 Apellido, Nombre Uno'), { codigo: '04', legajo: 105, nombre: 'Apellido, Nombre Uno' });
-  assert.deepEqual(P.parseAuxiliar('200 - LABASE'), { codigo: '200', legajo: null, nombre: 'LABASE' });
+  assert.deepEqual(P.parseAuxiliar('200 - PROVEEDOR SA'), { codigo: '200', legajo: null, nombre: 'PROVEEDOR SA' });
   assert.deepEqual(P.parseAuxiliar('30 - Perez, Ana'), { codigo: '30', legajo: null, nombre: 'Perez, Ana' });
   assert.equal(P.tipoPrestamo('Prestamos Otorgados USD'), 'USD'); assert.equal(P.tipoPrestamo('Prestamos Otorgados'), 'ARS');
 });
