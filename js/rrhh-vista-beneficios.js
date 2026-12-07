@@ -7,7 +7,14 @@
 (function (root) {
   'use strict';
   const pad = n => String(n).padStart(2, '0'), mmy = m => String(m).split('-').reverse().join('/'), mmc = m => m.slice(5, 7) + '/' + m.slice(2, 4);
-  const ars = n => (n == null || !isFinite(n) ? '' : Math.round(n).toLocaleString('es-AR'));
+  const num2 = n => (n == null || !isFinite(n) ? '' : n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const ars = n => (n == null || !isFinite(n) ? '' : '$' + num2(n));                   // moneda con dos decimales (el signo negativo va después del $: $-50.000,00)
+  /** Lo que se tipea en un campo de importe: «100000», «100.000,50», «100000,5» o «100000.5» → número (o null si está vacío / no se entiende). */
+  function aMonto(t) {
+    let x = String(t == null ? '' : t).trim().replace(/[$\s]/g, ''); if (x === '') return null;
+    if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.'); else if (/^\d+\.\d{1,2}$/.test(x)) { /* punto decimal */ } else x = x.replace(/\./g, '');
+    const n = Number(x); return Number.isFinite(n) ? n : null;
+  }
   const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
   const nomCorto = n => String(n).replace(/\s+-\s+.*$/, '');                 // «Viáticos - Transporte Público» → «Viáticos»
   const INPUT = 'border:2px solid #1a73e8;border-radius:4px;padding:3px 6px;background:#fff';
@@ -26,9 +33,9 @@
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los beneficios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), puede = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { beneficios: [], valores: [], usos: [], emp: [], mes: mesHoy, res: null, grid: null, sucio: false, sub: 'resumen', soloCon: true };
-    $main.innerHTML = '<div class="barra"><label>Mes <select id="be-mes"></select></label><span class="sp"></span>'
+    $main.innerHTML = '<div id="be-fijo" style="position:sticky;top:0;z-index:15;background:var(--bg,#eceae1);padding-bottom:4px"><div class="barra"><label>Mes <select id="be-mes"></select></label><span class="sp"></span>'
       + (puede ? '<button type="button" class="btn" id="be-guardar" disabled>Guardar mes</button>' : '') + '<button type="button" class="btn sec" id="be-xlsx">Exportar a Excel</button></div>'
-      + '<div class="barra" id="be-tabs" style="margin:6px 0"></div><div class="est" id="be-msg" style="margin:6px 0"></div><div id="be-cab"></div><div id="be-tabla"></div><div id="be-pie"></div>'
+      + '<div class="barra" id="be-tabs" style="margin:6px 0"></div><div class="est" id="be-msg" style="margin:6px 0"></div><div id="be-cab"></div></div><div id="be-tabla"></div><div id="be-pie"></div>'
       + '<p class="nota">Un mes sin guardar muestra como propuesta lo del último mes guardado: hay que tocar «Guardar mes» para que valga (guarda todos los beneficios del mes). '
       + '<b>Combo Hogar</b>: un valor por mes igual para todos y una casilla «Usa» por persona; «Bonificado» = lo usa y no lo paga. <b>Los demás</b> son pagos a la persona que se cargan a mano: tildá a la persona y escribí su importe (se sugiere el último que tuvo). '
       + 'El impacto es lo que se descuenta (−) o se paga (+) en la «Liquidación».</p>';
@@ -59,7 +66,7 @@
       if (!meses.length) return 'Todavía no hay meses guardados.';
       return meses.map(m => {
         const v = b.modo === 'individual' ? est.usos.filter(u => Number(u.beneficio_id) === b.id && u.periodo === m).reduce((s, u) => s + Number(u.importe || 0), 0) : Number((est.valores.find(x => Number(x.beneficio_id) === b.id && x.periodo === m) || {}).valor || 0);
-        return '<span style="white-space:nowrap;' + (m === est.mes ? 'font-weight:700' : '') + '">' + mmc(m) + ' $ ' + ars(v) + '</span>';
+        return '<span style="white-space:nowrap;' + (m === est.mes ? 'font-weight:700' : '') + '">' + mmc(m) + ' ' + ars(v) + '</span>';
       }).join(' · ');
     }
     function pintarTabs() {
@@ -75,8 +82,8 @@
         + (r.avisos.length ? r.avisos.map(a => '<div style="color:#a15c00">⚠ ' + esc(a) + '</div>').join('') : '')
         + (bs.some(b => !b.guardado) ? '<div style="color:#a15c00">● Sin guardar en ' + esc(mmy(est.mes)) + ': ' + esc(bs.filter(b => !b.guardado).map(b => b.nombre + (b.base ? ' (propuesta de ' + mmy(b.base) + ')' : ' (sin valor anterior)')).join(', ')) + '.</div>' : '');
       const cols = colPersona();
-      for (const b of bs) cols.push({ k: 'b' + b.id, titulo: nomCorto(b.nombre).replace(/ /, '\n'), tipo: 'n', min: 78, texto: f => (f.marcas[b.id] ? ars(B.aporte(b, f)) : ''), valor: f => (f.marcas[b.id] ? B.aporte(b, f) : null) });
-      cols.push({ k: 'impacto', titulo: 'Impacto\n$', tipo: 'n', min: 84, texto: f => ars(f.impacto), valor: f => f.impacto });
+      for (const b of bs) cols.push({ k: 'b' + b.id, titulo: nomCorto(b.nombre).replace(/ /, '\n'), tipo: 'n', min: 98, texto: f => (f.marcas[b.id] ? ars(B.aporte(b, f)) : ''), valor: f => (f.marcas[b.id] ? B.aporte(b, f) : null) });
+      cols.push({ k: 'impacto', titulo: 'Impacto', tipo: 'n', min: 100, texto: f => ars(f.impacto), valor: f => f.impacto });
       cols.forEach(c => { c.fijo = true; });
       const filas = est.soloCon ? r.filas.filter(f => bs.some(b => f.marcas[b.id])) : r.filas;
       est.grid = Tabla.crear({ el: $('be-tabla'), id: 'beneficios-resumen-v1', columnas: cols, esc, compacta: true, vacio: 'No hay personas con beneficios en este mes.',
@@ -86,27 +93,35 @@
     function pintarBeneficio(b) {
       const r = est.res, uni = b.modo !== 'individual';
       $('be-cab').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:2"><b>' + esc(b.nombre) + '</b> <span style="color:#5f6368">(' + (b.signo < 0 ? 'se descuenta' : 'se paga a la persona') + ' · ' + (uni ? 'mismo valor para todos, algunos bonificados' : 'se carga a mano, importe por persona') + ')</span>'
-        + (uni ? '<br><b>Valor de ' + esc(mmy(est.mes)) + ' $</b> <input type="number" min="0" step="0.01" data-bv="' + b.id + '" value="' + (b.valor || '') + '" placeholder="0,00" style="width:120px;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '')
+        + (uni ? '<br><b>Valor de ' + esc(mmy(est.mes)) + '</b> <input type="text" inputmode="decimal" data-bv="' + b.id + '" value="' + (b.valor ? num2(b.valor) : '') + '" placeholder="$0,00" style="width:120px;text-align:right;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '')
         + (puede ? ' <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="1">Tildar a los filtrados</button> <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="0">Quitar a los filtrados</button>' : '')
-        + '<br>Total del mes: <b>$ ' + ars(r.totales.porBeneficio[b.id]) + '</b>' + (b.guardado ? '' : ' <span style="color:#a15c00" title="' + esc(b.base ? 'Propuesta con lo de ' + mmy(b.base) : 'No hay nada de ningún mes anterior') + '">● sin guardar</span>')
+        + '<br>Total del mes: <b>' + ars(r.totales.porBeneficio[b.id]) + '</b>' + (b.guardado ? '' : ' <span style="color:#a15c00" title="' + esc(b.base ? 'Propuesta con lo de ' + mmy(b.base) : 'No hay nada de ningún mes anterior') + '">● sin guardar</span>')
         + '<br><span style="color:#5f6368">' + (uni ? 'Valor por mes: ' : 'Total pagado por mes: ') + historia(b) + '</span></div></div>';
       const cols = colPersona();
       cols.push({ k: 'usa', titulo: 'Usa', cls: 'izq', min: 48, texto: f => (f.marcas[b.id] ? 'Sí' : 'No'), valor: f => (f.marcas[b.id] ? 1 : 0),
         html: f => '<input type="checkbox" data-bf="' + b.id + '" data-l="' + f.legajo + '"' + (f.marcas[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="' + esc(b.nombre) + '">' });
       if (uni) cols.push({ k: 'boni', titulo: 'Boni-\nficado', cls: 'izq', min: 60, texto: f => (f.marcas[b.id] ? (f.bonif[b.id] ? 'Sí' : 'No') : ''), valor: f => (f.bonif[b.id] ? 1 : 0),
         html: f => '<input type="checkbox" data-bb="' + b.id + '" data-l="' + f.legajo + '"' + (f.bonif[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="Bonificado: lo usa y no lo paga">' });
-      else cols.push({ k: 'imp', titulo: 'Importe\n$', tipo: 'n', min: 104, texto: f => (f.marcas[b.id] ? ars(f.importes[b.id]) : ''), valor: f => (f.marcas[b.id] ? f.importes[b.id] : null),
-        html: f => (f.marcas[b.id] ? '<input type="number" min="0" step="0.01" data-bi="' + b.id + '" data-l="' + f.legajo + '" value="' + (f.importes[b.id] || '') + '" placeholder="importe" style="width:96px;text-align:right;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '') });
-      cols.push({ k: 'aporte', titulo: 'Impacto\n$', tipo: 'n', min: 84, texto: f => (f.marcas[b.id] ? ars(B.aporte(b, f)) : ''), valor: f => (f.marcas[b.id] ? B.aporte(b, f) : null) });
+      else cols.push({ k: 'imp', titulo: 'Importe', tipo: 'n', min: 126, texto: f => (f.marcas[b.id] ? ars(f.importes[b.id]) : ''), valor: f => (f.marcas[b.id] ? f.importes[b.id] : null),
+        html: f => (f.marcas[b.id] ? '<input type="text" inputmode="decimal" data-bi="' + b.id + '" data-l="' + f.legajo + '" value="' + (f.importes[b.id] ? num2(f.importes[b.id]) : '') + '" placeholder="$0,00" style="width:112px;text-align:right;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '') });
+      cols.push({ k: 'aporte', titulo: 'Impacto', tipo: 'n', min: 104, texto: f => (f.marcas[b.id] ? ars(B.aporte(b, f)) : ''), valor: f => (f.marcas[b.id] ? B.aporte(b, f) : null) });
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('be-tabla'), id: 'beneficios-' + b.id + '-v1', columnas: cols, esc, compacta: true, vacio: 'No hay personas en el padrón.',
         pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : c.k === 'usa' ? String(rows.filter(f => f.marcas[b.id]).length) : c.k === 'boni' ? String(rows.filter(f => f.bonif[b.id]).length) : (c.k === 'imp' || c.k === 'aporte') ? ars(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
       est.grid.render(r.filas);
     }
+    /** La parte de arriba (menú, mes, solapas y cabecera) queda siempre a la vista: se pega debajo de la barra del título y de las solapas del contenedor; la tabla ocupa el resto de la pantalla. */
+    function fijarArriba() {
+      const fijo = $('be-fijo'); if (!fijo) return;
+      const tb = document.querySelector('.topbar'), em = document.getElementById('em-tabs'), arriba = (tb ? tb.offsetHeight : 0) + (em ? em.offsetHeight + 8 : 0);
+      fijo.style.top = arriba + 'px';
+      const w = $('be-tabla').querySelector('.tblwrap'); if (w) w.style.maxHeight = 'calc(100vh - ' + (arriba + fijo.offsetHeight + 56) + 'px)';
+    }
+    window.addEventListener('resize', fijarArriba);
     function pintar() {
       pintarTabs(); const b = est.sub === 'resumen' ? null : est.res.beneficios.find(x => String(x.id) === est.sub);
       if (b) pintarBeneficio(b); else pintarResumen();
-      const n = $('be-pie'); if (n) n.innerHTML = '';
+      const n = $('be-pie'); if (n) n.innerHTML = ''; fijarArriba();
       if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>';
     }
 
@@ -114,13 +129,14 @@
       if (est.sucio && !confirm('Hay cambios sin guardar en ' + mmy(est.mes) + '. Si cambiás de mes se pierden. ¿Seguir?')) { ev.target.value = est.mes; return; }
       est.mes = ev.target.value; recalcular(); marcarSucio(false); msg('');
     });
+    $main.addEventListener('focusin', ev => { if (ev.target.matches && ev.target.matches('input[data-bi],input[data-bv]')) ev.target.select(); });
     $('be-tabs').addEventListener('click', ev => { const t = ev.target.closest('[data-sub]'); if (!t) return; est.sub = t.dataset.sub; pintar(); });
     const tocar = (b, f) => { b.guardado = false; if (f) f.impacto = B.impactoDe(f, est.res.beneficios); else est.res.filas.forEach(x => { x.impacto = B.impactoDe(x, est.res.beneficios); }); est.res.totales = B.totalesDe(est.res.filas, est.res.beneficios); pintar(); marcarSucio(true); };
     $('be-cab').addEventListener('change', ev => {
       if (ev.target.id === 'be-solo') { est.soloCon = ev.target.checked; pintar(); return; }
       const id = ev.target.dataset && ev.target.dataset.bv; if (!id || !puede) return;
-      const b = est.res.beneficios.find(x => String(x.id) === id), v = Number(ev.target.value);
-      if (!Number.isFinite(v) || v < 0) { ev.target.value = b.valor; return; }
+      const b = est.res.beneficios.find(x => String(x.id) === id), v = aMonto(ev.target.value);
+      if (v == null || v < 0) { ev.target.value = b.valor ? num2(b.valor) : ''; return; }
       b.valor = Math.round(v * 100) / 100; tocar(b, null);
     });
     $('be-cab').addEventListener('click', ev => {
@@ -134,7 +150,7 @@
       const f = est.res.filas.find(x => String(x.legajo) === d.l), b = est.res.beneficios.find(x => String(x.id) === id); if (!f || !b) return;
       if (d.bf) { f.marcas[id] = t.checked; if (!t.checked) f.bonif[id] = false; else if (b.modo === 'individual' && !(f.importes[id] > 0)) f.importes[id] = B.importeSugerido(est.usos, b.id, f.legajo, est.mes); }
       else if (d.bb) { f.bonif[id] = t.checked; if (t.checked) f.marcas[id] = true; }
-      else { const v = Number(t.value); if (!Number.isFinite(v) || v < 0) { t.value = f.importes[id]; return; } f.importes[id] = Math.round(v * 100) / 100; f.marcas[id] = true; }
+      else { const v = aMonto(t.value); if (v == null || v < 0) { t.value = f.importes[id] ? num2(f.importes[id]) : ''; return; } f.importes[id] = Math.round(v * 100) / 100; f.marcas[id] = true; }
       tocar(b, f);
     });
     if (puede) {

@@ -116,7 +116,7 @@
     const TABS = [['copar', 'Coparticipación', () => PERM.ver.has('costos')], ['extras', 'Horas extra y feriados', () => PERM.ver.has('autorizar') || PERM.ver.has('liquidacion')],
       ['beneficios', 'Beneficios', () => PERM.ver.has('costos')], ['liquidacion', 'Liquidación', () => PERM.ver.has('costos')]].filter(t => t[2]());
     if (!TABS.length) { $main.innerHTML = '<div class="empty">No tenés permiso para ninguna de las solapas de efectivo de mensualizados. Pedíselo a dirección en el portal.</div>'; return; }
-    $main.innerHTML = '<div class="barra" id="em-tabs" style="margin-bottom:8px">' + TABS.map(t => '<button type="button" class="btn sec" data-em="' + t[0] + '">' + t[1] + '</button>').join(' ') + '</div><div id="em-cuerpo"></div>';
+    $main.innerHTML = '<div class="barra" id="em-tabs" style="margin-bottom:8px;position:sticky;top:' + ((document.querySelector('.topbar') || {}).offsetHeight || 0) + 'px;z-index:16;background:var(--bg,#eceae1);padding:4px 0">' + TABS.map(t => '<button type="button" class="btn sec" data-em="' + t[0] + '">' + t[1] + '</button>').join(' ') + '</div><div id="em-cuerpo"></div>';
     function abrir(tab) {
       RECUERDO.tab = tab;
       document.querySelectorAll('[data-em]').forEach(b => b.classList.toggle('sec', b.dataset.em !== tab));
