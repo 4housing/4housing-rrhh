@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const E = require('../js/rrhh-efectivo-mens.js');
-// Datos SINTÉTICOS (no son de nadie): base = sueldo 1.500.000 + copar 500.000 = 2.000.000
-const ESC = [{ grupo: 'administrativo', categoria: 'CAT A', periodo: '2026-10', sueldo_recibo: 1400000, copar: 400000 }, { grupo: 'administrativo', categoria: 'CAT A', periodo: '2026-11', sueldo_recibo: 1500000, copar: 500000 }];
+// Datos SINTÉTICOS (no son de nadie): base = bruto (sueldo 1.245.000 ÷ 0,83 = 1.500.000) + copar 500.000 = 2.000.000
+const ESC = [{ grupo: 'administrativo', categoria: 'CAT A', periodo: '2026-10', sueldo_recibo: 1400000, copar: 400000 }, { grupo: 'administrativo', categoria: 'CAT A', periodo: '2026-11', sueldo_recibo: 1245000, copar: 500000 }];
 const EMP = [{ legajo: 1, nombre: 'Prueba, Uno', activo: true, categoria: 'CAT A' }, { legajo: 2, nombre: 'Prueba, Dos', activo: true, categoria: '' }, { legajo: 3, nombre: 'Egresado, Tres', activo: false, categoria: 'CAT A' }];
 
 test('valor de extras: hora 0,0075, sábado 0,06, feriado 0,08 sobre la base', () => {

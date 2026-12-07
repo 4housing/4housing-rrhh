@@ -72,7 +72,7 @@
         if (bens.length) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos, emp: est.emp }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const d = {}; for (const b of r.beneficios) if (f.marcas[b.id]) d[b.id] = B.aporte(b, f); if (Object.keys(d).length) benefDet.set(Number(f.legajo), d); } }
         if (faltan.length) avisos.push('Beneficios sin guardar en ' + mmy(est.mes) + ': ' + faltan.map(b => b.nombre).join(', ') + ' (no se cuentan; guardalos en la solapa Beneficios).');
         if (est.extrasError) avisos.push('No pude leer las extras (' + est.extrasError + '): no se cuentan. Hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación».');
-        est.res = E.calcular({ periodo: est.mes, emp: est.emp, escCat: est.escCat, extras: est.extras, benef, benefDet, tango });
+        est.res = E.calcular({ periodo: est.mes, emp: est.emp, escCat: est.escCat, extras: est.extras, benef, benefDet, bonos: est.bonos || null, tango });
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre }));
         est.res.avisos = avisos.concat(est.res.avisos);
       } catch (e) { msg('No pude calcular ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
@@ -88,24 +88,26 @@
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 74, texto: x => ars(f(x)), valor: f });
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 108, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón') + (f.categoria ? ' · ' + f.categoria : '')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre },
-        { k: 'base', titulo: 'Base', tipo: 'n', min: 76, texto: f => ars(f.base), html: f => '<span title="Sueldo del recibo $ ' + ars(f.sueldo) + ' + copar $ ' + ars(f.copar) + (f.escalaDesde && f.escalaDesde !== est.mes ? ' · escala de ' + mmy(f.escalaDesde) : '') + '">' + ars(f.base) + '</span>', valor: f => f.base },
+        { k: 'base', titulo: 'Base', tipo: 'n', min: 76, texto: f => ars(f.base), html: f => '<span title="Bruto de recibo $ ' + ars(f.sueldo / E.NETO) + ' (sueldo ' + ars(f.sueldo) + ' ÷ 0,83) + copar $ ' + ars(f.copar) + (f.escalaDesde && f.escalaDesde !== est.mes ? ' · escala de ' + mmy(f.escalaDesde) : '') + '">' + ars(f.base) + '</span>', valor: f => f.base },
         num('copar', 'Copar', f => f.copar, 74),
         { k: 'extras', titulo: 'Extras', tipo: 'n', min: 72, texto: f => ars(f.extras), html: f => (f.extras || E.detalleCant(f.cant) ? '<span title="' + esc(E.detalleCant(f.cant)) + '" style="cursor:help">' + ars(f.extras) + '</span>' : ''), valor: f => f.extras },
         ...r.benCols.map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 72)),
+        ...(r.totales.bono ? [num('bono', 'Bono\nproyecto', f => f.bono, 76)] : []),
+        ...(r.totales.adelantos ? [num('adelantos', 'Adelan-\ntos', f => f.adelantos, 72)] : []),
         { k: 'total', titulo: 'A pagar', tipo: 'n', min: 84, texto: f => ars(f.total), html: f => '<b title="Subtotal $ ' + ars(f.subtotal) + ' + redondeo $ ' + ars(f.redondeo) + '">' + ars(f.total) + '</b>', valor: f => f.total }];
       if (hayTango) cols.push(num('tango', 'Tango', f => f.tango, 76), num('dif', 'Dife-\nrencia', f => f.dif, 70));
       cols.push({ k: 'estado', titulo: 'Estado', cls: 'izq', min: 68, texto: f => ESTADOS[f.estado][0], html: f => { const c = ESTADOS[f.estado]; return '<span title="' + esc(c[3]) + '" style="background:' + c[1] + ';color:' + c[2] + ';padding:1px 6px;border-radius:4px;font-weight:600">' + esc(c[0]) + '</span>'; } });
       cols.forEach(c => { c.fijo = true; });
       const sum = (rows, k) => ars(rows.reduce((s, f) => s + (f[k] || 0), 0));
       est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-mens-v1', columnas: cols, esc, compacta: true, vacio: 'No hay mensualizados con escala ni movimientos en este mes.',
-        pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : ['copar', 'extras', 'total', 'tango', 'dif'].includes(c.k) ? sum(rows, c.k) : c.k[0] === 'b' && c.k !== 'base' ? ars(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
+        pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : ['copar', 'extras', 'adelantos', 'total', 'tango', 'dif'].includes(c.k) ? sum(rows, c.k) : c.k[0] === 'b' && c.k !== 'base' ? ars(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
       est.grid.render(r.filas);
     }
     $('lq-mes').addEventListener('change', async ev => { est.mes = ev.target.value; await cargarMes(); });
     $('lq-xlsx').addEventListener('click', () => {
       if (!est.grid) return;
-      const aoa = [['Legajo', 'Persona', 'Categoría', 'Escala de', 'Sueldo escala', 'Copar', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Extras $'].concat(est.res.benCols.map(b => b.nombre + ' $'), ['Beneficios $', 'Adelantos $', 'Subtotal', 'Redondeo', 'A pagar', 'Tango', 'Diferencia', 'Estado'])]
-        .concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.categoria, f.escalaDesde ? mmy(f.escalaDesde) : '', f.sueldo, f.copar, f.base, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.extras].concat(est.res.benCols.map(b => f.ben[b.id] == null ? '' : f.ben[b.id]), [f.benef, f.adelantos, f.subtotal, f.redondeo, f.total, f.tango, f.dif, ESTADOS[f.estado][0]])));
+      const aoa = [['Legajo', 'Persona', 'Categoría', 'Escala de', 'Sueldo escala', 'Copar', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Extras $'].concat(est.res.benCols.map(b => b.nombre + ' $'), ['Beneficios $', 'Bono proyecto $', 'Adelantos $', 'Subtotal', 'Redondeo', 'A pagar', 'Tango', 'Diferencia', 'Estado'])]
+        .concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.categoria, f.escalaDesde ? mmy(f.escalaDesde) : '', f.sueldo, f.copar, f.base, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.extras].concat(est.res.benCols.map(b => f.ben[b.id] == null ? '' : f.ben[b.id]), [f.benef, f.bono, f.adelantos, f.subtotal, f.redondeo, f.total, f.tango, f.dif, ESTADOS[f.estado][0]])));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Efectivo mensualizados'); XLSX.writeFile(wb, 'efectivo_mensualizados_' + est.mes + '.xlsx');
     });
     await cargar();
