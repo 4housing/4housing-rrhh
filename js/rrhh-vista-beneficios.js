@@ -1,13 +1,16 @@
 /* ==========================================================================
-   RRHH · pantalla «Beneficios»: Combo Hogar, cochera y los que se agreguen. Valor del mes por beneficio y una casilla por persona de quién lo usó.
+   RRHH · pantalla «Beneficios»: Combo Hogar, cochera, viáticos, OSDE, monotributo, adicionales y los que se agreguen.
+   Sub-solapas: «Resumen» (una fila por persona y una columna por beneficio, con totales) y una por beneficio (Combo Hogar: valor del mes + quién lo usa/bonificado; el resto: quién lo cobra e importe a mano).
    Se monta con RRHHVistaBeneficios.montar({ sb, $main, esc, PERM, XLSX, Ben: RRHHBeneficios, Tabla, titulo }). Sección «costos». Necesita sql/rrhh_52_beneficios.sql.
-   El impacto de cada persona (negativo = se le descuenta de su valor a pagar, copar o bonos) se muestra y se exporta; todavía no se resta solo en ninguna otra pantalla.
+   El impacto de cada persona (negativo = se le descuenta, positivo = se le paga) alimenta la «Liquidación» de efectivo mensualizados. Un mes sin guardar muestra como propuesta lo del último guardado.
    ========================================================================== */
 (function (root) {
   'use strict';
-  const pad = n => String(n).padStart(2, '0'), mmy = m => String(m).split('-').reverse().join('/');
+  const pad = n => String(n).padStart(2, '0'), mmy = m => String(m).split('-').reverse().join('/'), mmc = m => m.slice(5, 7) + '/' + m.slice(2, 4);
   const ars = n => (n == null || !isFinite(n) ? '' : Math.round(n).toLocaleString('es-AR'));
   const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
+  const nomCorto = n => String(n).replace(/\s+-\s+.*$/, '');                 // «Viáticos - Transporte Público» → «Viáticos»
+  const INPUT = 'border:2px solid #1a73e8;border-radius:4px;padding:3px 6px;background:#fff';
   async function traerTodo(sb, tabla, columnas, orden) {
     const out = [];
     for (let d = 0; ; d += 1000) {
@@ -19,18 +22,16 @@
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Ben: B, Tabla, titulo } = ctx;
-    titulo('Beneficios', 'Combo Hogar, cochera y otros: valor del mes y quién lo usó');
+    titulo('Beneficios', 'Combo Hogar, cochera, viáticos, OSDE, monotributo y adicionales: quién y cuánto, mes a mes');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los beneficios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), puede = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { beneficios: [], valores: [], usos: [], emp: [], mes: mesHoy, res: null, grid: null, sucio: false };
+    const est = { beneficios: [], valores: [], usos: [], emp: [], mes: mesHoy, res: null, grid: null, sucio: false, sub: 'resumen', soloCon: true };
     $main.innerHTML = '<div class="barra"><label>Mes <select id="be-mes"></select></label><span class="sp"></span>'
       + (puede ? '<button type="button" class="btn" id="be-guardar" disabled>Guardar mes</button>' : '') + '<button type="button" class="btn sec" id="be-xlsx">Exportar a Excel</button></div>'
-      + '<div class="est" id="be-msg" style="margin:8px 0"></div><div id="be-vals"></div>'
-      + (puede ? '<div class="barra" style="margin:6px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="-1">Se descuenta a la persona</option><option value="1">Es a favor de la persona</option></select> <select id="be-nuevo-m"><option value="uniforme">Mismo valor para todos</option><option value="individual">Importe por persona</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>' : '')
-      + '<div id="be-tabla"></div>'
-      + '<p class="nota"><b>Mismo valor para todos</b> (Combo Hogar): un valor por mes y una casilla «Usa» por persona; «Bonificado» = lo usa pero no lo paga. <b>Importe por persona</b> (cochera, combustible): son pagos a la persona, se cargan a mano (no hay valor fijo ni bonificación): tildá a la persona y escribí su importe; se sugiere el último que tuvo. '
-      + '<b>Se descuenta</b> resta del valor a pagar de la persona (copar o bonos); <b>a favor</b> suma. '
-      + 'Un mes sin guardar muestra como propuesta lo del último mes guardado: hay que tocar «Guardar mes» para que valga. El impacto es solo informativo: todavía no se descuenta solo en las otras pantallas.</p>';
+      + '<div class="barra" id="be-tabs" style="margin:6px 0"></div><div class="est" id="be-msg" style="margin:6px 0"></div><div id="be-cab"></div><div id="be-tabla"></div><div id="be-pie"></div>'
+      + '<p class="nota">Un mes sin guardar muestra como propuesta lo del último mes guardado: hay que tocar «Guardar mes» para que valga (guarda todos los beneficios del mes). '
+      + '<b>Combo Hogar</b>: un valor por mes igual para todos y una casilla «Usa» por persona; «Bonificado» = lo usa y no lo paga. <b>Los demás</b> son pagos a la persona que se cargan a mano: tildá a la persona y escribí su importe (se sugiere el último que tuvo). '
+      + 'El impacto es lo que se descuenta (−) o se paga (+) en la «Liquidación».</p>';
     const msg = (t, c) => { const e = $('be-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     const marcarSucio = v => { est.sucio = v; const b = $('be-guardar'); if (b) b.disabled = !v; if (v) msg('Hay cambios sin guardar en ' + mmy(est.mes) + '.', 'warn'); };
 
@@ -50,50 +51,79 @@
       } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql?)', 'mal'); return; }
       pintarMeses(); recalcular(); marcarSucio(false); msg('');
     }
-    function recalcular() { est.res = B.armar({ periodo: est.mes, beneficios: est.beneficios, valores: est.valores, usos: est.usos, emp: est.emp }); pintar(); }
+    function recalcular() { est.res = B.armar({ periodo: est.mes, beneficios: est.beneficios, valores: est.valores, usos: est.usos, emp: est.emp }); if (est.sub !== 'resumen' && !est.res.beneficios.some(b => String(b.id) === est.sub)) est.sub = 'resumen'; pintar(); }
 
-    function pintarValores() {
-      const r = est.res;
-      $('be-vals').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:2.1"><b>' + mmy(est.mes) + '</b>'
-        + (r.beneficios.length ? r.beneficios.map(b => '<br><b>' + esc(b.nombre) + '</b> <span style="color:#5f6368">(' + (b.signo < 0 ? 'se descuenta' : 'se paga a la persona') + ' · ' + (b.modo === 'individual' ? 'se carga a mano, importe por persona' : 'mismo valor para todos, algunos bonificados') + ')</span>'
-          + (b.modo === 'individual' ? '' : ' <b>Valor del mes $</b> <input type="number" min="0" step="0.01" data-bv="' + b.id + '" value="' + (b.valor || '') + '" placeholder="0,00" style="width:120px;border:2px solid #1a73e8;border-radius:4px;padding:3px 6px;background:#fff"' + (puede ? '' : ' disabled') + '>')
-          + (puede ? ' <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="1">Tildar a los filtrados</button> <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="0">Quitar a los filtrados</button>' : '')
-          + ' · total $ ' + ars(r.totales.porBeneficio[b.id])
-          + (b.guardado ? '' : ' <span style="color:#a15c00" title="' + esc(b.base ? 'Propuesta con lo de ' + mmy(b.base) : 'No hay nada de ningún mes anterior') + '">● sin guardar</span>')).join('') : ' · No hay beneficios cargados.')
-        + '<br><b>Impacto total:</b> $ ' + ars(r.totales.impacto)
-        + r.avisos.map(a => '<br><span style="color:#a15c00">⚠ ' + esc(a) + '</span>').join('') + '</div></div>';
+    /** Historia del beneficio: valor por mes (uniforme) o total pagado por mes (individual), de los meses guardados. */
+    function historia(b) {
+      const meses = [...new Set(est.valores.filter(v => Number(v.beneficio_id) === b.id).map(v => v.periodo))].sort().slice(-12);
+      if (!meses.length) return 'Todavía no hay meses guardados.';
+      return meses.map(m => {
+        const v = b.modo === 'individual' ? est.usos.filter(u => Number(u.beneficio_id) === b.id && u.periodo === m).reduce((s, u) => s + Number(u.importe || 0), 0) : Number((est.valores.find(x => Number(x.beneficio_id) === b.id && x.periodo === m) || {}).valor || 0);
+        return '<span style="white-space:nowrap;' + (m === est.mes ? 'font-weight:700' : '') + '">' + mmc(m) + ' $ ' + ars(v) + '</span>';
+      }).join(' · ');
     }
-    function pintar() {
-      const r = est.res; pintarValores();
-      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre }];
-      for (const b of r.beneficios) {
-        cols.push({ k: 'b' + b.id, titulo: b.nombre.replace(/ /, '\n') + '\nusa', cls: 'izq', min: 62, texto: f => (f.marcas[b.id] ? 'Sí' : 'No'), valor: f => (f.marcas[b.id] ? 1 : 0),
-          html: f => '<input type="checkbox" data-bf="' + b.id + '" data-l="' + f.legajo + '"' + (f.marcas[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="' + esc(b.nombre) + '">' });
-        if (b.modo === 'individual') cols.push({ k: 'i' + b.id, titulo: b.nombre.replace(/ /, '\n') + '\n$', tipo: 'n', min: 98, texto: f => (f.marcas[b.id] ? ars(f.importes[b.id]) : ''), valor: f => (f.marcas[b.id] ? f.importes[b.id] : null),
-          html: f => (f.marcas[b.id] ? '<input type="number" min="0" step="0.01" data-bi="' + b.id + '" data-l="' + f.legajo + '" value="' + (f.importes[b.id] || '') + '" placeholder="importe" style="width:92px;text-align:right;border:2px solid #1a73e8;border-radius:4px;padding:2px 4px;background:#fff"' + (puede ? '' : ' disabled') + '>' : '') });
-        else cols.push({ k: 'g' + b.id, titulo: 'Boni-\nficado', cls: 'izq', min: 56, texto: f => (f.marcas[b.id] ? (f.bonif[b.id] ? 'Sí' : 'No') : ''), valor: f => (f.bonif[b.id] ? 1 : 0),
-          html: f => '<input type="checkbox" data-bb="' + b.id + '" data-l="' + f.legajo + '"' + (f.bonif[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="Bonificado: lo usa y no lo paga">' });
-      }
+    function pintarTabs() {
+      const r = est.res, t = [['resumen', 'Resumen']].concat(r.beneficios.map(b => [String(b.id), nomCorto(b.nombre)]));
+      $('be-tabs').innerHTML = t.map(x => '<button type="button" class="btn' + (x[0] === est.sub ? '' : ' sec') + '" data-sub="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join(' ');
+    }
+    const colPersona = () => [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 46, texto: f => String(f.legajo), valor: f => f.legajo },
+      { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 120, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre }];
+
+    function pintarResumen() {
+      const r = est.res, bs = r.beneficios;
+      $('be-cab').innerHTML = '<div class="barra" style="margin:4px 0"><label><input type="checkbox" id="be-solo"' + (est.soloCon ? ' checked' : '') + '> Solo personas con algún beneficio</label></div>'
+        + (r.avisos.length ? r.avisos.map(a => '<div style="color:#a15c00">⚠ ' + esc(a) + '</div>').join('') : '')
+        + (bs.some(b => !b.guardado) ? '<div style="color:#a15c00">● Sin guardar en ' + esc(mmy(est.mes)) + ': ' + esc(bs.filter(b => !b.guardado).map(b => b.nombre + (b.base ? ' (propuesta de ' + mmy(b.base) + ')' : ' (sin valor anterior)')).join(', ')) + '.</div>' : '');
+      const cols = colPersona();
+      for (const b of bs) cols.push({ k: 'b' + b.id, titulo: nomCorto(b.nombre).replace(/ /, '\n'), tipo: 'n', min: 78, texto: f => (f.marcas[b.id] ? ars(B.aporte(b, f)) : ''), valor: f => (f.marcas[b.id] ? B.aporte(b, f) : null) });
       cols.push({ k: 'impacto', titulo: 'Impacto\n$', tipo: 'n', min: 84, texto: f => ars(f.impacto), valor: f => f.impacto });
       cols.forEach(c => { c.fijo = true; });
-      est.grid = Tabla.crear({ el: $('be-tabla'), id: 'beneficios-v1', columnas: cols, esc, compacta: true, vacio: 'No hay personas en el padrón.',
-        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.'].concat(...r.beneficios.map(b => [String(rows.filter(f => f.marcas[b.id]).length), b.modo === 'individual' ? ars(rows.reduce((s, f) => s + (f.marcas[b.id] ? f.importes[b.id] : 0), 0)) : String(rows.filter(f => f.bonif[b.id]).length)]), [ars(rows.reduce((s, f) => s + f.impacto, 0))]) });
+      const filas = est.soloCon ? r.filas.filter(f => bs.some(b => f.marcas[b.id])) : r.filas;
+      est.grid = Tabla.crear({ el: $('be-tabla'), id: 'beneficios-resumen-v1', columnas: cols, esc, compacta: true, vacio: 'No hay personas con beneficios en este mes.',
+        pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : c.k === 'impacto' ? ars(rows.reduce((s, f) => s + f.impacto, 0)) : c.k[0] === 'b' ? ars(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
+      est.grid.render(filas);
+    }
+    function pintarBeneficio(b) {
+      const r = est.res, uni = b.modo !== 'individual';
+      $('be-cab').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:2"><b>' + esc(b.nombre) + '</b> <span style="color:#5f6368">(' + (b.signo < 0 ? 'se descuenta' : 'se paga a la persona') + ' · ' + (uni ? 'mismo valor para todos, algunos bonificados' : 'se carga a mano, importe por persona') + ')</span>'
+        + (uni ? '<br><b>Valor de ' + esc(mmy(est.mes)) + ' $</b> <input type="number" min="0" step="0.01" data-bv="' + b.id + '" value="' + (b.valor || '') + '" placeholder="0,00" style="width:120px;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '')
+        + (puede ? ' <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="1">Tildar a los filtrados</button> <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="0">Quitar a los filtrados</button>' : '')
+        + '<br>Total del mes: <b>$ ' + ars(r.totales.porBeneficio[b.id]) + '</b>' + (b.guardado ? '' : ' <span style="color:#a15c00" title="' + esc(b.base ? 'Propuesta con lo de ' + mmy(b.base) : 'No hay nada de ningún mes anterior') + '">● sin guardar</span>')
+        + '<br><span style="color:#5f6368">' + (uni ? 'Valor por mes: ' : 'Total pagado por mes: ') + historia(b) + '</span></div></div>';
+      const cols = colPersona();
+      cols.push({ k: 'usa', titulo: 'Usa', cls: 'izq', min: 48, texto: f => (f.marcas[b.id] ? 'Sí' : 'No'), valor: f => (f.marcas[b.id] ? 1 : 0),
+        html: f => '<input type="checkbox" data-bf="' + b.id + '" data-l="' + f.legajo + '"' + (f.marcas[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="' + esc(b.nombre) + '">' });
+      if (uni) cols.push({ k: 'boni', titulo: 'Boni-\nficado', cls: 'izq', min: 60, texto: f => (f.marcas[b.id] ? (f.bonif[b.id] ? 'Sí' : 'No') : ''), valor: f => (f.bonif[b.id] ? 1 : 0),
+        html: f => '<input type="checkbox" data-bb="' + b.id + '" data-l="' + f.legajo + '"' + (f.bonif[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="Bonificado: lo usa y no lo paga">' });
+      else cols.push({ k: 'imp', titulo: 'Importe\n$', tipo: 'n', min: 104, texto: f => (f.marcas[b.id] ? ars(f.importes[b.id]) : ''), valor: f => (f.marcas[b.id] ? f.importes[b.id] : null),
+        html: f => (f.marcas[b.id] ? '<input type="number" min="0" step="0.01" data-bi="' + b.id + '" data-l="' + f.legajo + '" value="' + (f.importes[b.id] || '') + '" placeholder="importe" style="width:96px;text-align:right;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '') });
+      cols.push({ k: 'aporte', titulo: 'Impacto\n$', tipo: 'n', min: 84, texto: f => (f.marcas[b.id] ? ars(B.aporte(b, f)) : ''), valor: f => (f.marcas[b.id] ? B.aporte(b, f) : null) });
+      cols.forEach(c => { c.fijo = true; });
+      est.grid = Tabla.crear({ el: $('be-tabla'), id: 'beneficios-' + b.id + '-v1', columnas: cols, esc, compacta: true, vacio: 'No hay personas en el padrón.',
+        pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : c.k === 'usa' ? String(rows.filter(f => f.marcas[b.id]).length) : c.k === 'boni' ? String(rows.filter(f => f.bonif[b.id]).length) : (c.k === 'imp' || c.k === 'aporte') ? ars(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
       est.grid.render(r.filas);
+    }
+    function pintar() {
+      pintarTabs(); const b = est.sub === 'resumen' ? null : est.res.beneficios.find(x => String(x.id) === est.sub);
+      if (b) pintarBeneficio(b); else pintarResumen();
+      const n = $('be-pie'); if (n) n.innerHTML = '';
+      if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>';
     }
 
     $('be-mes').addEventListener('change', async ev => {
       if (est.sucio && !confirm('Hay cambios sin guardar en ' + mmy(est.mes) + '. Si cambiás de mes se pierden. ¿Seguir?')) { ev.target.value = est.mes; return; }
       est.mes = ev.target.value; recalcular(); marcarSucio(false); msg('');
     });
+    $('be-tabs').addEventListener('click', ev => { const t = ev.target.closest('[data-sub]'); if (!t) return; est.sub = t.dataset.sub; pintar(); });
     const tocar = (b, f) => { b.guardado = false; if (f) f.impacto = B.impactoDe(f, est.res.beneficios); else est.res.filas.forEach(x => { x.impacto = B.impactoDe(x, est.res.beneficios); }); est.res.totales = B.totalesDe(est.res.filas, est.res.beneficios); pintar(); marcarSucio(true); };
-    $('be-vals').addEventListener('change', ev => {
+    $('be-cab').addEventListener('change', ev => {
+      if (ev.target.id === 'be-solo') { est.soloCon = ev.target.checked; pintar(); return; }
       const id = ev.target.dataset && ev.target.dataset.bv; if (!id || !puede) return;
       const b = est.res.beneficios.find(x => String(x.id) === id), v = Number(ev.target.value);
       if (!Number.isFinite(v) || v < 0) { ev.target.value = b.valor; return; }
       b.valor = Math.round(v * 100) / 100; tocar(b, null);
     });
-    $('be-vals').addEventListener('click', ev => {
+    $('be-cab').addEventListener('click', ev => {
       const t = ev.target.closest && ev.target.closest('[data-bt]'); if (!t || !puede || !est.grid) return;
       const b = est.res.beneficios.find(x => String(x.id) === t.dataset.bt), poner = t.dataset.v === '1';
       for (const f of est.grid.filtradas()) { f.marcas[b.id] = poner; if (!poner) f.bonif[b.id] = false; else if (b.modo === 'individual' && !(f.importes[b.id] > 0)) f.importes[b.id] = B.importeSugerido(est.usos, b.id, f.legajo, est.mes); }
@@ -118,20 +148,20 @@
         } catch (e) { msg('No pude guardar: ' + e.message + '. Volvé a tocar «Guardar mes» (los tildes se reescriben completos).', 'mal'); $('be-guardar').disabled = false; return; }
         await cargar(); msg('Guardado ' + mmy(est.mes) + '.', 'ok');
       });
-      $('be-nuevo-b').addEventListener('click', async () => {
+      $('be-pie').addEventListener('click', async ev => {
+        if (!ev.target.closest('#be-nuevo-b')) return;
         const n = $('be-nuevo-n').value.trim(); if (!n) { msg('Escribí el nombre del beneficio.', 'warn'); return; }
         if (est.sucio && !confirm('Hay cambios sin guardar; al agregar el beneficio se pierden. ¿Seguir?')) return;
         const { error } = await sb.from('rrhh_beneficio').insert({ nombre: n, signo: Number($('be-nuevo-s').value), modo: $('be-nuevo-m').value, orden: est.beneficios.length + 1 });
         if (error) { msg('No pude agregarlo: ' + (/duplicate|unique/i.test(error.message) ? 'ya existe un beneficio con ese nombre.' : error.message), 'mal'); return; }
-        await cargar(); msg('Beneficio «' + n + '» agregado. Poné su valor (o el importe de cada persona) y tildá a quienes lo usan.', 'ok');
+        await cargar(); msg('Beneficio «' + n + '» agregado: tiene su solapa. Poné su valor (o el importe de cada persona) y tildá a quienes lo usan.', 'ok');
       });
     }
     $('be-xlsx').addEventListener('click', () => {
-      if (!est.grid) return; const bs = est.res.beneficios, filas = est.grid.filtradas();
-      const enc = ['Legajo', 'Persona']; bs.forEach(b => { enc.push(b.nombre + ' usa'); enc.push(b.modo === 'individual' ? b.nombre + ' $' : b.nombre + ' bonificado'); }); enc.push('Impacto $');
-      const aoa = [enc].concat(filas.map(f => { const x = [f.legajo, f.nombre]; bs.forEach(b => { x.push(f.marcas[b.id] ? 'Sí' : 'No'); x.push(b.modo === 'individual' ? (f.marcas[b.id] ? f.importes[b.id] : '') : (f.marcas[b.id] ? (f.bonif[b.id] ? 'Sí' : 'No') : '')); }); x.push(f.impacto); return x; }));
-      aoa.push(['', 'Valor del mes (' + est.mes + ')'].concat(...bs.map(b => [b.modo === 'individual' ? 'por persona' : b.signo * b.valor, ''])).concat(['']));
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Beneficios'); XLSX.writeFile(wb, 'beneficios_' + est.mes + '.xlsx');
+      if (!est.grid) return; const bs = est.res.beneficios, filas = est.grid.filtradas(), b = est.sub === 'resumen' ? null : bs.find(x => String(x.id) === est.sub); let aoa, hoja;
+      if (!b) { aoa = [['Legajo', 'Persona'].concat(bs.map(x => x.nombre), ['Impacto $'])].concat(filas.map(f => [f.legajo, f.nombre].concat(bs.map(x => (f.marcas[x.id] ? B.aporte(x, f) : '')), [f.impacto]))); hoja = 'Beneficios'; }
+      else { aoa = [['Legajo', 'Persona', 'Usa', b.modo === 'individual' ? 'Importe $' : 'Bonificado', 'Impacto $']].concat(filas.map(f => [f.legajo, f.nombre, f.marcas[b.id] ? 'Sí' : 'No', b.modo === 'individual' ? (f.marcas[b.id] ? f.importes[b.id] : '') : (f.marcas[b.id] ? (f.bonif[b.id] ? 'Sí' : 'No') : ''), f.marcas[b.id] ? B.aporte(b, f) : ''])); hoja = nomCorto(b.nombre).slice(0, 28); }
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), hoja); XLSX.writeFile(wb, 'beneficios_' + (b ? nomCorto(b.nombre).toLowerCase().replace(/\W+/g, '_') + '_' : '') + est.mes + '.xlsx');
     });
     await cargar();
   }
