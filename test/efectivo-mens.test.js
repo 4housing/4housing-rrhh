@@ -48,3 +48,10 @@ test('detalle de beneficios por persona (solo para mostrarlo)', () => {
   const r = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [], benef: new Map([[1, -10000]]), benefDet: new Map([[1, { 7: -50000, 8: 40000 }]]), tango: null });
   assert.deepEqual(r.filas[0].ben, { 7: -50000, 8: 40000 }); assert.equal(r.filas[0].benef, -10000);
 });
+test('vacaciones trabajadas: bruto de recibo ÷ 25 por día (sin el copar)', () => {
+  assert.equal(E.importeExtra('vacaciones', 2000000, 2, 1500000), 120000);
+  assert.equal(E.importeExtra('vacaciones', 2000000, 2, 0), 0);          // sin sueldo de recibo no se inventa
+  const r = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [{ legajo: 1, fecha: '2026-11-10', tipo: 'vacaciones', cantidad: 2, estado: 'autorizada' }], tango: null });
+  const f = r.filas.find(x => x.legajo === 1);
+  assert.equal(f.cant.vacaciones, 2); assert.equal(f.extras, 120000); assert.equal(f.bruto, 1500000);
+});
