@@ -78,7 +78,7 @@
       const nom = c => est.desc.get(String(c).toUpperCase()) || c, cats = G.ordenar(m.categorias, est.grupo);
       const filaDe = new Map(est.escCat.filter(x => x.grupo === est.grupo).map(x => [x.categoria + '|' + x.periodo, x]));
       const n = (c, p, k) => { const r = filaDe.get(c + '|' + p), v = r && r[k] != null ? Number(r[k]) : null; return Number.isFinite(v) ? v : null; };
-      const totalNeto = (c, p) => { const a = n(c, p, 'sueldo_recibo'); return a == null ? null : a + (n(c, p, 'copar') || 0); };
+      const totalNeto = (c, p) => { const a = n(c, p, 'sueldo_recibo'), cp = n(c, p, 'copar'); return a == null && cp == null ? null : (a || 0) + (cp || 0); };   // sin sueldo de recibo (pagos solo en efectivo) el total es el copar
       const pctDe = (f, c, p) => { const a = f(c, p), b = f(c, G.anterior(p)); return a != null && b ? a / b - 1 : null; };
       const cols = [{ k: 'cod', titulo: 'Código\nrecibo', tipo: 'txt', sticky: true, min: 62, fijo: true, texto: f => f.categoria, valor: f => f.categoria },
         { k: 'categoria', titulo: 'Categoría 4H\n(recibo)', tipo: 'txt', sticky: true, min: 170, fijo: true, texto: f => nom(f.categoria), valor: f => nom(f.categoria) }];
@@ -259,7 +259,7 @@
       const filas = p.filas.map(f => ({ categoria: f.categoria }));
       for (const f of filas) for (const inp of document.querySelectorAll('#ac-tabla input[data-cat]')) if (inp.dataset.cat === f.categoria) f[inp.dataset.k] = aNum(inp.value);
       const campoPrincipal = p.grupo === 'operario' ? 'valor_hora' : 'sueldo_recibo';
-      const mal = filas.filter(f => !(f[campoPrincipal] > 0)); if (mal.length) { m.className = 'est mal'; m.textContent = 'Revisá los valores nuevos de: ' + mal.map(f => f.categoria).join(', '); return; }
+      const mal = filas.filter(f => !(f[campoPrincipal] > 0 || (p.grupo !== 'operario' && f.copar > 0)));   // un administrativo solo en efectivo no tiene sueldo de recibo if (mal.length) { m.className = 'est mal'; m.textContent = 'Revisá los valores nuevos de: ' + mal.map(f => f.categoria).join(', '); return; }
       if (!confirm('Vas a cerrar ' + nomMes(p.mes) + ' de la escala de ' + (p.grupo === 'operario' ? 'operarios' : 'administrativos') + ' con ' + fmt(p.pct, 2) + ' %.\n\nUn mes cerrado ya no se puede modificar. ¿Aprobar?')) return;
       const d = esUom() ? '' : $('ac-desde').value, h = esUom() ? '' : $('ac-hasta').value;
       m.className = 'est'; m.textContent = 'Guardando…';
