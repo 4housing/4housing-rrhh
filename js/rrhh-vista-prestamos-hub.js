@@ -1,0 +1,29 @@
+/* ==========================================================================
+   RRHH · «Préstamos»: una sola entrada del menú con tres solapas adentro:
+     · Adelantos por recibo de sueldo (según las novedades de Delta)  → RRHHVistaPrestamos
+     · Préstamos en pesos                                              → RRHHVistaPrestamosEfvo (tipo 'ARS')
+     · Préstamos en dólares                                            → RRHHVistaPrestamosEfvo (tipo 'USD')
+   Se monta con RRHHVistaPrestamosHub.montar({ sb, $main, esc, PERM, XLSX, Prestamos, Pre, Tabla, titulo }). Cada solapa se monta en un contenedor nuevo
+   (así no se acumulan los eventos de las anteriores); la solapa elegida se recuerda mientras no se refresque la página.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  const TABS = [['recibo', 'Adelantos por recibo de sueldo'], ['pesos', 'Préstamos en pesos'], ['dolares', 'Préstamos en dólares']];
+  const RECUERDO = { tab: 'recibo' };
+
+  function montar(ctx) {
+    const { $main } = ctx;
+    $main.innerHTML = '<div class="barra" id="ph-tabs" style="margin-bottom:8px">' + TABS.map(t => '<button type="button" class="btn sec" data-ph="' + t[0] + '">' + t[1] + '</button>').join(' ') + '</div><div id="ph-cuerpo"></div>';
+    function abrir(tab) {
+      RECUERDO.tab = tab;
+      document.querySelectorAll('[data-ph]').forEach(b => b.classList.toggle('sec', b.dataset.ph !== tab));
+      const viejo = document.getElementById('ph-cuerpo'), nuevo = document.createElement('div'); nuevo.id = 'ph-cuerpo'; viejo.replaceWith(nuevo);
+      if (tab === 'recibo') root.RRHHVistaPrestamos.montar({ ...ctx, $main: nuevo });
+      else root.RRHHVistaPrestamosEfvo.montar({ ...ctx, $main: nuevo, tipo: tab === 'pesos' ? 'ARS' : 'USD' });
+    }
+    document.getElementById('ph-tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-ph]'); if (b) abrir(b.dataset.ph); });
+    abrir(TABS.some(t => t[0] === RECUERDO.tab) ? RECUERDO.tab : 'recibo');
+  }
+  const api = { montar };
+  if (typeof module === 'object' && module.exports) module.exports = api; else root.RRHHVistaPrestamosHub = api;
+})(typeof self !== 'undefined' ? self : this);

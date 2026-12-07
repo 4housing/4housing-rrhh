@@ -2,7 +2,8 @@
    RRHH · pantalla «Préstamos en efectivo»: préstamos otorgados en pesos y en dólares (empleados y terceros) según el informe «Detalle por auxiliar» de Tango.
    Se monta con RRHHVistaPrestamosEfvo.montar({ sb, $main, esc, PERM, XLSX, Pre: RRHHPrestamosEfvo, Tabla, titulo }). Sección «liquidación» (Ver para mirar, Editar para guardar).
    Se sube el Excel (se leen todas las hojas con las columnas del informe) y se calcula en pantalla; guardarlo lo deja en rrhh_prestamo_ef_mov (sql/rrhh_53) y reemplaza la carga anterior.
-   Es distinta de «Préstamos» (adelantos por recibo de sueldo). Todavía no registra cuotas ni intereses: solo muestra lo que dice el mayor de Tango.
+   Vive dentro de «Préstamos», en las solapas «Préstamos en pesos» y «Préstamos en dólares» (ctx.tipo = 'ARS' | 'USD'); sin ctx.tipo muestra los dos. La carga se comparte entre ambas.
+   Es distinta de «Adelantos por recibo de sueldo». Todavía no registra cuotas ni intereses: solo muestra lo que dice el mayor de Tango.
    ========================================================================== */
 (function (root) {
   'use strict';
@@ -17,29 +18,31 @@
 
   function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, P = ctx.Pre || root.RRHHPrestamosEfvo;
-    titulo('Préstamos en efectivo', 'Préstamos otorgados en pesos y en dólares, a empleados y terceros (según el mayor de Tango)');
+    const fijo = ctx.tipo === 'ARS' || ctx.tipo === 'USD' ? ctx.tipo : null;
+    titulo(fijo === 'ARS' ? 'Préstamos en pesos' : fijo === 'USD' ? 'Préstamos en dólares' : 'Préstamos en efectivo', 'Préstamos otorgados a empleados y terceros (según el mayor de Tango)');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los préstamos hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion'), $ = id => document.getElementById(id);
     const est = RECUERDO.est || (RECUERDO.est = { movs: [], vista: 'resumen', sel: null, prest: 'todos', saldadas: false, tc: null, padron: null, grid: null, cols: null, hoja: '', sinGuardar: false, guardadoEn: null });
+    if (fijo) { est.prest = fijo; if (est.sel && est.sel.prestamo !== fijo) { est.sel = null; est.vista = 'resumen'; } }
     $main.innerHTML = '<div class="card"><div class="card-b"><div class="barra">'
       + '<label>Excel «Detalle por auxiliar» de Tango<input type="file" id="pe-file" accept=".xlsx,.xls"></label>'
-      + '<label title="Cotización con la que se valúa hoy el saldo en dólares. Se propone el dólar blue promedio del día (Compras); se puede cambiar.">Dólar blue promedio $<input type="number" id="pe-tc" min="0" step="0.01" style="width:100px"></label><span class="nota" id="pe-tcf" style="margin:0"></span></div>'
+      + (fijo === 'ARS' ? '' : '<label title="Cotización con la que se valúa hoy el saldo en dólares. Se propone el dólar blue promedio del día (Compras); se puede cambiar.">Dólar blue promedio $<input type="number" id="pe-tc" min="0" step="0.01" style="width:100px"></label><span class="nota" id="pe-tcf" style="margin:0"></span>') + '</div>'
       + '<p class="nota" style="margin:6px 0 0">Se leen todas las hojas del Excel con las columnas del informe (pesos y dólares; las cuentas de dólares son las que dicen «USD»). Cada carga <b>reemplaza</b> a la anterior: el informe de Tango trae todo el historial. '
       + 'El saldo se calcula sumando debe − haber de cada deudor: la columna «Saldo auxiliar» de Tango es el saldo de cada renglón, no un acumulado.</p>'
       + '<div class="barra" id="pe-gbar" style="margin-top:8px;display:none"><button type="button" class="btn" id="pe-guardar">Guardar esta carga</button><span class="nota" style="margin:0">Reemplaza lo guardado antes.</span></div>'
       + '<div class="est" id="pe-msg" style="margin-top:8px"></div></div></div>'
       + '<div id="pe-res" hidden><div class="barra"><button type="button" class="btn" data-pv="resumen">Resumen por deudor</button> <button type="button" class="btn sec" data-pv="detalle" id="pe-bdet">Detalle</button>'
-      + ' <label>Préstamo <select id="pe-prest"><option value="todos">Todos</option><option value="ARS">En pesos</option><option value="USD">En dólares</option></select></label>'
+      + (fijo ? '<select id="pe-prest" hidden><option value="' + fijo + '"></option></select>' : ' <label>Préstamo <select id="pe-prest"><option value="todos">Todos</option><option value="ARS">En pesos</option><option value="USD">En dólares</option></select></label>')
       + ' <label><input type="checkbox" id="pe-sald"> Mostrar saldados</label><span class="sp"></span><button type="button" class="btn sec" id="pe-xlsx">Exportar a Excel</button></div>'
       + '<div id="pe-resumen" class="nota" style="margin:6px 0"></div><div id="pe-tabla"></div>'
       + '<p class="nota" style="margin-top:8px"><b>Nos debe</b> = debe − haber positivo · <b>De más</b> = se devolvió más de lo prestado (le debemos) · <b>Saldado</b> = en cero (hasta $ 1 o USD 0,05). «Saldo $ hoy» = saldo en pesos, o el saldo en dólares por el dólar de arriba. '
       + '<b>Empleado</b> = su legajo o nombre figuran en el padrón; el resto es <b>Tercero</b> (estoy suponiendo que esa regla alcanza: revisalo). Los renglones «Saldo Inicio de cuentas» y de cierre de ejercicio de Tango se suman como cualquier otro.</p></div>';
     const msg = (t, c) => { const e = $('pe-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
-    const tcHoy = () => { const v = Number($('pe-tc').value); return v > 0 ? v : null; };
+    const tcHoy = () => { const e = $('pe-tc'), v = e ? Number(e.value) : 0; return v > 0 ? v : null; };
 
     function pintar() {
       document.querySelectorAll('[data-pv]').forEach(b => b.classList.toggle('sec', b.dataset.pv !== est.vista));
-      $('pe-prest').value = est.prest; $('pe-sald').checked = est.saldadas; $('pe-bdet').disabled = !est.sel;
+      if (!fijo) $('pe-prest').value = est.prest; $('pe-sald').checked = est.saldadas; $('pe-bdet').disabled = !est.sel;
       if (est.vista === 'detalle' && est.sel) return pintarDetalle();
       est.vista = 'resumen'; document.querySelectorAll('[data-pv]').forEach(b => b.classList.toggle('sec', b.dataset.pv !== 'resumen'));
       const tc = tcHoy(), todas = P.resumen(est.movs, est.padron || [], tc);
@@ -61,8 +64,9 @@
           const h = rows.some(r => r.valorHoy == null) ? '' : $$(rows.reduce((a, r) => a + r.valorHoy, 0)); return ['', 'TOTAL · ' + rows.length, '', '', s('dado'), s('devuelto'), s('saldo'), h, '', '']; } });
       est.grid.render(filas);
       const sum = (pr, e) => todas.filter(f => f.prestamo === pr && f.estado === e).reduce((a, f) => a + f.saldo, 0), n = (pr, e) => todas.filter(f => f.prestamo === pr && f.estado === e).length;
-      $('pe-resumen').innerHTML = 'Pesos: <b>' + n('ARS', 'debe') + '</b> deudor(es) con saldo por <b>$ ' + $$(sum('ARS', 'debe')) + '</b> · Dólares: <b>' + n('USD', 'debe') + '</b> deudor(es) con saldo por <b>USD ' + $d(sum('USD', 'debe')) + '</b>'
-        + (tc ? ' (≈ $ ' + $$(sum('USD', 'debe') * tc) + ' al dólar de arriba)' : '') + (n('ARS', 'afavor') + n('USD', 'afavor') ? ' · con saldo «de más»: ' + (n('ARS', 'afavor') + n('USD', 'afavor')) + ' (ver el estado en la tabla)' : '') + '.';
+      const tp = 'Pesos: <b>' + n('ARS', 'debe') + '</b> deudor(es) con saldo por <b>$ ' + $$(sum('ARS', 'debe')) + '</b>', td = 'Dólares: <b>' + n('USD', 'debe') + '</b> deudor(es) con saldo por <b>USD ' + $d(sum('USD', 'debe')) + '</b>' + (tc ? ' (≈ $ ' + $$(sum('USD', 'debe') * tc) + ' al dólar de arriba)' : '');
+      const de = (fijo ? n(fijo, 'afavor') : n('ARS', 'afavor') + n('USD', 'afavor'));
+      $('pe-resumen').innerHTML = (fijo === 'ARS' ? tp : fijo === 'USD' ? td : tp + ' · ' + td) + (de ? ' · con saldo «de más»: ' + de + ' (ver el estado en la tabla)' : '') + '.';
     }
     function pintarDetalle() {
       const [aux, prest] = [est.sel.auxiliar, est.sel.prestamo], mov = P.detalle(est.movs, aux, prest), a = P.parseAuxiliar(aux), usd = prest === 'USD', fm = usd ? $d : $$;
@@ -89,7 +93,7 @@
         est.padron = e;
       } catch (e) { est.padron = est.padron || []; }
       if (!est.tc) { try { const r = await sb.rpc('rrhh_tc_blue_dia', { p_fecha: hoyIso() }); if (r && !r.error && r.data && r.data.valor > 0) { est.tc = { valor: Number(r.data.valor), fecha: r.data.fecha }; } } catch (e) { /* sin TC: se puede escribir a mano */ } }
-      if (est.tc && !$('pe-tc').value) { $('pe-tc').value = est.tc.valor; $('pe-tcf').textContent = 'del ' + dmy(String(est.tc.fecha).slice(0, 10)) + ' (Compras)'; }
+      if (est.tc && $('pe-tc') && !$('pe-tc').value) { $('pe-tc').value = est.tc.valor; $('pe-tcf').textContent = 'del ' + dmy(String(est.tc.fecha).slice(0, 10)) + ' (Compras)'; }
     }
     async function cargarGuardados() {
       await traerBase();
@@ -153,9 +157,9 @@
       const v = ev.target.closest('[data-pv]'); if (v) { est.vista = v.dataset.pv; pintar(); return; }
       const b = ev.target.closest('[data-ver]'); if (b) { const [aux, prestamo] = [b.dataset.ver.slice(0, b.dataset.ver.lastIndexOf('|')), b.dataset.ver.slice(b.dataset.ver.lastIndexOf('|') + 1)]; est.sel = { auxiliar: aux, prestamo }; est.vista = 'detalle'; pintar(); }
     });
-    $('pe-prest').addEventListener('change', ev => { est.prest = ev.target.value; if (est.movs.length) { est.vista = 'resumen'; pintar(); } });
+    if (!fijo) $('pe-prest').addEventListener('change', ev => { est.prest = ev.target.value; if (est.movs.length) { est.vista = 'resumen'; pintar(); } });
     $('pe-sald').addEventListener('change', ev => { est.saldadas = ev.target.checked; if (est.movs.length) { est.vista = 'resumen'; pintar(); } });
-    $('pe-tc').addEventListener('change', () => { if (est.movs.length) pintar(); });
+    if ($('pe-tc')) $('pe-tc').addEventListener('change', () => { if (est.movs.length) pintar(); });
     $('pe-xlsx').addEventListener('click', () => {
       if (!est.grid || !est.cols) return;
       const L = Tabla._logica, cols = est.cols.filter(c => c.titulo);
