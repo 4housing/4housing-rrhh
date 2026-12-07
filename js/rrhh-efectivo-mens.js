@@ -32,8 +32,8 @@
 
   /**
    * o: { periodo:'AAAA-MM', emp:[{legajo,nombre,activo,categoria}], escCat:[...], extras:[{legajo,fecha,tipo,cantidad,estado}],
-   *      benef: Map(legajo → importe con signo) | null, adelantos: Map(legajo → importe con signo) | null, tango: Map(legajo → total efectivo liquidado en Tango) | null }
-   * → { filas:[{ legajo,nombre,categoria,escalaDesde,sueldo,copar,base,cant:{extra50oc,sabado,feriado},extras,benef,adelantos,subtotal,redondeo,total,tango,dif,estado }], totales, avisos }
+   *      benef: Map(legajo → importe con signo, total de beneficios) | null, benefDet: Map(legajo → {idBeneficio: importe con signo}) | null (el detalle por beneficio, solo para mostrarlo), adelantos: Map(legajo → importe con signo) | null, tango: Map(legajo → total efectivo liquidado en Tango) | null }
+   * → { filas:[{ legajo,nombre,categoria,escalaDesde,sueldo,copar,base,cant:{extra50oc,sabado,feriado},extras,benef,ben:{idBeneficio:importe},adelantos,subtotal,redondeo,total,tango,dif,estado }], totales, avisos }
    *   estado: 'ok' · 'dif' (distinto de Tango) · 'sinescala' (hay movimientos y no hay escala para su categoría) · 'sintango' (no hay liquidación de Tango del mes para comparar)
    */
   function calcular(o) {
@@ -61,7 +61,7 @@
       let estado;
       if (!esc) { estado = 'sinescala'; if (tieneExtras) sinEscalaConExtras++; }
       else if (tango == null) estado = 'sintango'; else estado = Math.abs(dif) <= 0.5 ? 'ok' : 'dif';
-      filas.push({ legajo: l, nombre: e.nombre || '', categoria: e.categoria || '', escalaDesde: esc ? esc.periodo : null, sueldo, copar, base, cant, extras, benef, adelantos, subtotal, redondeo, total, tango, dif, estado });
+      filas.push({ legajo: l, nombre: e.nombre || '', categoria: e.categoria || '', escalaDesde: esc ? esc.periodo : null, sueldo, copar, base, cant, extras, benef, ben: (o.benefDet && o.benefDet.get(l)) || {}, adelantos, subtotal, redondeo, total, tango, dif, estado });
     }
     const t = filas.reduce((s, f) => ({ copar: s.copar + f.copar, extras: s.extras + f.extras, benef: s.benef + f.benef, adelantos: s.adelantos + f.adelantos, redondeo: s.redondeo + f.redondeo, total: s.total + f.total, tango: s.tango + (f.tango || 0) }), { copar: 0, extras: 0, benef: 0, adelantos: 0, redondeo: 0, total: 0, tango: 0 });
     const desf = filas.filter(f => f.escalaDesde && f.escalaDesde !== periodo).length;
