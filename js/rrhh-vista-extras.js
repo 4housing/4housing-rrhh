@@ -13,14 +13,14 @@
   const ESTADO = { autorizada: ['Por pasar', '#ffe0b3', '#8a4a00'], pasada: ['Pasada', '#d6e9f8', '#1d4f7a'], anulada: ['Anulada', '#f8d7d4', '#a5271f'] };
 
   // Las de efectivo no van a Delta: quedan «Autorizada» y alimentan la liquidación en efectivo
-  const vistaEstado = f => (f.estado === 'autorizada' && root.RRHHExtras && root.RRHHExtras.TIPOS[f.tipo] && root.RRHHExtras.TIPOS[f.tipo].destino === 'efectivo' ? ['Efectivo', '#d9f0de', '#1e6b32'] : ESTADO[f.estado]);
+  const vistaEstado = f => (f.estado !== 'anulada' && root.RRHHExtras && root.RRHHExtras.TIPOS[f.tipo] && root.RRHHExtras.TIPOS[f.tipo].destino === 'efectivo' ? ['Efectivo', '#d9f0de', '#1e6b32'] : ESTADO[f.estado]);
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, X = ctx.Ext || root.RRHHExtras;
     titulo('Extras mensualizados', 'Horas extra, sábados y feriados de quienes no fichan: los carga el supervisor');
     if (!(PERM.ver.has('autorizar') || PERM.ver.has('liquidacion'))) { $main.innerHTML = '<div class="empty">Para ver las extras hace falta permiso de <b>Ver</b> en «Autorizar solicitudes» o en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeCargar = PERM.editar.has('autorizar'), puedePasar = PERM.editar.has('liquidacion'), $ = id => document.getElementById(id);
-    const est = { filas: [], personas: [], solo: 'pendiente', grid: null, cols: null };
+    const est = { filas: [], personas: [], solo: 'todas', grid: null, cols: null, val: null };
     $main.innerHTML = (puedeCargar ? '<div class="card"><div class="card-b"><div class="barra" style="flex-wrap:wrap;gap:8px">'
         + '<label>Persona <input id="ex-per" list="ex-lista" placeholder="legajo o apellido" style="min-width:190px" autocomplete="off"></label><datalist id="ex-lista"></datalist>'
         + '<label>Fecha <input type="date" id="ex-fecha"></label>'
@@ -28,8 +28,8 @@
         + '<label><span id="ex-uni">Horas</span> <input type="number" id="ex-cant" min="0.25" max="24" step="0.25" style="width:80px"></label>'
         + '<label>Comentario <input id="ex-com" maxlength="200" placeholder="tarea, obra (opcional)" style="min-width:180px"></label>'
         + '<button type="button" class="btn" id="ex-cargar">Cargar y autorizar</button></div>'
-        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada. Sábado y feriado son 1 día; los de efectivo (extra en efectivo, sábado, feriado) no van a Delta. No hay topes de horas. Un mismo legajo, día y tipo no se puede cargar dos veces.</p></div></div>' : '')
-      + '<div class="barra"><button type="button" class="btn" data-f="pendiente">Por pasar a Delta</button> <button type="button" class="btn sec" data-f="todas">Todas (últimos 90 días)</button><span class="sp"></span>'
+        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada. Sábado, feriado y vacaciones trabajadas se cargan por día; los de efectivo (extra en efectivo, sábado, feriado, vacaciones trabajadas) no van a Delta y se valorizan acá (Importe). «Vacaciones trabajadas» es un caso no habitual: se paga el día además de las vacaciones. No hay topes de horas. Un mismo legajo, día y tipo no se puede cargar dos veces.</p></div></div>' : '')
+      + '<div class="barra"><button type="button" class="btn sec" data-f="pendiente">Por pasar a Delta</button> <button type="button" class="btn" data-f="todas">Todas (últimos 90 días)</button><span class="sp"></span>'
       + (puedePasar ? '<button type="button" class="btn sec" id="ex-pasar">Marcar como pasadas</button> ' : '') + '<button type="button" class="btn sec" id="ex-delta">Exportar para Delta</button> <button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="ex-msg" style="margin:8px 0"></div><div id="ex-res" class="nota" style="margin:0 0 6px"></div><div id="ex-tabla"></div>'
       + '<p class="nota" style="margin-top:8px"><b>Extra 50% (recibo)</b> va a Delta: queda «Por pasar» hasta que RRHH la carga (código HRSEX1 de 4H) y la marca como <b>Pasada</b>. '
@@ -42,8 +42,24 @@
       msg('Cargando…');
       const r = await sb.rpc('rrhh_extra_listar', { p_dias: 90 });
       if (r.error) { msg('No pude leer las extras: ' + r.error.message + ' (¿ya se corrió sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
-      est.filas = r.data || []; msg(''); pintar();
+      est.filas = r.data || []; msg(''); await cargarValores(); pintar();
     }
+    // Para valorizar las de efectivo hace falta la escala (permiso «Costos»); sin permiso o sin datos, la columna Importe no se muestra
+    async function cargarValores() {
+      est.val = null; const E = ctx.Efm || root.RRHHEfectivoMens; if (!E || !PERM.ver.has('costos')) return;
+      try {
+        const pg = async (tabla, cols, ord, fil) => { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; };
+        let emp; try { emp = await pg('rrhh_empleados', 'legajo,categoria_escala,categoria_recibo', ['legajo']); } catch (e) { emp = await pg('rrhh_empleados', 'legajo,categoria_escala', ['legajo']); }
+        const esc = await pg('rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
+        est.val = { E, cat: new Map(emp.map(e => [Number(e.legajo), e.categoria_escala || e.categoria_recibo || ''])), esc };
+      } catch (e) { est.val = null; }
+    }
+    // importe de una carga de efectivo (null = no se valoriza: va por recibo, está anulada o no hay escala)
+    const importe = f => {
+      const t = X.TIPOS[f.tipo]; if (!est.val || !t || t.destino !== 'efectivo' || f.estado === 'anulada') return null;
+      const e = est.val.E.vigente(est.val.esc, est.val.cat.get(Number(f.legajo)), String(f.fecha).slice(0, 7)); if (!e) return null;
+      const bruto = Number(e.sueldo_recibo || 0) / est.val.E.NETO; return est.val.E.importeExtra(f.tipo, bruto + Number(e.copar || 0), f.cantidad, bruto);
+    };
     async function cargarPersonas() {
       if (!puedeCargar) return;
       const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
@@ -59,11 +75,12 @@
         { k: 'fecha', titulo: 'Fecha', cls: 'izq', fijo: true, min: 70, texto: f => diaC(f.fecha), valor: f => f.fecha },
         { k: 'tipo', titulo: 'Tipo', cls: 'izq', fijo: true, min: 108, texto: f => (X.TIPOS[f.tipo] ? X.TIPOS[f.tipo].etq : f.tipo) },
         { k: 'cantidad', titulo: 'Cant.', tipo: 'n', fijo: true, min: 46, texto: f => String(Number(f.cantidad)).replace('.', ','), valor: f => Number(f.cantidad) },
+        ...(est.val ? [{ k: 'importe', titulo: 'Importe', tipo: 'n', fijo: true, min: 82, texto: f => (importe(f) == null ? '' : Math.round(importe(f)).toLocaleString('es-AR')), valor: f => importe(f) || 0 }] : []),
         { k: 'estado', titulo: 'Estado', cls: 'izq', fijo: true, min: 64, texto: f => vistaEstado(f)[0], html: f => { const e = vistaEstado(f); return '<span style="background:' + e[1] + ';color:' + e[2] + ';padding:1px 6px;border-radius:4px;font-weight:600"' + (f.motivo_anulada ? ' title="' + esc(f.motivo_anulada) + '"' : '') + '>' + esc(e[0]) + '</span>'; } },
         { k: 'com', titulo: 'Coment.', cls: 'izq', fijo: true, min: 40, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
       est.cols = cols;
-      est.grid = Tabla.crear({ el: $('ex-tabla'), id: 'extras-v1', columnas: cols, esc, compacta: true, vacio: est.solo === 'pendiente' ? 'No hay extras por pasar a Delta (lo de efectivo está en «Todas»).' : 'No hay extras cargadas en los últimos 90 días.',
-        pie: rows => cols.map((c, i) => (c.k === 'persona' ? 'TOTAL · ' + rows.length : c.k === 'cantidad' ? String(Math.round(rows.reduce((s, f) => s + Number(f.cantidad), 0) * 100) / 100).replace('.', ',') : '')) });
+      est.grid = Tabla.crear({ el: $('ex-tabla'), id: 'extras-v2', columnas: cols, esc, compacta: true, vacio: est.solo === 'pendiente' ? 'No hay extras por pasar a Delta (lo de efectivo está en «Todas»).' : 'No hay extras cargadas en los últimos 90 días.',
+        pie: rows => cols.map((c, i) => (c.k === 'persona' ? 'TOTAL · ' + rows.length : c.k === 'cantidad' ? String(Math.round(rows.reduce((s, f) => s + Number(f.cantidad), 0) * 100) / 100).replace('.', ',') : c.k === 'importe' ? Math.round(rows.reduce((s, f) => s + (importe(f) || 0), 0)).toLocaleString('es-AR') : '')) });
       est.grid.render(filas);
       const p = X.pendientes(est.filas), txt = emp => (p[emp].cargas ? p[emp].cargas + ' carga(s): ' + Object.entries(p[emp].porCodigo).map(([c, v]) => c + ' ' + String(v).replace('.', ',')).join(' · ') : 'nada');
       $('ex-res').innerHTML = '<b>Por pasar a Delta</b> (solo lo que va por recibo): ' + esc(txt('4H')) + '. Lo de efectivo no va a Delta: va a la solapa «Liquidación».';

@@ -12,7 +12,8 @@
     extra50:   { etq: 'Extra 50% (recibo)',   destino: 'delta',    empresa: '4H',    codigo: 'HRSEX1',  unidad: 'HS',  cantidad: null, desc: 'HORAS EXTRA 50% TRABAJADAS' },
     extra50oc: { etq: 'Extra 50% (efectivo)', destino: 'efectivo', empresa: '4H_OC', codigo: 'HRSEX1',  unidad: 'HS',  cantidad: null, desc: 'HORAS EXTRA 50% TRABAJADAS' },
     sabado:    { etq: 'Sábado',               destino: 'efectivo', empresa: '4H_OC', codigo: 'SABADO',  unidad: 'DIA', cantidad: 1,    desc: 'SABADO' },
-    feriado:   { etq: 'Feriado',              destino: 'efectivo', empresa: '4H_OC', codigo: 'FERIADO', unidad: 'DIA', cantidad: 1,    desc: 'FERIADO TRABAJADO' }
+    feriado:   { etq: 'Feriado',              destino: 'efectivo', empresa: '4H_OC', codigo: 'FERIADO', unidad: 'DIA', cantidad: 1,    desc: 'FERIADO TRABAJADO' },
+    vacaciones: { etq: 'Vacaciones trabajadas', destino: 'efectivo', empresa: '4H_OC', codigo: '',        unidad: 'DIA', cantidad: 1,    desc: 'VACACIONES TRABAJADAS (se pagan además de las vacaciones; caso no habitual)' }
   };
   const EMPRESAS = { '4H': '4H (recibo)', '4H_OC': '4H OC (efectivo)' };
   const num = x => { const n = Number(String(x == null ? '' : x).replace(',', '.')); return Number.isFinite(n) ? n : NaN; };
