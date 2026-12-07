@@ -1,35 +1,45 @@
 const test = require('node:test'), assert = require('node:assert');
 const B = require('../js/rrhh-beneficios.js');
-const BEN = [{ id: 1, nombre: 'Combo Hogar', signo: -1, activo: true, orden: 1 }, { id: 2, nombre: 'Cochera', signo: 1, activo: true, orden: 2 }, { id: 3, nombre: 'Viejo', signo: 1, activo: false, orden: 3 }];
+const BEN = [{ id: 1, nombre: 'Combo Hogar', signo: -1, modo: 'uniforme', activo: true, orden: 1 }, { id: 2, nombre: 'Cochera', signo: 1, modo: 'individual', activo: true, orden: 2 }, { id: 3, nombre: 'Viejo', signo: 1, modo: 'uniforme', activo: false, orden: 3 }];
 const EMP = [{ legajo: 901, nombre: 'Prueba, Uno', activo: true }, { legajo: 902, nombre: 'Prueba, Dos', activo: true }, { legajo: 903, nombre: 'Prueba, Tres', activo: false }, { legajo: 904, nombre: 'Prueba, Cuatro', activo: false }];
-const VAL = [{ beneficio_id: 1, periodo: '2026-10', valor: '1000' }, { beneficio_id: 2, periodo: '2026-10', valor: 500 }, { beneficio_id: 1, periodo: '2026-11', valor: 1200 }];
-const USO = [{ beneficio_id: 1, periodo: '2026-10', legajo: 901 }, { beneficio_id: 2, periodo: '2026-10', legajo: 902 }, { beneficio_id: 1, periodo: '2026-11', legajo: 902 }, { beneficio_id: 1, periodo: '2026-11', legajo: 903 }];
+const VAL = [{ beneficio_id: 1, periodo: '2026-10', valor: '1000' }, { beneficio_id: 2, periodo: '2026-10', valor: 0 }, { beneficio_id: 1, periodo: '2026-11', valor: 1200 }];
+const USO = [{ beneficio_id: 1, periodo: '2026-10', legajo: 901, bonificado: false }, { beneficio_id: 1, periodo: '2026-10', legajo: 902, bonificado: true },
+  { beneficio_id: 2, periodo: '2026-10', legajo: 901, importe: '30000' }, { beneficio_id: 2, periodo: '2026-10', legajo: 902, importe: 45000.5 },
+  { beneficio_id: 1, periodo: '2026-11', legajo: 902, bonificado: false }, { beneficio_id: 1, periodo: '2026-11', legajo: 903, bonificado: false }];
 
-test('mesBase: último mes guardado no posterior', () => {
-  assert.equal(B.mesBase(VAL, 1, '2026-12'), '2026-11'); assert.equal(B.mesBase(VAL, 1, '2026-10'), '2026-10'); assert.equal(B.mesBase(VAL, 2, '2026-12'), '2026-10'); assert.equal(B.mesBase(VAL, 1, '2026-09'), null);
+test('mesBase e importeSugerido: último mes guardado / último importe de esa persona', () => {
+  assert.equal(B.mesBase(VAL, 1, '2026-12'), '2026-11'); assert.equal(B.mesBase(VAL, 1, '2026-09'), null); assert.equal(B.mesBase(VAL, 2, '2026-12'), '2026-10');
+  assert.equal(B.importeSugerido(USO, 2, 901, '2026-12'), 30000); assert.equal(B.importeSugerido(USO, 2, 902, '2026-10'), 45000.5);
+  assert.equal(B.importeSugerido(USO, 2, 902, '2026-09'), 0); assert.equal(B.importeSugerido(USO, 2, 999, '2026-12'), 0);
 });
 
-test('armar de un mes guardado: signo, impacto, totales; egresado sin uso no figura, egresado con uso sí', () => {
-  const r = B.armar({ periodo: '2026-11', beneficios: BEN, valores: VAL, usos: USO, emp: EMP });
-  assert.deepEqual(r.beneficios.map(b => [b.nombre, b.valor, b.guardado]), [['Combo Hogar', 1200, true], ['Cochera', 500, false]]);   // inactivo fuera
+test('armar de un mes guardado: uniforme con bonificados, individual con importe por persona, egresados', () => {
+  const r = B.armar({ periodo: '2026-10', beneficios: BEN, valores: VAL, usos: USO, emp: EMP });
+  assert.deepEqual(r.beneficios.map(b => [b.nombre, b.modo, b.valor, b.guardado]), [['Combo Hogar', 'uniforme', 1000, true], ['Cochera', 'individual', 0, true]]);   // inactivo fuera
   const por = Object.fromEntries(r.filas.map(f => [f.legajo, f]));
-  assert.equal(por[902].impacto, -700); assert.equal(por[903].impacto, -1200); assert.equal(por[901].impacto, 0); assert.equal(por[904], undefined);
-  assert.equal(r.totales.porBeneficio[1], -2400); assert.equal(r.totales.porBeneficio[2], 500); assert.equal(r.totales.impacto, -1900);
-  assert.equal(r.avisos.length, 1); assert.match(r.avisos[0], /Cochera \(propuesta de 2026-10\)/);
+  assert.equal(por[901].impacto, -1000 + 30000); assert.equal(por[902].impacto, 0 + 45000.5);   // 902 bonificada en Combo Hogar: no paga, pero lo usa
+  assert.equal(por[902].marcas[1], true); assert.equal(por[902].bonif[1], true);
+  assert.equal(por[903], undefined); assert.equal(por[904], undefined);
+  assert.deepEqual(r.totales, { porBeneficio: { 1: -1000, 2: 75000.5 }, impacto: 74000.5 }); assert.deepEqual(r.avisos, []);
 });
 
-test('armar de un mes sin guardar usa la propuesta del último guardado; sin ninguno queda en 0', () => {
+test('armar de un mes sin guardar usa la propuesta del último guardado; sin ninguno queda en 0; aviso de individual sin importe', () => {
   const r = B.armar({ periodo: '2026-12', beneficios: BEN, valores: VAL, usos: USO, emp: EMP });
   const por = Object.fromEntries(r.filas.map(f => [f.legajo, f]));
-  assert.equal(por[902].marcas[1], true); assert.equal(por[902].marcas[2], true); assert.equal(por[902].impacto, -700);
-  const v = B.armar({ periodo: '2026-01', beneficios: BEN, valores: VAL, usos: USO, emp: EMP });
-  assert.equal(v.beneficios[0].valor, 0); assert.equal(v.totales.impacto, 0);
+  assert.equal(por[902].marcas[1], true); assert.equal(por[902].impacto, -1200 + 45000.5);   // Combo Hogar propuesto de noviembre, cochera de octubre
+  assert.ok(r.avisos.some(a => /Sin guardar para 2026-12/.test(a)));
+  const v = B.armar({ periodo: '2026-01', beneficios: BEN, valores: VAL, usos: USO, emp: EMP }); assert.equal(v.totales.impacto, 0);
+  const s = B.armar({ periodo: '2026-10', beneficios: BEN, valores: VAL, usos: USO.concat([{ beneficio_id: 2, periodo: '2026-10', legajo: 999, importe: 0 }]), emp: EMP });
+  assert.ok(s.avisos.some(a => /1 persona\(s\) con Cochera sin importe/.test(a))); assert.ok(s.avisos.some(a => /999/.test(a)));
 });
 
-test('legajo con beneficio y fuera del padrón: se lista y avisa; impactoDe y paraGuardar', () => {
-  const r = B.armar({ periodo: '2026-10', beneficios: BEN, valores: VAL, usos: USO.concat([{ beneficio_id: 2, periodo: '2026-10', legajo: 999 }]), emp: EMP });
-  assert.ok(r.filas.find(f => f.legajo === 999 && f.impacto === 500)); assert.ok(r.avisos.some(a => /999/.test(a)));
-  const f = r.filas.find(x => x.legajo === 901); f.marcas[2] = true; assert.equal(B.impactoDe(f.marcas, r.beneficios), -500);
-  const g = B.paraGuardar(r, '2026-10'); assert.deepEqual(g.valores, [{ beneficio_id: 1, periodo: '2026-10', valor: 1000 }, { beneficio_id: 2, periodo: '2026-10', valor: 500 }]);
-  assert.equal(g.usos.length, 4);   // 901 hogar, 901 cochera (recién tildada), 902 cochera, 999 cochera
+test('impactoDe, aporte y paraGuardar tras editar', () => {
+  const r = B.armar({ periodo: '2026-10', beneficios: BEN, valores: VAL, usos: USO, emp: EMP });
+  const f = r.filas.find(x => x.legajo === 901);
+  f.bonif[1] = true; f.importes[2] = 28000; assert.equal(B.impactoDe(f, r.beneficios), 28000);
+  f.marcas[2] = false; assert.equal(B.impactoDe(f, r.beneficios), 0);
+  const g = B.paraGuardar(r, '2026-10');
+  assert.deepEqual(g.valores, [{ beneficio_id: 1, periodo: '2026-10', valor: 1000 }, { beneficio_id: 2, periodo: '2026-10', valor: 0 }]);
+  assert.deepEqual(g.usos.filter(u => u.beneficio_id === 1).map(u => [u.legajo, u.bonificado, u.importe]), [[901, true, null], [902, true, null]]);
+  assert.deepEqual(g.usos.filter(u => u.beneficio_id === 2).map(u => [u.legajo, u.importe, u.bonificado]), [[902, 45000.5, false]]);
 });
