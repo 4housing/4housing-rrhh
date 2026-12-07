@@ -44,3 +44,7 @@ test('comparación con Tango: coincide o difiere; adelantos preparados', () => {
   const r2 = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [], adelantos: new Map([[1, -100000]]), tango: new Map([[1, 500000]]) });
   assert.equal(r2.filas[0].total, 400000); assert.equal(r2.filas[0].dif, -100000); assert.equal(r2.filas[0].estado, 'dif');
 });
+test('detalle de beneficios por persona (solo para mostrarlo)', () => {
+  const r = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [], benef: new Map([[1, -10000]]), benefDet: new Map([[1, { 7: -50000, 8: 40000 }]]), tango: null });
+  assert.deepEqual(r.filas[0].ben, { 7: -50000, 8: 40000 }); assert.equal(r.filas[0].benef, -10000);
+});
