@@ -1,0 +1,116 @@
+/* ==========================================================================
+   RRHH · pantalla «Extras mensualizados»: horas extra, sábados y feriados de personas que no fichan. Los carga y autoriza a la vez el supervisor (permiso «Autorizar solicitudes» con Editar);
+   RRHH exporta lo autorizado en el formato de novedades de Delta y lo marca como pasado (permiso «Liquidación» con Editar).
+   Se monta con RRHHVistaExtras.montar({ sb, $main, esc, PERM, XLSX, Ext: RRHHExtras, Tabla, titulo }). Necesita sql/rrhh_54_extras_mensualizados.sql.
+   Todo pasa por funciones de la base que validan el permiso: rrhh_extra_personas / listar / cargar / anular / pasar.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  const DIAS3 = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const diaC = f => (f ? DIAS3[new Date(f + 'T12:00:00Z').getUTCDay()] + ' ' + f.slice(8, 10) + '/' + f.slice(5, 7) : '');
+  const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
+  const hoyIso = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+  const ESTADO = { autorizada: ['Por pasar', '#ffe0b3', '#8a4a00'], pasada: ['Pasada', '#d6e9f8', '#1d4f7a'], anulada: ['Anulada', '#f8d7d4', '#a5271f'] };
+
+  async function montar(ctx) {
+    const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, X = ctx.Ext || root.RRHHExtras;
+    titulo('Extras mensualizados', 'Horas extra, sábados y feriados de quienes no fichan: los carga el supervisor');
+    if (!(PERM.ver.has('autorizar') || PERM.ver.has('liquidacion'))) { $main.innerHTML = '<div class="empty">Para ver las extras hace falta permiso de <b>Ver</b> en «Autorizar solicitudes» o en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
+    const puedeCargar = PERM.editar.has('autorizar'), puedePasar = PERM.editar.has('liquidacion'), $ = id => document.getElementById(id);
+    const est = { filas: [], personas: [], solo: 'pendiente', grid: null, cols: null };
+    $main.innerHTML = (puedeCargar ? '<div class="card"><div class="card-b"><div class="barra" style="flex-wrap:wrap;gap:8px">'
+        + '<label>Persona <input id="ex-per" list="ex-lista" placeholder="legajo o apellido" style="min-width:190px" autocomplete="off"></label><datalist id="ex-lista"></datalist>'
+        + '<label>Fecha <input type="date" id="ex-fecha"></label>'
+        + '<label>Tipo <select id="ex-tipo">' + Object.keys(X.TIPOS).map(k => '<option value="' + k + '">' + esc(X.TIPOS[k].etq) + '</option>').join('') + '</select></label>'
+        + '<label><span id="ex-uni">Horas</span> <input type="number" id="ex-cant" min="0.25" max="24" step="0.25" style="width:80px"></label>'
+        + '<label>Comentario <input id="ex-com" maxlength="200" placeholder="tarea, obra (opcional)" style="min-width:180px"></label>'
+        + '<button type="button" class="btn" id="ex-cargar">Cargar y autorizar</button></div>'
+        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada. Sábado y feriado son 1 día. No hay topes de horas. Un mismo legajo, día y tipo no se puede cargar dos veces.</p></div></div>' : '')
+      + '<div class="barra"><button type="button" class="btn" data-f="pendiente">Por pasar a Delta</button> <button type="button" class="btn sec" data-f="todas">Todas (últimos 90 días)</button><span class="sp"></span>'
+      + (puedePasar ? '<button type="button" class="btn sec" id="ex-pasar">Marcar como pasadas</button> ' : '') + '<button type="button" class="btn sec" id="ex-delta">Exportar para Delta</button> <button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
+      + '<div class="est" id="ex-msg" style="margin:8px 0"></div><div id="ex-res" class="nota" style="margin:0 0 6px"></div><div id="ex-tabla"></div>'
+      + '<p class="nota" style="margin-top:8px"><b>Por pasar</b> = autorizada y todavía no cargada en Delta · <b>Pasada</b> = RRHH ya la cargó. Códigos de Delta: extra 50% → HRSEX1 (en 4H o en 4H OC según el tipo), sábado → SABADO y feriado → FERIADO (4H OC). '
+      + '«Exportar para Delta» y «Marcar como pasadas» actúan sobre las «Por pasar» que estén a la vista (filtros incluidos). Para anular una carga ya pasada hay que corregirla en Delta.</p>';
+    const msg = (t, c) => { const e = $('ex-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
+    const aOnce = () => est.grid ? est.grid.filtradas().filter(f => f.estado === 'autorizada') : [];
+
+    async function cargar() {
+      msg('Cargando…');
+      const r = await sb.rpc('rrhh_extra_listar', { p_dias: 90 });
+      if (r.error) { msg('No pude leer las extras: ' + r.error.message + ' (¿ya se corrió sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
+      est.filas = r.data || []; msg(''); pintar();
+    }
+    async function cargarPersonas() {
+      if (!puedeCargar) return;
+      const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
+      est.personas = r.data || []; $('ex-lista').innerHTML = est.personas.map(p => '<option value="' + esc(p.legajo + ' · ' + p.nombre) + '"></option>').join('');
+    }
+    function pintar() {
+      document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('sec', b.dataset.f !== est.solo));
+      const filas = est.solo === 'pendiente' ? est.filas.filter(f => f.estado === 'autorizada') : est.filas;
+      const cols = [];
+      if (puedeCargar) cols.push({ k: 'acc', titulo: '', fijo: true, min: 62, anchoMin: 62, sticky: true, texto: () => '', html: f => (f.estado === 'autorizada' ? '<button type="button" class="btn sec" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' : '') });
+      cols.push({ k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, fijo: true, min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, fijo: true, min: 112, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc((f.persona || '') + (f.cargado_por ? ' · cargó ' + f.cargado_por : '')) + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>', valor: f => f.persona },
+        { k: 'fecha', titulo: 'Fecha', cls: 'izq', fijo: true, min: 70, texto: f => diaC(f.fecha), valor: f => f.fecha },
+        { k: 'tipo', titulo: 'Tipo', cls: 'izq', fijo: true, min: 108, texto: f => (X.TIPOS[f.tipo] ? X.TIPOS[f.tipo].etq : f.tipo) },
+        { k: 'cantidad', titulo: 'Cant.', tipo: 'n', fijo: true, min: 46, texto: f => String(Number(f.cantidad)).replace('.', ','), valor: f => Number(f.cantidad) },
+        { k: 'estado', titulo: 'Estado', cls: 'izq', fijo: true, min: 64, texto: f => ESTADO[f.estado][0], html: f => { const e = ESTADO[f.estado]; return '<span style="background:' + e[1] + ';color:' + e[2] + ';padding:1px 6px;border-radius:4px;font-weight:600"' + (f.motivo_anulada ? ' title="' + esc(f.motivo_anulada) + '"' : '') + '>' + esc(e[0]) + '</span>'; } },
+        { k: 'com', titulo: 'Coment.', cls: 'izq', fijo: true, min: 40, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
+      est.cols = cols;
+      est.grid = Tabla.crear({ el: $('ex-tabla'), id: 'extras-v1', columnas: cols, esc, compacta: true, vacio: est.solo === 'pendiente' ? 'No hay extras por pasar a Delta.' : 'No hay extras cargadas en los últimos 90 días.',
+        pie: rows => cols.map((c, i) => (c.k === 'persona' ? 'TOTAL · ' + rows.length : c.k === 'cantidad' ? String(Math.round(rows.reduce((s, f) => s + Number(f.cantidad), 0) * 100) / 100).replace('.', ',') : '')) });
+      est.grid.render(filas);
+      const p = X.pendientes(est.filas), txt = emp => (p[emp].cargas ? p[emp].cargas + ' carga(s): ' + Object.entries(p[emp].porCodigo).map(([c, v]) => c + ' ' + String(v).replace('.', ',')).join(' · ') : 'nada');
+      $('ex-res').innerHTML = '<b>Por pasar a Delta</b> · 4H (recibo): ' + esc(txt('4H')) + ' · 4H OC (efectivo): ' + esc(txt('4H_OC')) + '.';
+    }
+
+    $main.addEventListener('click', async ev => {
+      const f = ev.target.closest('[data-f]'); if (f) { est.solo = f.dataset.f; pintar(); return; }
+      const a = ev.target.closest('[data-anular]'); if (!a) return;
+      const motivo = prompt('Motivo de la anulación (obligatorio):'); if (motivo == null) return;
+      const r = await sb.rpc('rrhh_extra_anular', { p_id: a.dataset.anular, p_motivo: motivo });
+      if (r.error) { msg('No se pudo anular: ' + r.error.message, 'mal'); return; }
+      await cargar(); msg('Carga anulada.', 'ok');
+    });
+    if (puedeCargar) {
+      const ajustarTipo = () => { const t = X.TIPOS[$('ex-tipo').value]; $('ex-uni').textContent = t.unidad === 'DIA' ? 'Días' : 'Horas'; if (t.cantidad) $('ex-cant').value = t.cantidad; else if ($('ex-cant').value === '1' && t.unidad === 'HS') $('ex-cant').value = ''; };
+      $('ex-tipo').addEventListener('change', ajustarTipo); ajustarTipo();
+      $('ex-cargar').addEventListener('click', async () => {
+        const legajo = Number(String($('ex-per').value).split('·')[0].trim().replace(/\D/g, '')) || (est.personas.find(p => String(p.nombre).toLowerCase().includes($('ex-per').value.trim().toLowerCase())) || {}).legajo;
+        const f = { legajo, fecha: $('ex-fecha').value, tipo: $('ex-tipo').value, cantidad: $('ex-cant').value, comentario: $('ex-com').value.trim() };
+        const e = X.validar(f); if (e.length) { msg(e.join(' '), 'warn'); return; }
+        if (X.duplicada(est.filas, f)) { msg('Ya hay una carga de ese legajo para ese día y tipo. Si hay que corregirla, anulala primero.', 'warn'); return; }
+        const b = $('ex-cargar'); b.disabled = true; msg('Cargando…');
+        const r = await sb.rpc('rrhh_extra_cargar', { p_legajo: f.legajo, p_fecha: f.fecha, p_tipo: f.tipo, p_cantidad: Number(String(f.cantidad).replace(',', '.')), p_comentario: f.comentario || null });
+        b.disabled = false;
+        if (r.error) { msg('No se pudo cargar: ' + r.error.message, 'mal'); return; }
+        $('ex-fecha').value = ''; $('ex-com').value = ''; if (!X.TIPOS[f.tipo].cantidad) $('ex-cant').value = '';
+        await cargar(); msg('Cargada y autorizada: legajo ' + f.legajo + ' · ' + diaC(f.fecha) + ' · ' + X.TIPOS[f.tipo].etq + '.', 'ok');
+      });
+    }
+    if (puedePasar) $('ex-pasar').addEventListener('click', async () => {
+      const ids = aOnce().map(f => f.id); if (!ids.length) { msg('No hay extras «Por pasar» a la vista.', 'warn'); return; }
+      if (!confirm('¿Marcar como pasadas a Delta ' + ids.length + ' carga(s)? Hacelo después de cargarlas en Delta.')) return;
+      const r = await sb.rpc('rrhh_extra_pasar', { p_ids: ids, p_pasada: true });
+      if (r.error) { msg('No se pudo marcar: ' + r.error.message, 'mal'); return; }
+      await cargar(); msg(r.data + ' carga(s) marcadas como pasadas.', 'ok');
+    });
+    $('ex-delta').addEventListener('click', () => {
+      const d = X.paraDelta(aOnce()), n = d['4H'].length + d['4H_OC'].length;
+      if (!n) { msg('No hay extras «Por pasar» a la vista para exportar.', 'warn'); return; }
+      const wb = XLSX.utils.book_new(), enc = ['Fecha', 'Número de legajo', 'Código de novedad', 'Cantidad', 'Valor', 'Observaciones'];
+      for (const emp of ['4H', '4H_OC']) if (d[emp].length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([enc].concat(d[emp].map(f => [f.fecha.split('-').reverse().join('/'), f.legajo, f.codigo, f.cantidad, f.valor, f.observaciones]))), emp === '4H' ? 'Novedades 4H' : 'Novedades 4H OC');
+      XLSX.writeFile(wb, 'extras_para_delta_' + hoyIso() + '.xlsx');
+      msg(n + ' renglón(es) exportados (' + d['4H'].length + ' de 4H y ' + d['4H_OC'].length + ' de 4H OC). Cargalos en Delta y después tocá «Marcar como pasadas».', 'ok');
+    });
+    $('ex-xlsx').addEventListener('click', () => {
+      if (!est.grid) return;
+      const aoa = [['Legajo', 'Persona', 'Fecha', 'Tipo', 'Código', 'Cantidad', 'Estado', 'Comentario', 'Cargó']].concat(est.grid.filtradas().map(f => { const t = X.TIPOS[f.tipo] || {}; return [f.legajo, f.persona, f.fecha, t.etq || f.tipo, t.codigo || '', Number(f.cantidad), ESTADO[f.estado][0], f.comentario || '', f.cargado_por || '']; }));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Extras'); XLSX.writeFile(wb, 'extras_mensualizados.xlsx');
+    });
+    await cargarPersonas(); await cargar();
+  }
+  const api = { montar };
+  if (typeof module === 'object' && module.exports) module.exports = api; else root.RRHHVistaExtras = api;
+})(typeof self !== 'undefined' ? self : this);
