@@ -1,7 +1,7 @@
 /* ==========================================================================
    RRHH · «Efectivo mensualizados»: UNA entrada del menú con cuatro solapas adentro (pedido de administración: no sumar más entradas al menú):
      · Coparticipación            → RRHHVistaCoparAdmin   (la pantalla de siempre, sin cambios)           · permiso Ver «Costos»
-     · Horas extra y feriados     → RRHHVistaExtras       (carga del supervisor; lo de efectivo no va a Delta) · permiso Ver «Autorizar solicitudes» o «Liquidación»
+     · Extras                     → RRHHVistaExtras       (carga del supervisor o RRHH + el mes valorizado por persona y por día; alimenta la columna Extras de la Liquidación) · permiso Ver «Autorizar solicitudes» o «Liquidación»
      · Beneficios                 → RRHHVistaBeneficios   (Combo Hogar, cochera, combustible)               · permiso Ver «Costos»
      · Liquidación                → esta pantalla: el resumen por persona de lo que se paga en efectivo, solo para ver por pantalla  · permiso Ver «Costos»
    Cada solapa se muestra solo si la persona tiene el permiso (un supervisor ve únicamente la carga de extras: no ve sueldos ni la liquidación) y se monta en un contenedor nuevo.
@@ -25,18 +25,17 @@
   const ESTADOS = { ok: ['Coincide', '#d9f0de', '#1e6b32', 'Igual a lo que liquidó Tango'], dif: ['Difiere', '#fff1c2', '#8a6a00', 'Distinto de lo que liquidó Tango'], sinescala: ['Sin escala', '#f8d7d4', '#a5271f', 'No tiene escala salarial administrativa para su categoría'], sintango: ['Sin Tango', '#eceff1', '#5f6368', 'No hay liquidación de Tango de ese mes para comparar'] };
 
   /* ---------------- solapa «Liquidación» ---------------- */
-  async function liquidacion(ctx, modo) {
+  async function liquidacion(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla, Efm: E, Ben: B } = ctx;
-    ctx.titulo('Efectivo mensualizados', modo === 'extras' ? 'Extras a liquidar: horas extra, sábados y feriados del mes valorizados (alimentan la columna Extras de la Liquidación)' : 'Liquidación del efectivo del mes: copar, extras y beneficios (solo para ver por pantalla)');
+    ctx.titulo('Efectivo mensualizados', 'Liquidación del efectivo del mes: copar, extras y beneficios (solo para ver por pantalla)');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la liquidación en efectivo hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { emp: [], escCat: [], lotes: [], ben: null, extras: [], extrasError: '', mes: mesHoy, res: null, grid: null };
     $main.innerHTML = '<div class="barra"><label>Mes <select id="lq-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="lq-xlsx">Exportar a Excel</button></div>'
-      + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla" class="es-centro"></div><div id="lq-tabla2" class="es-centro" style="margin-top:16px"></div>'
+      + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla" class="es-centro"></div>'
       + '<p class="nota"><b>A pagar</b> = copar de la escala + extras, sábados y feriados + beneficios (Combo Hogar y adelantos de copar restan; cochera, viáticos, OSDE, monotributo y adicionales suman), redondeado <b>hacia arriba al millar siguiente</b>. '
       + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar de la escala (sin presentismo ni antigüedad). Hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día '
       + '(derivado de liquidaciones de Tango de octubre; si <b>Tango</b> liquidó ese mes se muestra al lado para comparar). Cuenta solo lo cargado como extra de <b>efectivo</b> (no la «Extra 50% (recibo)», que va a Delta) y solo los beneficios del mes <b>guardados</b>. Solo para ver por pantalla.</p>';
-    if (modo === 'extras') $main.querySelector('p.nota').innerHTML = '<b>Importe</b> = base × factor × cantidad: hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día · vacaciones trabajadas = bruto de recibo ÷ 25 por día (sin el copar; fórmula deducida de 3 liquidaciones de Tango, verificala con RRHH). <b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar. Cuenta lo cargado como extra de <b>efectivo</b> (la «Extra 50% (recibo)» va a Delta y no figura acá). El <b>domingo</b> todavía no está definido. Solo para ver por pantalla.';
     const msg = (t, c) => { const e = $('lq-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
 
     function meses() { return [...new Set([...est.escCat.map(f => f.periodo), ...est.lotes.map(l => l.periodo), ...(est.ben ? est.ben.valores.map(v => v.periodo) : []), mesHoy])].sort().reverse(); }
@@ -87,7 +86,6 @@
       pintar();
     }
     function pintar() {
-      if (modo === 'extras') return pintarExtras();
       const r = est.res, t = r.totales, hayTango = r.filas.some(f => f.tango != null), cuenta = k => r.filas.filter(f => f.estado === k).length;
       msg('', '');
       $('lq-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + r.filas.length + ' persona(s)<br>'
@@ -114,58 +112,7 @@
     }
     $('lq-mes').addEventListener('change', async ev => { est.mes = ev.target.value; await cargarMes(); });
 
-    /* ---- modo «Extras a liquidar»: lo mismo que alimenta la columna Extras, pero abierto por persona y por día ---- */
-    const DS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'], fechaCorta = iso => DS[new Date(iso + 'T12:00:00').getDay()] + ' ' + iso.slice(8, 10) + '/' + iso.slice(5, 7);
-    const TIPO_ETQ = { extra50oc: 'Hora extra 50%', sabado: 'Sábado', feriado: 'Feriado', vacaciones: 'Vacaciones trab.' };
-    function detalleDias() {
-      const base = new Map(est.res.filas.map(f => [Number(f.legajo), f]));
-      return (est.extrasMes || []).filter(x => E.TIPOS_EF.includes(x.tipo) && x.estado !== 'anulada' && String(x.fecha || '').slice(0, 7) === est.mes).map(x => {
-        const f = base.get(Number(x.legajo)) || { base: 0, nombre: x.persona || '' };
-        return { fecha: String(x.fecha).slice(0, 10), legajo: Number(x.legajo), nombre: f.nombre || x.persona || '', tipo: x.tipo, cantidad: Number(x.cantidad), importe: E.importeExtra(x.tipo, f.base, x.cantidad, f.bruto), estado: x.estado, comentario: x.comentario || '' };
-      }).sort((a, b) => a.fecha.localeCompare(b.fecha) || a.legajo - b.legajo);
-    }
-    function pintarExtras() {
-      const r = est.res, filas = r.filas.filter(f => f.cant.extra50oc + f.cant.sabado + f.cant.feriado + f.cant.vacaciones > 0), dias = detalleDias();
-      const imp = (f, t) => E.importeExtra(t, f.base, f.cant[t], f.bruto);
-      const tot = t => filas.reduce((s, f) => s + imp(f, t), 0), cn = t => filas.reduce((s, f) => s + f.cant[t], 0), cnt = x => String(Math.round(x * 100) / 100).replace('.', ',');
-      msg('', '');
-      $('lq-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + filas.length + ' persona(s) con extras de efectivo<br>'
-        + '<b>Horas extra 50%:</b> ' + cnt(cn('extra50oc')) + ' h · $ ' + ars(tot('extra50oc')) + ' &nbsp;|&nbsp; <b>Sábados:</b> ' + cnt(cn('sabado')) + ' · $ ' + ars(tot('sabado')) + ' &nbsp;|&nbsp; <b>Feriados:</b> ' + cnt(cn('feriado')) + ' · $ ' + ars(tot('feriado')) + ' &nbsp;|&nbsp; <b>Vacaciones trabajadas:</b> ' + cnt(cn('vacaciones')) + ' · $ ' + ars(tot('vacaciones'))
-        + '<br><b>Total extras de efectivo: $ ' + ars(r.totales.extras) + '</b> (es lo que suma la columna Extras de la Liquidación)'
-        + (r.avisos.filter(x => !/Tango/.test(x)).length ? '<br><span style="color:#8a6a00">' + r.avisos.filter(x => !/Tango/.test(x)).map(esc).join('<br>') + '</span>' : '') + '</div></div>';
-      const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 78, texto: x => ars(f(x) || 0), valor: x => f(x) || 0 });
-      const cn2 = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 66, texto: x => x.cant[t] ? cnt(x.cant[t]) : '0', valor: x => x.cant[t] });
-      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 120, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón') + (f.categoria ? ' · ' + f.categoria : '')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>' },
-        num('base', 'Base', f => f.base, 88), cn2('h', 'Horas\nextra', 'extra50oc'), cn2('s', 'Sába-\ndos', 'sabado'), cn2('fe', 'Feria-\ndos', 'feriado'), cn2('va', 'Vaca-\nciones', 'vacaciones'),
-        num('ih', '$ Horas\nextra', f => imp(f, 'extra50oc')), num('is', '$ Sába-\ndos', f => imp(f, 'sabado')), num('if', '$ Feria-\ndos', f => imp(f, 'feriado')), num('iv', '$ Vaca-\nciones', f => imp(f, 'vacaciones')), num('tot', 'Total\nextras', f => f.extras, 92)];
-      cols.forEach(c => { c.fijo = true; });
-      const sumPie = (rows, k) => ars(rows.reduce((s, f) => s + (cols.find(c => c.k === k).valor(f) || 0), 0));
-      est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-extras-v2', columnas: cols, esc, compacta: true, vacio: 'No hay extras de efectivo cargadas en ' + mmy(est.mes) + '. Se cargan en la solapa «Horas extra y feriados».',
-        pie: rows => cols.map(c => c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : ['h', 's', 'fe', 'va'].includes(c.k) ? cnt(rows.reduce((s, f) => s + f.cant[{ h: 'extra50oc', s: 'sabado', fe: 'feriado', va: 'vacaciones' }[c.k]], 0)) : ['ih', 'is', 'if', 'iv', 'tot'].includes(c.k) ? sumPie(rows, c.k) : '') });
-      est.grid.render(filas);
-      $('lq-tabla2').innerHTML = '<h3 style="margin:0 0 6px;font-size:14px">Detalle por día</h3><div id="lq-det"></div>';
-      const cols2 = [{ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 84, texto: x => fechaCorta(x.fecha), valor: x => x.fecha },
-        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: x => String(x.legajo), valor: x => x.legajo },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 130, texto: x => corto(x.nombre), html: x => '<span title="' + esc(x.nombre + (x.comentario ? ' · ' + x.comentario : '')) + '">' + esc(corto(x.nombre)) + '</span>' },
-        { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 104, texto: x => TIPO_ETQ[x.tipo] },
-        { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 56, texto: x => cnt(x.cantidad), valor: x => x.cantidad },
-        { k: 'imp', titulo: 'Importe', tipo: 'n', min: 92, texto: x => ars(x.importe), valor: x => x.importe },
-        { k: 'estado', titulo: 'Estado', cls: 'izq', min: 76, texto: () => 'Efectivo' }];
-      cols2.forEach(c => { c.fijo = true; });
-      est.grid2 = Tabla.crear({ el: $('lq-det'), id: 'efectivo-extras-det-v1', columnas: cols2, esc, compacta: true, vacio: 'Sin movimientos en el mes.',
-        pie: rows => cols2.map(c => c.k === 'fecha' ? 'TOTAL · ' + rows.length + ' mov.' : c.k === 'imp' ? ars(rows.reduce((s, x) => s + x.importe, 0)) : '') });
-      est.grid2.render(dias);
-    }
-    function exportarExtras() {
-      if (!est.grid) return;
-      const tn = { extra50oc: 'Hs extra', sabado: 'Sábados', feriado: 'Feriados', vacaciones: 'Vacaciones' }, imp = (f, t) => E.importeExtra(t, f.base, f.cant[t], f.bruto);
-      const a1 = [['Legajo', 'Persona', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Vacaciones', '$ Hs extra', '$ Sábados', '$ Feriados', '$ Vacaciones', 'Total extras']].concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.base, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.cant.vacaciones, imp(f, 'extra50oc'), imp(f, 'sabado'), imp(f, 'feriado'), imp(f, 'vacaciones'), f.extras]));
-      const a2 = [['Fecha', 'Legajo', 'Persona', 'Tipo', 'Cantidad', 'Importe', 'Estado', 'Comentario']].concat(est.grid2.filtradas().map(x => [x.fecha, x.legajo, x.nombre, TIPO_ETQ[x.tipo] || tn[x.tipo], x.cantidad, x.importe, x.estado, x.comentario]));
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por persona'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Detalle por día'); XLSX.writeFile(wb, 'extras_efectivo_mensualizados_' + est.mes + '.xlsx');
-    }
     $('lq-xlsx').addEventListener('click', () => {
-      if (modo === 'extras') return exportarExtras();
       if (!est.grid) return;
       const aoa = [['Legajo', 'Persona', 'Categoría', 'Escala de', 'Sueldo escala', 'Copar', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Extras $'].concat(est.res.benCols.map(b => b.nombre + ' $'), ['Beneficios $', 'Bono proyecto $', 'Adelantos $', 'Subtotal', 'Redondeo', 'A pagar', 'Tango', 'Diferencia', 'Estado'])]
         .concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.categoria, f.escalaDesde ? mmy(f.escalaDesde) : '', f.sueldo, f.copar, f.base, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.extras].concat(est.res.benCols.map(b => f.ben[b.id] == null ? '' : f.ben[b.id]), [f.benef, f.bono, f.adelantos, f.subtotal, f.redondeo, f.total, f.tango, f.dif, ESTADOS[f.estado][0]])));
@@ -178,8 +125,8 @@
   const RECUERDO = { tab: null };
   function montar(ctx) {
     const { $main, PERM } = ctx;
-    const TABS = [['copar', 'Coparticipación', () => PERM.ver.has('costos')], ['extras', 'Horas extra y feriados', () => PERM.ver.has('autorizar') || PERM.ver.has('liquidacion')],
-      ['extrasliq', 'Extras a liquidar', () => PERM.ver.has('costos')], ['beneficios', 'Beneficios', () => PERM.ver.has('costos')], ['liquidacion', 'Liquidación', () => PERM.ver.has('costos')]].filter(t => t[2]());
+    const TABS = [['copar', 'Coparticipación', () => PERM.ver.has('costos')], ['extras', 'Extras', () => PERM.ver.has('autorizar') || PERM.ver.has('liquidacion')],
+      ['beneficios', 'Beneficios', () => PERM.ver.has('costos')], ['liquidacion', 'Liquidación', () => PERM.ver.has('costos')]].filter(t => t[2]());
     if (!TABS.length) { $main.innerHTML = '<div class="empty">No tenés permiso para ninguna de las solapas de efectivo de mensualizados. Pedíselo a dirección en el portal.</div>'; return; }
     $main.innerHTML = '<div class="barra" id="em-tabs" style="margin-bottom:8px;position:sticky;top:' + ((document.querySelector('.topbar') || {}).offsetHeight || 0) + 'px;z-index:16;background:var(--bg,#eceae1);padding:4px 0">' + TABS.map(t => '<button type="button" class="btn sec" data-em="' + t[0] + '">' + t[1] + '</button>').join(' ') + '</div><div id="em-cuerpo"></div>';
     function abrir(tab) {
@@ -190,7 +137,6 @@
       if (tab === 'copar') root.RRHHVistaCoparAdmin.montar({ ...c, Copar: ctx.Copar });
       else if (tab === 'extras') root.RRHHVistaExtras.montar({ ...c, Ext: ctx.Ext });
       else if (tab === 'beneficios') root.RRHHVistaBeneficios.montar({ ...c, Ben: ctx.Ben });
-      else if (tab === 'extrasliq') liquidacion(c, 'extras');
       else liquidacion(c);
     }
     document.getElementById('em-tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-em]'); if (b) abrir(b.dataset.em); });

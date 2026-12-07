@@ -1,99 +1,131 @@
 /* ==========================================================================
-   RRHH · pantalla «Extras mensualizados»: horas extra, sábados y feriados de personas que no fichan. Los carga y autoriza a la vez el supervisor (permiso «Autorizar solicitudes» con Editar);
-   RRHH exporta lo autorizado en el formato de novedades de Delta y lo marca como pasado (permiso «Liquidación» con Editar).
-   Se monta con RRHHVistaExtras.montar({ sb, $main, esc, PERM, XLSX, Ext: RRHHExtras, Tabla, titulo }). Necesita sql/rrhh_54_extras_mensualizados.sql.
-   Todo pasa por funciones de la base que validan el permiso: rrhh_extra_personas / listar / cargar / anular / pasar.
+   RRHH · pantalla «Extras» de mensualizados en efectivo: horas extra, sábados, feriados y vacaciones trabajadas de personas que no fichan.
+   Es UNA sola solapa: arriba se carga (legajo, fecha, tipo, cantidad), abajo se ve el mes valorizado por persona y por día. Lo que se ve acá es lo que suma la columna «Extras» de la Liquidación.
+   Los carga y autoriza a la vez el supervisor o RRHH (permiso «Autorizar solicitudes» con Editar). No tiene nada que ver con Delta.
+   Se monta con RRHHVistaExtras.montar({ sb, $main, esc, PERM, XLSX, Ext: RRHHExtras, Efm: RRHHEfectivoMens, Tabla, titulo }). Necesita sql/rrhh_54 (y sql/rrhh_60 para «Vacaciones trabajadas»).
+   Todo pasa por funciones de la base que validan el permiso: rrhh_extra_personas / listar / cargar / anular. Para valorizar hace falta además permiso Ver en «Costos» (escala); sin él no se muestran importes.
    ========================================================================== */
 (function (root) {
   'use strict';
   const DIAS3 = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   const diaC = f => (f ? DIAS3[new Date(f + 'T12:00:00Z').getUTCDay()] + ' ' + f.slice(8, 10) + '/' + f.slice(5, 7) : '');
   const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
-  const hoyIso = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
-  const ESTADO = { autorizada: ['Por pasar', '#ffe0b3', '#8a4a00'], pasada: ['Pasada', '#d6e9f8', '#1d4f7a'], anulada: ['Anulada', '#f8d7d4', '#a5271f'] };
-
-  // Las de efectivo no van a Delta: quedan «Autorizada» y alimentan la liquidación en efectivo
-  const vistaEstado = f => (f.estado !== 'anulada' && root.RRHHExtras && root.RRHHExtras.TIPOS[f.tipo] && root.RRHHExtras.TIPOS[f.tipo].destino === 'efectivo' ? ['Efectivo', '#d9f0de', '#1e6b32'] : ESTADO[f.estado]);
+  const pad = n => String(n).padStart(2, '0');
+  const MESES = ['', 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+  const mmy = p => pad(Number(p.slice(5, 7))) + '/' + p.slice(0, 4);
+  const ars = n => (n == null || !isFinite(n) ? '' : Math.round(n).toLocaleString('es-AR'));
+  const cnt = x => String(Math.round(x * 100) / 100).replace('.', ',');
+  const TIPOS_VISTA = ['extra50oc', 'sabado', 'feriado', 'vacaciones'];       // la «Extra 50% (recibo)» ya no se maneja acá
+  const ETQ = { extra50oc: 'Hora extra 50%', sabado: 'Sábado', feriado: 'Feriado', vacaciones: 'Vacaciones trabajadas' };
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, X = ctx.Ext || root.RRHHExtras;
-    titulo('Extras mensualizados', 'Horas extra, sábados y feriados de quienes no fichan: los carga el supervisor');
+    const { sb, $main, esc, PERM, XLSX, Tabla, titulo } = ctx, X = ctx.Ext || root.RRHHExtras, E = ctx.Efm || root.RRHHEfectivoMens;
+    titulo('Efectivo mensualizados', 'Extras: horas extra, sábados, feriados y vacaciones trabajadas de quienes no fichan (alimentan la columna Extras de la Liquidación)');
     if (!(PERM.ver.has('autorizar') || PERM.ver.has('liquidacion'))) { $main.innerHTML = '<div class="empty">Para ver las extras hace falta permiso de <b>Ver</b> en «Autorizar solicitudes» o en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
-    const puedeCargar = PERM.editar.has('autorizar'), puedePasar = PERM.editar.has('liquidacion'), $ = id => document.getElementById(id);
-    const est = { filas: [], personas: [], solo: 'todas', grid: null, cols: null, val: null };
+    const puedeCargar = PERM.editar.has('autorizar'), $ = id => document.getElementById(id);
+    const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
+    const est = { filas: [], personas: [], mes: mesHoy, val: null, gPers: null, gDet: null };
     $main.innerHTML = (puedeCargar ? '<div class="card"><div class="card-b"><div class="barra" style="flex-wrap:wrap;gap:8px">'
         + '<label>Persona <input id="ex-per" list="ex-lista" placeholder="legajo o apellido" style="min-width:190px" autocomplete="off"></label><datalist id="ex-lista"></datalist>'
         + '<label>Fecha <input type="date" id="ex-fecha"></label>'
-        + '<label>Tipo <select id="ex-tipo">' + Object.keys(X.TIPOS).map(k => '<option value="' + k + '">' + esc(X.TIPOS[k].etq) + '</option>').join('') + '</select></label>'
+        + '<label>Tipo <select id="ex-tipo">' + TIPOS_VISTA.map(k => '<option value="' + k + '">' + esc(ETQ[k]) + '</option>').join('') + '</select></label>'
         + '<label><span id="ex-uni">Horas</span> <input type="number" id="ex-cant" min="0.25" max="24" step="0.25" style="width:80px"></label>'
         + '<label>Comentario <input id="ex-com" maxlength="200" placeholder="tarea, obra (opcional)" style="min-width:180px"></label>'
         + '<button type="button" class="btn" id="ex-cargar">Cargar y autorizar</button></div>'
-        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada. Sábado, feriado y vacaciones trabajadas se cargan por día; los de efectivo (extra en efectivo, sábado, feriado, vacaciones trabajadas) no van a Delta y se valorizan acá (Importe). «Vacaciones trabajadas» es un caso no habitual: se paga el día además de las vacaciones. No hay topes de horas. Un mismo legajo, día y tipo no se puede cargar dos veces.</p></div></div>' : '')
-      + '<div class="barra"><button type="button" class="btn sec" data-f="pendiente">Por pasar a Delta</button> <button type="button" class="btn" data-f="todas">Todas (últimos 90 días)</button><span class="sp"></span>'
-      + (puedePasar ? '<button type="button" class="btn sec" id="ex-pasar">Marcar como pasadas</button> ' : '') + '<button type="button" class="btn sec" id="ex-delta">Exportar para Delta</button> <button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
-      + '<div class="est" id="ex-msg" style="margin:8px 0"></div><div id="ex-res" class="nota" style="margin:0 0 6px"></div><div id="ex-tabla"></div>'
-      + '<p class="nota" style="margin-top:8px"><b>Extra 50% (recibo)</b> va a Delta: queda «Por pasar» hasta que RRHH la carga (código HRSEX1 de 4H) y la marca como <b>Pasada</b>. '
-      + '<b>Extra 50% (efectivo), sábado y feriado</b> se pagan en efectivo: NO van a Delta, quedan en estado «Efectivo» y alimentan la solapa «Liquidación». '
-      + '«Exportar para Delta» y «Marcar como pasadas» actúan sobre las «Por pasar» que estén a la vista (filtros incluidos). Para anular una carga ya pasada hay que corregirla en Delta.</p>';
+        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada y se valoriza abajo. Sábado y feriado: 1 día. «Vacaciones trabajadas» es un caso no habitual (se paga el día además de las vacaciones), lo carga RRHH o un supervisor. Un mismo legajo, día y tipo no se puede cargar dos veces. El domingo todavía no está definido.</p></div></div>' : '')
+      + '<div class="barra"><label>Mes <select id="ex-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
+      + '<div class="est" id="ex-msg" style="margin:8px 0"></div><div id="ex-res"></div>'
+      + '<h3 style="margin:10px 0 6px;font-size:14px">Por persona</h3><div id="ex-pers" class="es-centro"></div>'
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Detalle por día</h3><div id="ex-tabla" class="es-centro"></div>'
+      + '<p class="nota" style="margin-top:8px"><b>Importe</b> = base × factor × cantidad: hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día · vacaciones trabajadas = bruto de recibo ÷ 25 por día (sin el copar; deducida de 3 liquidaciones de Tango, verificala con RRHH). '
+      + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar. Los importes se ven con permiso «Costos». Para corregir una carga, anulala (con motivo) y volvela a cargar.</p>';
     const msg = (t, c) => { const e = $('ex-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
-    const aOnce = () => est.grid ? est.grid.filtradas().filter(X.porPasar) : [];
+    async function pg(tabla, cols, ord, fil) { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; }
 
     async function cargar() {
       msg('Cargando…');
-      const r = await sb.rpc('rrhh_extra_listar', { p_dias: 90 });
+      const r = await sb.rpc('rrhh_extra_listar', { p_dias: 400 });
       if (r.error) { msg('No pude leer las extras: ' + r.error.message + ' (¿ya se corrió sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
-      est.filas = r.data || []; msg(''); await cargarValores(); pintar();
+      est.filas = (r.data || []).filter(f => TIPOS_VISTA.includes(f.tipo) && f.estado !== 'anulada');
+      await cargarValores();
+      const meses = [...new Set([...est.filas.map(f => String(f.fecha).slice(0, 7)), mesHoy])].sort().reverse();
+      if (!meses.includes(est.mes)) est.mes = meses[0];
+      $('ex-mes').innerHTML = meses.map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
+      msg(''); pintar();
     }
-    // Para valorizar las de efectivo hace falta la escala (permiso «Costos»); sin permiso o sin datos, la columna Importe no se muestra
+    // Para valorizar hace falta la escala (permiso «Costos»); sin permiso o sin datos no se muestran importes
     async function cargarValores() {
-      est.val = null; const E = ctx.Efm || root.RRHHEfectivoMens; if (!E || !PERM.ver.has('costos')) return;
+      est.val = null; if (!E || !PERM.ver.has('costos')) return;
       try {
-        const pg = async (tabla, cols, ord, fil) => { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; };
-        let emp; try { emp = await pg('rrhh_empleados', 'legajo,categoria_escala,categoria_recibo', ['legajo']); } catch (e) { emp = await pg('rrhh_empleados', 'legajo,categoria_escala', ['legajo']); }
-        const esc = await pg('rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
-        est.val = { E, cat: new Map(emp.map(e => [Number(e.legajo), e.categoria_escala || e.categoria_recibo || ''])), esc };
+        let emp; try { emp = await pg('rrhh_empleados', 'legajo,categoria_escala,categoria_recibo,tipo_pago', ['legajo']); } catch (e) { try { emp = await pg('rrhh_empleados', 'legajo,categoria_escala,categoria_recibo', ['legajo']); } catch (e2) { emp = await pg('rrhh_empleados', 'legajo,categoria_escala', ['legajo']); } }
+        const esc2 = await pg('rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
+        est.val = { cat: new Map(emp.map(e => [Number(e.legajo), e.categoria_escala || e.categoria_recibo || ''])), esc: esc2, jorn: new Set(emp.filter(e => e.tipo_pago === 'jornalizado').map(e => Number(e.legajo))) };
       } catch (e) { est.val = null; }
     }
-    // importe de una carga de efectivo (null = no se valoriza: va por recibo, está anulada o no hay escala)
-    const importe = f => {
-      const t = X.TIPOS[f.tipo]; if (!est.val || !t || t.destino !== 'efectivo' || f.estado === 'anulada') return null;
-      const e = est.val.E.vigente(est.val.esc, est.val.cat.get(Number(f.legajo)), String(f.fecha).slice(0, 7)); if (!e) return null;
-      const bruto = Number(e.sueldo_recibo || 0) / est.val.E.NETO; return est.val.E.importeExtra(f.tipo, bruto + Number(e.copar || 0), f.cantidad, bruto);
+    // base y bruto de una persona en un mes (null = sin escala)
+    const baseDe = (legajo, periodo) => {
+      if (!est.val) return null; const e = E.vigente(est.val.esc, est.val.cat.get(Number(legajo)), periodo); if (!e) return null;
+      const bruto = Math.round(Number(e.sueldo_recibo || 0) / E.NETO * 100) / 100; return { bruto, base: Math.round((bruto + Number(e.copar || 0)) * 100) / 100 };
     };
-    async function cargarPersonas() {
-      if (!puedeCargar) return;
-      const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
-      est.personas = r.data || []; $('ex-lista').innerHTML = est.personas.map(p => '<option value="' + esc(p.legajo + ' · ' + p.nombre) + '"></option>').join('');
+    const importe = f => { const b = baseDe(f.legajo, String(f.fecha).slice(0, 7)); return b ? E.importeExtra(f.tipo, b.base, f.cantidad, b.bruto) : null; };
+
+    // los jornalizados (sin escala administrativa) no van acá: se liquidan con jornales
+    function filasMes() { return est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val && est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.legajo - b.legajo); }
+    function porPersona(rows) {
+      const m = new Map();
+      for (const f of rows) {
+        const l = Number(f.legajo), o = m.get(l) || { legajo: l, nombre: f.persona || '', base: null, cant: { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 }, imp: { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 }, sinEscala: false };
+        o.cant[f.tipo] += Number(f.cantidad); const i = importe(f); if (i == null) { if (est.val) o.sinEscala = true; } else o.imp[f.tipo] += i;
+        const b = baseDe(l, est.mes); o.base = b ? b.base : null; m.set(l, o);
+      }
+      return [...m.values()].sort((a, b) => a.legajo - b.legajo).map(o => ({ ...o, total: Math.round(TIPOS_VISTA.reduce((s, t) => s + o.imp[t], 0) * 100) / 100 }));
     }
     function pintar() {
-      document.querySelectorAll('[data-f]').forEach(b => b.classList.toggle('sec', b.dataset.f !== est.solo));
-      const filas = est.solo === 'pendiente' ? est.filas.filter(X.porPasar) : est.filas;
-      const cols = [];
-      if (puedeCargar) cols.push({ k: 'acc', titulo: '', fijo: true, min: 62, anchoMin: 62, sticky: true, texto: () => '', html: f => (f.estado === 'autorizada' ? '<button type="button" class="btn sec" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' : '') });
-      cols.push({ k: 'legajo', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, fijo: true, min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, fijo: true, min: 112, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc((f.persona || '') + (f.cargado_por ? ' · cargó ' + f.cargado_por : '')) + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>', valor: f => f.persona },
-        { k: 'fecha', titulo: 'Fecha', cls: 'izq', fijo: true, min: 70, texto: f => diaC(f.fecha), valor: f => f.fecha },
-        { k: 'tipo', titulo: 'Tipo', cls: 'izq', fijo: true, min: 108, texto: f => (X.TIPOS[f.tipo] ? X.TIPOS[f.tipo].etq : f.tipo) },
-        { k: 'cantidad', titulo: 'Cant.', tipo: 'n', fijo: true, min: 46, texto: f => String(Number(f.cantidad)).replace('.', ','), valor: f => Number(f.cantidad) },
-        ...(est.val ? [{ k: 'importe', titulo: 'Importe', tipo: 'n', fijo: true, min: 82, texto: f => (importe(f) == null ? '' : Math.round(importe(f)).toLocaleString('es-AR')), valor: f => importe(f) || 0 }] : []),
-        { k: 'estado', titulo: 'Estado', cls: 'izq', fijo: true, min: 64, texto: f => vistaEstado(f)[0], html: f => { const e = vistaEstado(f); return '<span style="background:' + e[1] + ';color:' + e[2] + ';padding:1px 6px;border-radius:4px;font-weight:600"' + (f.motivo_anulada ? ' title="' + esc(f.motivo_anulada) + '"' : '') + '>' + esc(e[0]) + '</span>'; } },
-        { k: 'com', titulo: 'Coment.', cls: 'izq', fijo: true, min: 40, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
-      est.cols = cols;
-      est.grid = Tabla.crear({ el: $('ex-tabla'), id: 'extras-v2', columnas: cols, esc, compacta: true, vacio: est.solo === 'pendiente' ? 'No hay extras por pasar a Delta (lo de efectivo está en «Todas»).' : 'No hay extras cargadas en los últimos 90 días.',
-        pie: rows => cols.map((c, i) => (c.k === 'persona' ? 'TOTAL · ' + rows.length : c.k === 'cantidad' ? String(Math.round(rows.reduce((s, f) => s + Number(f.cantidad), 0) * 100) / 100).replace('.', ',') : c.k === 'importe' ? Math.round(rows.reduce((s, f) => s + (importe(f) || 0), 0)).toLocaleString('es-AR') : '')) });
-      est.grid.render(filas);
-      const p = X.pendientes(est.filas), txt = emp => (p[emp].cargas ? p[emp].cargas + ' carga(s): ' + Object.entries(p[emp].porCodigo).map(([c, v]) => c + ' ' + String(v).replace('.', ',')).join(' · ') : 'nada');
-      $('ex-res').innerHTML = '<b>Por pasar a Delta</b> (solo lo que va por recibo): ' + esc(txt('4H')) + '. Lo de efectivo no va a Delta: va a la solapa «Liquidación».';
+      const rows = filasMes(), pers = porPersona(rows), val = !!est.val;
+      const tot = t => pers.reduce((s, p) => s + p.imp[t], 0), cn = t => pers.reduce((s, p) => s + p.cant[t], 0), totalGral = pers.reduce((s, p) => s + p.total, 0), sinEsc = pers.filter(p => p.sinEscala);
+      $('ex-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + pers.length + ' persona(s) · ' + rows.length + ' carga(s)<br>'
+        + TIPOS_VISTA.map(t => '<b>' + esc(ETQ[t]) + ':</b> ' + cnt(cn(t)) + (t === 'extra50oc' ? ' h' : ' día(s)') + (val ? ' · $ ' + ars(tot(t)) : '')).join(' &nbsp;|&nbsp; ')
+        + (val ? '<br><b>Total extras de efectivo: $ ' + ars(totalGral) + '</b> (es lo que suma la columna Extras de la Liquidación)' : '<br><span style="color:#8a6a00">Sin permiso «Costos» o sin escala cargada: se ven las cantidades, no los importes.</span>')
+        + (sinEsc.length ? '<br><span style="color:#8a6a00">Sin escala salarial (importe $ 0): ' + sinEsc.map(p => esc(corto(p.nombre) || p.legajo)).join(', ') + '.</span>' : '') + '</div></div>';
+      const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 78, texto: x => ars(f(x) || 0), valor: x => f(x) || 0 });
+      const cn2 = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 66, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
+      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 44, texto: p => String(p.legajo), valor: p => p.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 120, texto: p => corto(p.nombre) || '(sin padrón)', html: p => '<span title="' + esc(p.legajo + ' · ' + (p.nombre || '')) + '">' + esc(corto(p.nombre) || '(sin padrón)') + '</span>' },
+        ...(val ? [num('base', 'Base', p => p.base, 88)] : []), cn2('h', 'Horas\nextra', 'extra50oc'), cn2('s', 'Sába-\ndos', 'sabado'), cn2('fe', 'Feria-\ndos', 'feriado'), cn2('va', 'Vaca-\nciones', 'vacaciones'),
+        ...(val ? [num('ih', '$ Horas\nextra', p => p.imp.extra50oc), num('is', '$ Sába-\ndos', p => p.imp.sabado), num('if', '$ Feria-\ndos', p => p.imp.feriado), num('iv', '$ Vaca-\nciones', p => p.imp.vacaciones), num('tot', 'Total\nextras', p => p.total, 92)] : [])];
+      cols.forEach(c => { c.fijo = true; });
+      const MAPA = { h: 'extra50oc', s: 'sabado', fe: 'feriado', va: 'vacaciones' }, IMAPA = { ih: 'extra50oc', is: 'sabado', if: 'feriado', iv: 'vacaciones' };
+      est.gPers = Tabla.crear({ el: $('ex-pers'), id: 'extras-pers-v1', columnas: cols, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+        pie: r => cols.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' pers.' : MAPA[c.k] ? cnt(r.reduce((s, p) => s + p.cant[MAPA[c.k]], 0)) : IMAPA[c.k] ? ars(r.reduce((s, p) => s + p.imp[IMAPA[c.k]], 0)) : c.k === 'tot' ? ars(r.reduce((s, p) => s + p.total, 0)) : '') });
+      est.gPers.render(pers);
+      const cols2 = [];
+      if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 62, anchoMin: 62, sticky: true, texto: () => '', html: f => '<button type="button" class="btn sec" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
+      cols2.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(String(f.fecha).slice(0, 10)), valor: f => String(f.fecha) },
+        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc((f.persona || '') + (f.cargado_por ? ' · cargó ' + f.cargado_por : '')) + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>' },
+        { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 130, texto: f => ETQ[f.tipo] },
+        { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 52, texto: f => cnt(Number(f.cantidad)), valor: f => Number(f.cantidad) },
+        ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 88, texto: f => (importe(f) == null ? '' : ars(importe(f))), valor: f => importe(f) || 0 }] : []),
+        { k: 'com', titulo: 'Coment.', cls: 'izq', min: 56, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
+      cols2.forEach(c => { c.fijo = true; });
+      est.gDet = Tabla.crear({ el: $('ex-tabla'), id: 'extras-det-v1', columnas: cols2, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+        pie: r => cols2.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' carga(s)' : c.k === 'imp' ? ars(r.reduce((s, f) => s + (importe(f) || 0), 0)) : '') });
+      est.gDet.render(rows);
     }
 
     $main.addEventListener('click', async ev => {
-      const f = ev.target.closest('[data-f]'); if (f) { est.solo = f.dataset.f; pintar(); return; }
       const a = ev.target.closest('[data-anular]'); if (!a) return;
       const motivo = prompt('Motivo de la anulación (obligatorio):'); if (motivo == null) return;
       const r = await sb.rpc('rrhh_extra_anular', { p_id: a.dataset.anular, p_motivo: motivo });
       if (r.error) { msg('No se pudo anular: ' + r.error.message, 'mal'); return; }
       await cargar(); msg('Carga anulada.', 'ok');
     });
+    $('ex-mes').addEventListener('change', ev => { est.mes = ev.target.value; pintar(); });
+    async function cargarPersonas() {
+      if (!puedeCargar) return;
+      const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
+      est.personas = r.data || []; $('ex-lista').innerHTML = est.personas.map(p => '<option value="' + esc(p.legajo + ' · ' + p.nombre) + '"></option>').join('');
+    }
     if (puedeCargar) {
       const ajustarTipo = () => { const t = X.TIPOS[$('ex-tipo').value]; $('ex-uni').textContent = t.unidad === 'DIA' ? 'Días' : 'Horas'; if (t.cantidad) $('ex-cant').value = t.cantidad; else if ($('ex-cant').value === '1' && t.unidad === 'HS') $('ex-cant').value = ''; };
       $('ex-tipo').addEventListener('change', ajustarTipo); ajustarTipo();
@@ -105,30 +137,17 @@
         const b = $('ex-cargar'); b.disabled = true; msg('Cargando…');
         const r = await sb.rpc('rrhh_extra_cargar', { p_legajo: f.legajo, p_fecha: f.fecha, p_tipo: f.tipo, p_cantidad: Number(String(f.cantidad).replace(',', '.')), p_comentario: f.comentario || null });
         b.disabled = false;
-        if (r.error) { msg('No se pudo cargar: ' + r.error.message, 'mal'); return; }
+        if (r.error) { msg('No se pudo cargar: ' + r.error.message + (f.tipo === 'vacaciones' ? ' (¿ya corriste sql/rrhh_60_extras_vacaciones_trabajadas.sql?)' : ''), 'mal'); return; }
+        est.mes = f.fecha.slice(0, 7);
         $('ex-fecha').value = ''; $('ex-com').value = ''; if (!X.TIPOS[f.tipo].cantidad) $('ex-cant').value = '';
-        await cargar(); msg('Cargada y autorizada: legajo ' + f.legajo + ' · ' + diaC(f.fecha) + ' · ' + X.TIPOS[f.tipo].etq + '.', 'ok');
+        await cargar(); msg('Cargada y autorizada: legajo ' + f.legajo + ' · ' + diaC(f.fecha) + ' · ' + ETQ[f.tipo] + '.', 'ok');
       });
     }
-    if (puedePasar) $('ex-pasar').addEventListener('click', async () => {
-      const ids = aOnce().map(f => f.id); if (!ids.length) { msg('No hay extras «Por pasar» a la vista.', 'warn'); return; }
-      if (!confirm('¿Marcar como pasadas a Delta ' + ids.length + ' carga(s)? Hacelo después de cargarlas en Delta.')) return;
-      const r = await sb.rpc('rrhh_extra_pasar', { p_ids: ids, p_pasada: true });
-      if (r.error) { msg('No se pudo marcar: ' + r.error.message, 'mal'); return; }
-      await cargar(); msg(r.data + ' carga(s) marcadas como pasadas.', 'ok');
-    });
-    $('ex-delta').addEventListener('click', () => {
-      const d = X.paraDelta(aOnce()), n = d['4H'].length;
-      if (!n) { msg('No hay extras «Por pasar» a la vista para exportar.', 'warn'); return; }
-      const wb = XLSX.utils.book_new(), enc = ['Fecha', 'Número de legajo', 'Código de novedad', 'Cantidad', 'Valor', 'Observaciones'];
-      for (const emp of ['4H']) if (d[emp].length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([enc].concat(d[emp].map(f => [f.fecha.split('-').reverse().join('/'), f.legajo, f.codigo, f.cantidad, f.valor, f.observaciones]))), emp === '4H' ? 'Novedades 4H' : 'Novedades 4H OC');
-      XLSX.writeFile(wb, 'extras_para_delta_' + hoyIso() + '.xlsx');
-      msg(n + ' renglón(es) exportados (por recibo, 4H). Cargalos en Delta y después tocá «Marcar como pasadas».', 'ok');
-    });
     $('ex-xlsx').addEventListener('click', () => {
-      if (!est.grid) return;
-      const aoa = [['Legajo', 'Persona', 'Fecha', 'Tipo', 'Código', 'Cantidad', 'Estado', 'Comentario', 'Cargó']].concat(est.grid.filtradas().map(f => { const t = X.TIPOS[f.tipo] || {}; return [f.legajo, f.persona, f.fecha, t.etq || f.tipo, t.codigo || '', Number(f.cantidad), vistaEstado(f)[0], f.comentario || '', f.cargado_por || '']; }));
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Extras'); XLSX.writeFile(wb, 'extras_mensualizados.xlsx');
+      if (!est.gPers) return;
+      const a1 = [['Legajo', 'Persona', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Vacaciones', '$ Hs extra', '$ Sábados', '$ Feriados', '$ Vacaciones', 'Total extras']].concat(est.gPers.filtradas().map(p => [p.legajo, p.nombre, p.base, p.cant.extra50oc, p.cant.sabado, p.cant.feriado, p.cant.vacaciones, p.imp.extra50oc, p.imp.sabado, p.imp.feriado, p.imp.vacaciones, p.total]));
+      const a2 = [['Fecha', 'Legajo', 'Persona', 'Tipo', 'Cantidad', 'Importe', 'Comentario', 'Cargó']].concat(est.gDet.filtradas().map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.comentario || '', f.cargado_por || '']));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por persona'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Detalle por día'); XLSX.writeFile(wb, 'extras_efectivo_' + est.mes + '.xlsx');
     });
     await cargarPersonas(); await cargar();
   }
