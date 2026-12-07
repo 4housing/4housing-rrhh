@@ -28,7 +28,7 @@
       + '<div class="est" id="be-msg" style="margin:8px 0"></div><div id="be-vals"></div>'
       + (puede ? '<div class="barra" style="margin:6px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="-1">Se descuenta a la persona</option><option value="1">Es a favor de la persona</option></select> <select id="be-nuevo-m"><option value="uniforme">Mismo valor para todos</option><option value="individual">Importe por persona</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>' : '')
       + '<div id="be-tabla"></div>'
-      + '<p class="nota"><b>Mismo valor para todos</b> (Combo Hogar): un valor por mes y una casilla «Usa» por persona; «Bonificado» = lo usa pero no lo paga. <b>Importe por persona</b> (cochera): cada uno tiene su importe, que se sugiere con el último que tuvo y se puede cambiar. '
+      + '<p class="nota"><b>Mismo valor para todos</b> (Combo Hogar): un valor por mes y una casilla «Usa» por persona; «Bonificado» = lo usa pero no lo paga. <b>Importe por persona</b> (cochera, combustible): son pagos a la persona, se cargan a mano (no hay valor fijo ni bonificación): tildá a la persona y escribí su importe; se sugiere el último que tuvo. '
       + '<b>Se descuenta</b> resta del valor a pagar de la persona (copar o bonos); <b>a favor</b> suma. '
       + 'Un mes sin guardar muestra como propuesta lo del último mes guardado: hay que tocar «Guardar mes» para que valga. El impacto es solo informativo: todavía no se descuenta solo en las otras pantallas.</p>';
     const msg = (t, c) => { const e = $('be-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
@@ -43,9 +43,9 @@
     async function cargar() {
       msg('Cargando…');
       try {
-        est.beneficios = await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,activo,orden', ['orden', 'id']);
+        est.beneficios = await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']);
         est.valores = await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor', ['periodo', 'beneficio_id']);
-        est.usos = await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo', ['periodo', 'beneficio_id', 'legajo']);
+        est.usos = await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado', ['periodo', 'beneficio_id', 'legajo']);
         est.emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo', ['legajo']);
       } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql?)', 'mal'); return; }
       pintarMeses(); recalcular(); marcarSucio(false); msg('');
@@ -55,8 +55,8 @@
     function pintarValores() {
       const r = est.res;
       $('be-vals').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:2.1"><b>' + mmy(est.mes) + '</b>'
-        + (r.beneficios.length ? r.beneficios.map(b => '<br><b>' + esc(b.nombre) + '</b> <span style="color:#5f6368">(' + (b.signo < 0 ? 'se descuenta' : 'a favor') + ' · ' + (b.modo === 'individual' ? 'importe por persona' : 'mismo valor para todos') + ')</span>'
-          + (b.modo === 'individual' ? '' : ' $ <input type="number" min="0" step="0.01" data-bv="' + b.id + '" value="' + b.valor + '" style="width:110px"' + (puede ? '' : ' disabled') + '>')
+        + (r.beneficios.length ? r.beneficios.map(b => '<br><b>' + esc(b.nombre) + '</b> <span style="color:#5f6368">(' + (b.signo < 0 ? 'se descuenta' : 'se paga a la persona') + ' · ' + (b.modo === 'individual' ? 'se carga a mano, importe por persona' : 'mismo valor para todos, algunos bonificados') + ')</span>'
+          + (b.modo === 'individual' ? '' : ' <b>Valor del mes $</b> <input type="number" min="0" step="0.01" data-bv="' + b.id + '" value="' + (b.valor || '') + '" placeholder="0,00" style="width:120px;border:2px solid #1a73e8;border-radius:4px;padding:3px 6px;background:#fff"' + (puede ? '' : ' disabled') + '>')
           + (puede ? ' <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="1">Tildar a los filtrados</button> <button type="button" class="btn sec" data-bt="' + b.id + '" data-v="0">Quitar a los filtrados</button>' : '')
           + ' · total $ ' + ars(r.totales.porBeneficio[b.id])
           + (b.guardado ? '' : ' <span style="color:#a15c00" title="' + esc(b.base ? 'Propuesta con lo de ' + mmy(b.base) : 'No hay nada de ningún mes anterior') + '">● sin guardar</span>')).join('') : ' · No hay beneficios cargados.')
@@ -71,7 +71,7 @@
         cols.push({ k: 'b' + b.id, titulo: b.nombre.replace(/ /, '\n') + '\nusa', cls: 'izq', min: 62, texto: f => (f.marcas[b.id] ? 'Sí' : 'No'), valor: f => (f.marcas[b.id] ? 1 : 0),
           html: f => '<input type="checkbox" data-bf="' + b.id + '" data-l="' + f.legajo + '"' + (f.marcas[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="' + esc(b.nombre) + '">' });
         if (b.modo === 'individual') cols.push({ k: 'i' + b.id, titulo: b.nombre.replace(/ /, '\n') + '\n$', tipo: 'n', min: 98, texto: f => (f.marcas[b.id] ? ars(f.importes[b.id]) : ''), valor: f => (f.marcas[b.id] ? f.importes[b.id] : null),
-          html: f => (f.marcas[b.id] ? '<input type="number" min="0" step="0.01" data-bi="' + b.id + '" data-l="' + f.legajo + '" value="' + f.importes[b.id] + '" style="width:86px;text-align:right"' + (puede ? '' : ' disabled') + '>' : '') });
+          html: f => (f.marcas[b.id] ? '<input type="number" min="0" step="0.01" data-bi="' + b.id + '" data-l="' + f.legajo + '" value="' + (f.importes[b.id] || '') + '" placeholder="importe" style="width:92px;text-align:right;border:2px solid #1a73e8;border-radius:4px;padding:2px 4px;background:#fff"' + (puede ? '' : ' disabled') + '>' : '') });
         else cols.push({ k: 'g' + b.id, titulo: 'Boni-\nficado', cls: 'izq', min: 56, texto: f => (f.marcas[b.id] ? (f.bonif[b.id] ? 'Sí' : 'No') : ''), valor: f => (f.bonif[b.id] ? 1 : 0),
           html: f => '<input type="checkbox" data-bb="' + b.id + '" data-l="' + f.legajo + '"' + (f.bonif[b.id] ? ' checked' : '') + (puede ? '' : ' disabled') + ' title="Bonificado: lo usa y no lo paga">' });
       }
