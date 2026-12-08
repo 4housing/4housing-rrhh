@@ -82,6 +82,8 @@
         const emp = est.emp.filter(e => !fuera.has(Number(e.legajo)));
         for (const m of [benef, benefDet, tango]) if (m) for (const l of [...m.keys()]) if (fuera.has(Number(l))) m.delete(l);
         const extras = est.extras.filter(x => !fuera.has(Number(x.legajo)));
+        const pendExtras = extras.filter(x => x.estado === 'pendiente' && String(x.fecha).slice(0, 7) === est.mes).length;
+        if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
         est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, benef, benefDet, bonos: est.bonos || null, tango });
         est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre }));
