@@ -3,6 +3,7 @@
    · signo: -1 = se le descuenta a la persona del efectivo (Combo Hogar) · +1 = es a su favor (cochera).
    · modo 'uniforme': un valor por mes igual para todos; la persona puede estar «bonificada» (lo usa y no lo paga → aporta 0).
      modo 'individual': el importe es distinto por persona y por mes (cochera: depende de la zona donde vive).
+     modo 'sac': no se carga ningún importe: RRHH solo tilda a quién le corresponde y el importe es el 50% de la coparticipación de esa persona en el mes que se liquida (SAC_PCT × copar).
    · Un mes «guardado» es el que tiene fila de valor. Un mes sin guardar muestra como propuesta lo del último mes guardado anterior
      (valor, quiénes lo usan, bonificados e importes individuales); hay que guardarlo para que valga.
    · Impacto de la persona = suma de los aportes de sus beneficios. Negativo = se le descuenta del valor a pagar (copar o bonos).
@@ -14,6 +15,8 @@
   'use strict';
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round(n * 100) / 100;
+  const SAC_PCT = 0.5;                                                 // SAC = 50% de la coparticipación del mes
+  const MODOS = ['uniforme', 'individual', 'sac'];
 
   /** Último mes guardado de un beneficio que no es posterior a `periodo` → 'AAAA-MM' o null. */
   function mesBase(valores, benId, periodo) {
@@ -24,6 +27,7 @@
   /** Lo que aporta una persona por un beneficio (con signo). b: {id,signo,modo,valor}; fila: {marcas,bonif,importes}. */
   function aporte(b, f) {
     if (!f.marcas[b.id]) return 0;
+    if (b.modo === 'sac') return r2(b.signo * SAC_PCT * num(f.copar));
     if (b.modo === 'individual') return r2(b.signo * num(f.importes[b.id]));
     return f.bonif[b.id] ? 0 : r2(b.signo * b.valor);
   }
@@ -37,23 +41,23 @@
   }
 
   /**
-   * o: { periodo, beneficios:[{id,nombre,signo,modo,activo,orden}], valores:[{beneficio_id,periodo,valor}], usos:[{beneficio_id,periodo,legajo,importe,bonificado}], emp:[{legajo,nombre,activo}] }
+   * o: { periodo, beneficios:[{id,nombre,signo,modo,activo,orden}], valores:[{beneficio_id,periodo,valor}], usos:[{beneficio_id,periodo,legajo,importe,bonificado}], emp:[{legajo,nombre,activo}], copar: Map|objeto legajo → copar del mes (para el modo 'sac') }
    * → { beneficios:[{ id,nombre,signo,modo,valor,guardado,base }], filas:[{ legajo,nombre,marcas:{id:bool},bonif:{id:bool},importes:{id:n},impacto }],
    *     totales:{ porBeneficio:{id:importe}, impacto }, avisos:[] }
    */
   function armar(o) {
-    const periodo = o.periodo, avisos = [], valores = o.valores || [];
+    const periodo = o.periodo, avisos = [], valores = o.valores || [], cop = o.copar instanceof Map ? o.copar : new Map(Object.entries(o.copar || {}).map(([k, v]) => [Number(k), v]));
     const bens = (o.beneficios || []).filter(b => b.activo !== false).slice().sort((a, b) => (num(a.orden) - num(b.orden)) || (num(a.id) - num(b.id)));
     const info = bens.map(b => {
       const propio = valores.find(v => Number(v.beneficio_id) === Number(b.id) && v.periodo === periodo);
       const base = propio ? periodo : mesBase(valores, b.id, periodo), v = propio || (base ? valores.find(x => Number(x.beneficio_id) === Number(b.id) && x.periodo === base) : null);
-      return { id: Number(b.id), nombre: b.nombre, signo: Number(b.signo) < 0 ? -1 : 1, modo: b.modo === 'individual' ? 'individual' : 'uniforme', valor: v ? num(v.valor) : 0, guardado: !!propio, base: propio ? null : base };
+      return { id: Number(b.id), nombre: b.nombre, signo: Number(b.signo) < 0 ? -1 : 1, modo: MODOS.includes(b.modo) ? b.modo : 'uniforme', valor: v ? num(v.valor) : 0, guardado: !!propio, base: propio ? null : base };
     });
     const src = new Map(info.map(b => [b.id, new Map((o.usos || []).filter(u => Number(u.beneficio_id) === b.id && u.periodo === (b.guardado ? periodo : b.base)).map(u => [Number(u.legajo), u]))]));
     const pend = info.filter(b => !b.guardado);
     if (pend.length) avisos.push('Sin guardar para ' + periodo + ': ' + pend.map(b => b.nombre + (b.base ? ' (propuesta de ' + b.base + ')' : ' (sin valor anterior)')).join(', ') + '.');
     const fila = (legajo, nombre) => {
-      const f = { legajo, nombre: nombre || '', marcas: {}, bonif: {}, importes: {}, impacto: 0 };
+      const f = { legajo, nombre: nombre || '', copar: num(cop.get(legajo)), marcas: {}, bonif: {}, importes: {}, impacto: 0 };
       for (const b of info) { const u = src.get(b.id).get(legajo); f.marcas[b.id] = !!u; f.bonif[b.id] = !!(u && u.bonificado); f.importes[b.id] = u && u.importe != null ? num(u.importe) : 0; }
       f.impacto = impactoDe(f, info); return f;
     };
@@ -76,10 +80,10 @@
   /** Filas a guardar de un mes: el valor por beneficio (0 en los individuales) y, por persona tildada, su importe o su bonificación. */
   function paraGuardar(res, periodo) {
     return {
-      valores: res.beneficios.map(b => ({ beneficio_id: b.id, periodo, valor: b.modo === 'individual' ? 0 : r2(b.valor) })),
+      valores: res.beneficios.map(b => ({ beneficio_id: b.id, periodo, valor: b.modo !== 'uniforme' ? 0 : r2(b.valor) })),
       usos: res.beneficios.flatMap(b => res.filas.filter(f => f.marcas[b.id]).map(f => ({ beneficio_id: b.id, periodo, legajo: f.legajo,
         importe: b.modo === 'individual' ? r2(num(f.importes[b.id])) : null, bonificado: b.modo === 'uniforme' ? !!f.bonif[b.id] : false })))
     };
   }
-  return { mesBase, aporte, impactoDe, importeSugerido, armar, totalesDe, paraGuardar };
+  return { SAC_PCT, mesBase, aporte, impactoDe, importeSugerido, armar, totalesDe, paraGuardar };
 });

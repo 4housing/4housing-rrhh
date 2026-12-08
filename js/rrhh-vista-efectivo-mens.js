@@ -71,7 +71,7 @@
         const guardados = new Set(est.ben.valores.filter(v => v.periodo === est.mes).map(v => Number(v.beneficio_id)));
         const bens = est.ben.beneficios.filter(b => b.activo !== false && guardados.has(Number(b.id))), faltan = est.ben.beneficios.filter(b => b.activo !== false && !guardados.has(Number(b.id)));
         let benef = new Map(), benefDet = new Map();
-        if (bens.length) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos, emp: est.emp }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const d = {}; for (const b of r.beneficios) if (f.marcas[b.id]) d[b.id] = B.aporte(b, f); if (Object.keys(d).length) benefDet.set(Number(f.legajo), d); } }
+        if (bens.length) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos, emp: est.emp, copar: E.coparMes(est.emp, est.escCat, est.mes) }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const d = {}; for (const b of r.beneficios) if (f.marcas[b.id]) d[b.id] = B.aporte(b, f); if (Object.keys(d).length) benefDet.set(Number(f.legajo), d); } }
         if (faltan.length) avisos.push('Beneficios sin guardar en ' + mmy(est.mes) + ': ' + faltan.map(b => b.nombre).join(', ') + ' (no se cuentan; guardalos en la solapa Beneficios).');
         if (est.extrasError) avisos.push('No pude leer las extras (' + est.extrasError + '): no se cuentan. Hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación».');
         // los jornalizados no van acá (se liquidan con jornales): se sacan salvo que tengan escala administrativa (legajos 1000 a 1003, socios)
