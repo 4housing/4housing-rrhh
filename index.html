@@ -124,7 +124,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 .es-centro .tbl.fija thead th .th-in{justify-content:center;}
 .es-centro .tbl.fija .th-t{text-align:center;}   /* escalas: títulos centrados */
 .es-centro .tbl.fija thead th{text-align:center;}
-.fija-arriba{position:sticky;z-index:15;background:var(--bg);padding:8px 0 6px;margin-bottom:8px;box-shadow:0 1px 0 var(--line);}   /* la barra de arriba queda fija al bajar (js/rrhh-visual-fija.js) */
+.fija-arriba{position:sticky;z-index:15;background:var(--bg);padding:8px 0 6px;margin-bottom:0;border-bottom:8px solid var(--bg);box-shadow:0 1px 0 var(--line);}   /* el aire de abajo es borde del mismo color (no margen) para que no se vea pasar lo que se desplaza entre una barra fija y la siguiente */   /* la barra de arriba queda fija al bajar (js/rrhh-visual-fija.js) */
 .tabla-fija{position:sticky;z-index:6;}   /* la tabla principal queda fija bajo las barras (js/rrhh-visual-fija.js) */
 .tbl.fija td.cen{text-align:center !important;}   /* valores centrados (Bonos de Producción) */
 .tbl.fija th.cen:not(.g) .th-in{justify-content:center;}
