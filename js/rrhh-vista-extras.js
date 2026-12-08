@@ -13,7 +13,8 @@
   const pad = n => String(n).padStart(2, '0');
   const MESES = ['', 'ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const mmy = p => pad(Number(p.slice(5, 7))) + '/' + p.slice(0, 4);
-  const ars = n => (n == null || !isFinite(n) ? '' : Math.round(n).toLocaleString('es-AR'));
+  const ars = n => (n == null || !isFinite(n) ? '' : Number(n).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));   // importe con dos decimales
+  const mon = n => (n == null || !isFinite(n) ? '' : '$ ' + ars(n));                                                                                      // moneda: $ 1.234,56
   const cnt = x => String(Math.round(x * 100) / 100).replace('.', ',');
   const TIPOS_VISTA = ['extra50oc', 'sabado', 'feriado', 'vacaciones'];       // la «Extra 50% (recibo)» ya no se maneja acá
   const ETQ = { extra50oc: 'Hora extra 50%', sabado: 'Sábado', feriado: 'Feriado', vacaciones: 'Vacaciones trabajadas' };
@@ -76,7 +77,7 @@
     const importe = f => { const b = baseDe(f.legajo, String(f.fecha).slice(0, 7)); return b ? E.importeExtra(f.tipo, b.base, f.cantidad, b.bruto) : null; };
 
     // los jornalizados (sin escala administrativa) no van acá: se liquidan con jornales
-    function filasMes() { return est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val && est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.legajo - b.legajo); }
+    function filasMes() { return est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val && est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => a.legajo - b.legajo || String(a.fecha).localeCompare(String(b.fecha))); }
     function porPersona(rows) {
       const m = new Map();
       for (const f of rows) {
@@ -98,16 +99,16 @@
         + TIPOS_VISTA.map(t => '<b>' + esc(ETQ[t]) + ':</b> ' + cnt(cn(t)) + (t === 'extra50oc' ? ' h' : ' día(s)') + (val ? ' · $ ' + ars(tot(t)) : '')).join(' &nbsp;|&nbsp; ')
         + (val ? '<br><b>Total extras de efectivo: $ ' + ars(totalGral) + '</b> (es lo que suma la columna Extras de la Liquidación)' : '<br><span style="color:#8a6a00">Sin permiso «Costos» o sin escala cargada: se ven las cantidades, no los importes.</span>')
         + (sinEsc.length ? '<br><span style="color:#8a6a00">Sin escala salarial (importe $ 0): ' + sinEsc.map(p => esc(corto(p.nombre) || p.legajo)).join(', ') + '.</span>' : '') + '</div></div>';
-      const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 78, texto: x => ars(f(x) || 0), valor: x => f(x) || 0 });
+      const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 102, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 });
       const cn2 = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 66, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 44, texto: p => String(p.legajo), valor: p => p.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 120, texto: p => corto(p.nombre) || '(sin padrón)', html: p => '<span title="' + esc(p.legajo + ' · ' + (p.nombre || '')) + '">' + esc(corto(p.nombre) || '(sin padrón)') + '</span>' },
-        ...(val ? [num('base', 'Base', p => p.base, 88)] : []), cn2('h', 'Horas\nextra', 'extra50oc'), cn2('s', 'Sába-\ndos', 'sabado'), cn2('fe', 'Feria-\ndos', 'feriado'), cn2('va', 'Vaca-\nciones', 'vacaciones'),
-        ...(val ? [num('ih', '$ Horas\nextra', p => p.imp.extra50oc), num('is', '$ Sába-\ndos', p => p.imp.sabado), num('if', '$ Feria-\ndos', p => p.imp.feriado), num('iv', '$ Vaca-\nciones', p => p.imp.vacaciones), num('tot', 'Total\nextras', p => p.total, 92)] : [])];
+        ...(val ? [num('base', 'Base', p => p.base, 104)] : []), cn2('h', 'Horas\nextra', 'extra50oc'), cn2('s', 'Sába-\ndos', 'sabado'), cn2('fe', 'Feria-\ndos', 'feriado'), cn2('va', 'Vaca-\nciones', 'vacaciones'),
+        ...(val ? [num('ih', '$ Horas\nextra', p => p.imp.extra50oc), num('is', '$ Sába-\ndos', p => p.imp.sabado), num('if', '$ Feria-\ndos', p => p.imp.feriado), num('iv', '$ Vaca-\nciones', p => p.imp.vacaciones), num('tot', 'Total\nextras', p => p.total, 112)] : [])];
       cols.forEach(c => { c.fijo = true; });
       const MAPA = { h: 'extra50oc', s: 'sabado', fe: 'feriado', va: 'vacaciones' }, IMAPA = { ih: 'extra50oc', is: 'sabado', if: 'feriado', iv: 'vacaciones' };
-      est.gPers = Tabla.crear({ el: $('ex-pers'), id: 'extras-pers-v1', columnas: cols, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
-        pie: r => cols.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' pers.' : MAPA[c.k] ? cnt(r.reduce((s, p) => s + p.cant[MAPA[c.k]], 0)) : IMAPA[c.k] ? ars(r.reduce((s, p) => s + p.imp[IMAPA[c.k]], 0)) : c.k === 'tot' ? ars(r.reduce((s, p) => s + p.total, 0)) : '') });
+      est.gPers = Tabla.crear({ el: $('ex-pers'), id: 'extras-pers-v2', columnas: cols, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+        pie: r => cols.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' pers.' : MAPA[c.k] ? cnt(r.reduce((s, p) => s + p.cant[MAPA[c.k]], 0)) : IMAPA[c.k] ? mon(r.reduce((s, p) => s + p.imp[IMAPA[c.k]], 0)) : c.k === 'tot' ? mon(r.reduce((s, p) => s + p.total, 0)) : '') });
       est.gPers.render(pers);
       // por día: una fila por fecha y concepto
       const dm = new Map();
@@ -115,26 +116,26 @@
       const dias = [...dm.values()].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.tipo.localeCompare(b.tipo));
       const cd = [{ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 84, texto: d => diaC(d.fecha), valor: d => d.fecha }, { k: 'tipo', titulo: 'Concepto', cls: 'izq', min: 150, texto: d => ETQ[d.tipo] },
         { k: 'np', titulo: 'Perso-\nnas', tipo: 'n', min: 62, texto: d => String(d.pers.size), valor: d => d.pers.size }, { k: 'cant', titulo: 'Cantidad', tipo: 'n', min: 78, texto: d => cnt(d.cant), valor: d => d.cant },
-        ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 92, texto: d => ars(d.imp), valor: d => d.imp }] : [])];
+        ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: d => mon(d.imp), valor: d => d.imp }] : [])];
       cd.forEach(c => { c.fijo = true; });
-      est.gDia = Tabla.crear({ el: $('ex-dia'), id: 'extras-dia-v1', columnas: cd, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
-        pie: r => cd.map(c => c.k === 'fecha' ? 'TOTAL · ' + r.length + ' día(s)' : c.k === 'imp' ? ars(r.reduce((s, d) => s + d.imp, 0)) : c.k === 'np' ? '' : c.k === 'cant' ? cnt(r.reduce((s, d) => s + d.cant, 0)) : '') });
+      est.gDia = Tabla.crear({ el: $('ex-dia'), id: 'extras-dia-v2', columnas: cd, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+        pie: r => cd.map(c => c.k === 'fecha' ? 'TOTAL · ' + r.length + ' día(s)' : c.k === 'imp' ? mon(r.reduce((s, d) => s + d.imp, 0)) : c.k === 'np' ? '' : c.k === 'cant' ? cnt(r.reduce((s, d) => s + d.cant, 0)) : '') });
       est.gDia.render(dias);
     }
     function pintarNovedades() {
       const rows = filasMes(), val = !!est.val;
       const cols2 = [];
-      if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 62, anchoMin: 62, sticky: true, texto: () => '', html: f => '<button type="button" class="btn sec" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
       cols2.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(String(f.fecha).slice(0, 10)), valor: f => String(f.fecha) },
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc((f.persona || '') + (f.cargado_por ? ' · cargó ' + f.cargado_por : '')) + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>' },
         { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 130, texto: f => ETQ[f.tipo] },
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
-        ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 88, texto: f => (importe(f) == null ? '' : ars(importe(f))), valor: f => importe(f) || 0 }] : []),
+        ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 108, texto: f => (importe(f) == null ? '' : mon(importe(f))), valor: f => importe(f) || 0 }] : []),
         { k: 'com', titulo: 'Coment.', cls: 'izq', min: 56, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
+      if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 64, anchoMin: 64, texto: () => '', html: f => '<button type="button" class="btn sec" style="padding:1px 8px;font-size:12px;line-height:1.3;min-height:0;height:auto" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
       cols2.forEach(c => { c.fijo = true; });
-      est.gDet = Tabla.crear({ el: $('ex-tabla'), id: 'extras-det-v1', columnas: cols2, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
-        pie: r => cols2.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' carga(s)' : c.k === 'imp' ? ars(r.reduce((s, f) => s + (importe(f) || 0), 0)) : '') });
+      est.gDet = Tabla.crear({ el: $('ex-tabla'), id: 'extras-det-v2', columnas: cols2, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+        pie: r => cols2.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' carga(s)' : c.k === 'imp' ? mon(r.reduce((s, f) => s + (importe(f) || 0), 0)) : '') });
       est.gDet.render(rows);
     }
 
@@ -149,9 +150,12 @@
     async function cargarPersonas() {
       if (!puedeCargar) return;
       const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
-      est.personas = r.data || []; pintarChk();
+      est.personas = r.data || [];
+      // quien ya egresó no se ofrece para cargar (si no hay permiso para leer las fechas del padrón, se ofrecen todos)
+      try { est.egreso = new Map((await pg('rrhh_empleados', 'legajo,fecha_egreso', ['legajo'])).filter(e => e.fecha_egreso).map(e => [Number(e.legajo), String(e.fecha_egreso).slice(0, 10)])); } catch (e) { est.egreso = null; }
+      pintarChk();
     }
-    const visibles = () => { const q = est.bus.trim().toLowerCase(); return est.personas.filter(p => !q || (p.legajo + ' ' + p.nombre).toLowerCase().includes(q)); };
+    const visibles = () => { const q = est.bus.trim().toLowerCase(), hoyIso = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1) + '-' + pad(hoy.getDate()); return est.personas.filter(p => !(est.egreso && est.egreso.get(Number(p.legajo)) && est.egreso.get(Number(p.legajo)) < hoyIso)).filter(p => !q || (p.legajo + ' ' + p.nombre).toLowerCase().includes(q)).sort((a, b) => Number(a.legajo) - Number(b.legajo)); };
     function pintarChk() {
       if (!puedeCargar) return;
       $('ex-chk').innerHTML = visibles().map(p => '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" data-l="' + p.legajo + '"' + (est.sel.has(Number(p.legajo)) ? ' checked' : '') + '> <span>' + esc(p.legajo + ' · ' + corto(p.nombre)) + '</span></label>').join('') || '<span class="nota">Sin coincidencias.</span>';
