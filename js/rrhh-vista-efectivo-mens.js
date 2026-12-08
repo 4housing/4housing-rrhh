@@ -22,7 +22,7 @@
     }
     return out;
   }
-  const nomCortoBen = n => String(n).replace(/\s+-\s+.*$/, '').replace(/ /, '\n');   // «Viáticos - Transporte Público» → «Viáticos»; «Combo Hogar» → dos líneas
+  const nomCortoBen = n => String(n).replace(/\s+-\s+.*$/, '').replace(/^Monotributo$/, 'Mono-\ntributo').replace(/^Adicionales$/, 'Adicio-\nnales').replace(/ /, '\n');   // «Viáticos - Transporte Público» → «Viáticos»; «Combo Hogar» → dos líneas
   const ESTADOS = { ok: ['Coincide', '#d9f0de', '#1e6b32', 'Igual a lo que liquidó Tango'], dif: ['Difiere', '#fff1c2', '#8a6a00', 'Distinto de lo que liquidó Tango'], sinescala: ['Sin escala', '#f8d7d4', '#a5271f', 'No tiene escala salarial administrativa para su categoría'], sintango: ['Sin Tango', '#eceff1', '#5f6368', 'No hay liquidación de Tango de ese mes para comparar'] };
 
   /* ---------------- solapa «Liquidación» ---------------- */
@@ -33,7 +33,7 @@
     const $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { emp: [], escCat: [], lotes: [], ben: null, extras: [], extrasError: '', mes: mesHoy, res: null, grid: null };
     $main.innerHTML = '<div class="barra"><label>Mes <select id="lq-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="lq-xlsx">Exportar a Excel</button></div>'
-      + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla" class="es-centro"></div>'
+      + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla" class="es-centro lq-compu"></div>'
       + '<p class="nota"><b>A pagar</b> = copar de la escala + extras, sábados y feriados + beneficios (Combo Hogar y adelantos de copar restan; cochera, viáticos, OSDE, monotributo y adicionales suman), redondeado <b>hacia arriba al millar siguiente</b>. '
       + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar de la escala (sin presentismo ni antigüedad). Hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día '
       + '(derivado de liquidaciones de Tango de octubre; si <b>Tango</b> liquidó ese mes se muestra al lado para comparar). Cuenta solo lo cargado como extra de <b>efectivo</b> (no la «Extra 50% (recibo)», que va a Delta) y solo los beneficios del mes <b>guardados</b>. Solo para ver por pantalla.</p>';
@@ -98,20 +98,30 @@
         + '<br><b>Total a pagar en efectivo: $ ' + ars(t.total) + '</b>' + (hayTango ? ' · Tango liquidó: $ ' + ars(t.tango) + ' · Diferencia: $ ' + ars(t.total - t.tango) + ' (coinciden ' + cuenta('ok') + ', difieren ' + cuenta('dif') + ', sin escala ' + cuenta('sinescala') + ')' : '')
         + r.avisos.map(a => '<br><span style="color:#a15c00">⚠ ' + esc(a) + '</span>').join('') + '</div></div>';
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 98, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 });
-      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
-        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 108, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón') + (f.categoria ? ' · ' + f.categoria : '')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre },
-        { k: 'base', titulo: 'Base', tipo: 'n', min: 104, texto: f => mon(f.base), html: f => '<span title="Bruto de recibo $ ' + ars(f.sueldo / E.NETO) + ' (sueldo ' + mon(f.sueldo) + ' ÷ 0,83) + copar $ ' + ars(f.copar) + (f.escalaDesde && f.escalaDesde !== est.mes ? ' · escala de ' + mmy(f.escalaDesde) : '') + '">' + mon(f.base) + '</span>', valor: f => f.base },
-        num('copar', 'Copar', f => f.copar, 104),
-        { k: 'extras', titulo: 'Extras', tipo: 'n', min: 104, texto: f => mon(f.extras), html: f => '<span title="' + esc(E.detalleCant(f.cant)) + '" style="cursor:help">' + mon(f.extras || 0) + '</span>', valor: f => f.extras },
-        ...r.benCols.map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 110)),
-        ...(r.totales.bono ? [num('bono', 'Bono\nproyecto', f => f.bono, 110)] : []),
-        ...(r.totales.adelantos ? [num('adelantos', 'Adelan-\ntos', f => f.adelantos, 110)] : []),
-        { k: 'total', titulo: 'A pagar', tipo: 'n', min: 112, texto: f => mon(f.total), html: f => '<b title="Subtotal $ ' + ars(f.subtotal) + ' + redondeo $ ' + ars(f.redondeo) + '">' + mon(f.total) + '</b>', valor: f => f.total }];
-      if (hayTango) cols.push(num('tango', 'Tango', f => f.tango, 112), num('dif', 'Dife-\nrencia', f => f.dif, 104));
-      cols.push({ k: 'estado', titulo: 'Estado', cls: 'izq', min: 68, texto: f => ESTADOS[f.estado][0], html: f => { const c = ESTADOS[f.estado]; return '<span title="' + esc(c[3]) + '" style="background:' + c[1] + ';color:' + c[2] + ';padding:1px 6px;border-radius:4px;font-weight:600">' + esc(c[0]) + '</span>'; } });
+      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 38, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 100, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón') + (f.categoria ? ' · ' + f.categoria : '')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre },
+        { k: 'base', titulo: 'Base', tipo: 'n', min: 90, texto: f => mon(f.base), html: f => '<span title="Bruto de recibo $ ' + ars(f.sueldo / E.NETO) + ' (sueldo ' + mon(f.sueldo) + ' ÷ 0,83) + copar $ ' + ars(f.copar) + (f.escalaDesde && f.escalaDesde !== est.mes ? ' · escala de ' + mmy(f.escalaDesde) : '') + '">' + mon(f.base) + '</span>', valor: f => f.base },
+        num('copar', 'Copar', f => f.copar, 90),
+        { k: 'extras', titulo: 'Extras', tipo: 'n', min: 90, texto: f => mon(f.extras), html: f => '<span title="' + esc(E.detalleCant(f.cant)) + '" style="cursor:help">' + mon(f.extras || 0) + '</span>', valor: f => f.extras },
+        ...r.benCols.map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 80)),
+        ...(r.totales.bono ? [num('bono', 'Bono\nproyecto', f => f.bono, 80)] : []),
+        ...(r.totales.adelantos ? [num('adelantos', 'Adelan-\ntos', f => f.adelantos, 80)] : []),
+        { k: 'total', titulo: 'A pagar', tipo: 'n', min: 90, texto: f => mon(f.total), html: f => '<b title="Subtotal $ ' + ars(f.subtotal) + ' + redondeo $ ' + ars(f.redondeo) + '">' + mon(f.total) + '</b>', valor: f => f.total }];
+      if (hayTango) cols.push(num('tango', 'Tango', f => f.tango, 90), num('dif', 'Dife-\nrencia', f => f.dif, 90));
+      if (hayTango) cols.push({ k: 'estado', titulo: 'Estado', cls: 'izq', min: 68, texto: f => ESTADOS[f.estado][0], html: f => { const c = ESTADOS[f.estado]; return '<span title="' + esc(c[3]) + '" style="background:' + c[1] + ';color:' + c[2] + ';padding:1px 6px;border-radius:4px;font-weight:600">' + esc(c[0]) + '</span>'; } });
       cols.forEach(c => { c.fijo = true; });
+      // el ancho de cada columna de plata es el de su texto más largo (filas y total) a 11 px, así toda la tabla entra en la pantalla de una compu sin desplazar
+      const cv = document.createElement('canvas').getContext('2d'), fam = getComputedStyle(document.body).fontFamily || 'sans-serif';
+      const tot = { copar: 'copar', extras: 'extras', adelantos: 'adelantos', total: 'total', tango: 'tango', dif: 'dif' };
+      for (const c of cols) {
+        if (c.tipo !== 'n' || c.k === 'leg') continue;
+        const sumaK = c.k[0] === 'b' && c.k !== 'base' ? rows => rows.reduce((a, f) => a + (c.valor(f) || 0), 0) : tot[c.k] ? rows => rows.reduce((a, f) => a + (f[tot[c.k]] || 0), 0) : null;
+        cv.font = '400 11px ' + fam; let w = Math.max(...r.filas.map(f => cv.measureText(c.texto(f)).width), 0);
+        if (sumaK) { cv.font = '700 11px ' + fam; w = Math.max(w, cv.measureText(mon(sumaK(r.filas))).width); }
+        c.min = Math.max(c.min, Math.ceil(w) + 12);
+      }
       const sum = (rows, k) => mon(rows.reduce((s, f) => s + (f[k] || 0), 0));
-      est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-mens-v5', columnas: cols, esc, compacta: true, vacio: 'No hay mensualizados con escala ni movimientos en este mes.',
+      est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-mens-v6', columnas: cols, esc, compacta: true, vacio: 'No hay mensualizados con escala ni movimientos en este mes.',
         pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : ['copar', 'extras', 'adelantos', 'total', 'tango', 'dif'].includes(c.k) ? sum(rows, c.k) : c.k[0] === 'b' && c.k !== 'base' ? mon(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
       est.grid.render(r.filas);
     }
