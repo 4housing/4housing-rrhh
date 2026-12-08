@@ -20,7 +20,7 @@
     return out;
   }
   const ESTADOS = { ok: ['Coincide', '#d9f0de', '#1e6b32', 'Días, horas extra y sábados iguales a lo que liquidó Tango'], dif: ['Difiere', '#fff1c2', '#8a6a00', 'Distinto de lo que liquidó Tango en algún concepto (ver 55011, 55014, 55017)'], sinliq: ['Sin Tango', '#eceff1', '#5f6368', 'Tango no liquidó efectivo a esta persona este mes (o no hay liquidación importada)'], sinescala: ['Sin jornal', '#f8d7d4', '#a5271f', 'No hay jornal: ni propio ni en Escalas › Escala Neuquén'], faltasab: ['Falta sábado', '#f8d7d4', '#a5271f', 'Tiene sábados y no se cargó su importe por sábado (abajo)'] };
-  const num = v => { const n = Number(String(v == null ? '' : v).replace(/\./g, '').replace(',', '.')); return String(v == null ? '' : v).trim() === '' || !Number.isFinite(n) ? null : n; };
+  const num = v => { const t = String(v == null ? '' : v).trim(); if (t === '') return null; const n = t.includes(',') ? Number(t.replace(/\./g, '').replace(',', '.')) : /^\d+\.\d{1,2}$/.test(t) ? Number(t) : Number(t.replace(/\./g, '')); return Number.isFinite(n) ? n : null; };
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, PE = ctx.Persona || root.RRHHPersona, N = ctx.Nqn || root.RRHHEfectivoNqn, puedeEditar = PERM.editar.has('costos');
     if (ctx.titulo) ctx.titulo('Efectivo Oper NQN', 'Efectivo de los jornalizados de Neuquén: días, horas extra y sábados contra lo liquidado por Tango');
@@ -70,17 +70,18 @@
         { k: 'sa', titulo: 'Sáb.', tipo: 'n', min: 38, texto: f => cant(f.sabados), valor: f => f.sabados },
         { k: 'cs', titulo: '$ Sáb.', tipo: 'n', min: 80, texto: f => ars(f.cSab), valor: f => f.cSab },
         { k: 'ap', titulo: 'A pagar', tipo: 'n', min: 96, texto: f => ars(f.aPagar), valor: f => f.aPagar },
-        { k: 'tt', titulo: 'Tango\ntotal', tipo: 'n', min: 96, texto: f => (f.dif == null ? '' : ars(f.tTotal)), html: f => '<span title="' + esc('55011: ' + ars(f.t55011) + ' · 55014: ' + ars(f.t55014) + ' · 55017: ' + ars(f.t55017) + ' · otros: ' + ars(f.tOtros) + (f.tOtrosDet ? ' (' + f.tOtrosDet + ')' : '') + ' · redondeo: ' + ars(f.tRedondeo)) + '" style="cursor:help">' + (f.dif == null ? '' : ars(f.tTotal)) + '</span>', valor: f => f.tTotal },
+        { k: 'gr', titulo: 'Gratif.\nliq. final', tipo: 'n', min: 92, texto: f => ars(f.tGrat), html: f => '<span title="Concepto 55500 de Tango. No se calcula: la regla se define con RRHH." style="cursor:help">' + ars(f.tGrat) + '</span>', valor: f => f.tGrat },
+        { k: 'tt', titulo: 'Tango\ntotal', tipo: 'n', min: 96, texto: f => (f.dif == null ? '' : ars(f.tTotal)), html: f => '<span title="' + esc('55011: ' + ars(f.t55011) + ' · 55014: ' + ars(f.t55014) + ' · 55017: ' + ars(f.t55017) + ' · gratificación: ' + ars(f.tGrat) + ' · otros: ' + ars(f.tOtros) + (f.tOtrosDet ? ' (' + f.tOtrosDet + ')' : '') + ' · redondeo: ' + ars(f.tRedondeo)) + '" style="cursor:help">' + (f.dif == null ? '' : ars(f.tTotal)) + '</span>', valor: f => f.tTotal },
         { k: 'ot', titulo: 'Otros\nTango', tipo: 'n', min: 84, texto: f => ars(f.tOtros), html: f => '<span title="' + esc(f.tOtrosDet || 'sin otros conceptos') + '" style="cursor:help">' + ars(f.tOtros) + '</span>', valor: f => f.tOtros },
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 88, texto: f => (f.dif == null ? '' : ars(f.dif)), valor: f => f.dif || 0 },
         { k: 'est', titulo: 'Estado', cls: 'izq', min: 80, texto: f => ESTADOS[f.estado][0], html: f => '<span title="' + esc(ESTADOS[f.estado][3]) + '" style="background:' + ESTADOS[f.estado][1] + ';color:' + ESTADOS[f.estado][2] + ';padding:1px 6px;border-radius:8px;font-size:11.5px">' + ESTADOS[f.estado][0] + '</span>', valor: f => ESTADOS[f.estado][0] }];
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('nq-tabla'), id: 'efectivo-nqn-v2', columnas: cols, esc, compacta: true, vacio: 'No hay personas del grupo «Operario NQN» activas ni liquidadas en ' + mmy(est.mes) + '. El grupo se asigna en Legajos → Editar o en Categorías.',
-        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.cDias, 0)), '', ars(rows.reduce((s, f) => s + f.cHe, 0)), '', ars(rows.reduce((s, f) => s + f.cSab, 0)), ars(rows.reduce((s, f) => s + f.aPagar, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.tTotal), 0)), ars(rows.reduce((s, f) => s + f.tOtros, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.dif), 0)), ''] });
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.cDias, 0)), '', ars(rows.reduce((s, f) => s + f.cHe, 0)), '', ars(rows.reduce((s, f) => s + f.cSab, 0)), ars(rows.reduce((s, f) => s + f.aPagar, 0)), ars(rows.reduce((s, f) => s + f.tGrat, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.tTotal), 0)), ars(rows.reduce((s, f) => s + f.tOtros, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.dif), 0)), ''] });
       est.grid.render(est.filas);
     }
     function pintarVals() {
-      const dis = puedeEditar ? '' : ' disabled', inp = (k, f, v) => '<input type="text" inputmode="decimal" data-nv="' + k + '" data-leg="' + f.legajo + '" value="' + (v == null ? '' : esc(String(v).replace('.', ','))) + '" style="width:110px;text-align:right"' + dis + '>';
+      const dis = puedeEditar ? '' : ' disabled', inp = (k, f, v) => '<input type="text" inputmode="decimal" data-nv="' + k + '" data-leg="' + f.legajo + '" value="' + (v == null ? '' : esc(ars(Number(v)))) + '" style="width:110px;text-align:right"' + dis + '>';
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 46, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => corto(f.nombre), valor: f => f.nombre },
         { k: 'j', titulo: 'Jornal propio\npor día', cls: 'izq', min: 130, texto: f => { const x = est.fijos.get(f.legajo); return x && x.jornal_dia != null ? ars(x.jornal_dia) : ''; }, html: f => inp('j', f, (est.fijos.get(f.legajo) || {}).jornal_dia), valor: f => ((est.fijos.get(f.legajo) || {}).jornal_dia) || 0 },
         { k: 's', titulo: 'Importe\npor sábado', cls: 'izq', min: 130, texto: f => { const x = est.fijos.get(f.legajo); return x && x.sabado_importe != null ? ars(x.sabado_importe) : ''; }, html: f => inp('s', f, (est.fijos.get(f.legajo) || {}).sabado_importe), valor: f => ((est.fijos.get(f.legajo) || {}).sabado_importe) || 0 },
@@ -101,7 +102,7 @@
     };
     $('nq-xlsx').addEventListener('click', () => {
       if (typeof XLSX === 'undefined' || !est.grid) return;
-      const a = [['Legajo', 'Persona', 'Jornal por día', 'Días', '$ Días', 'Hs extra', '$ Hs extra', 'Sábados', '$ Sábados', 'A pagar', 'Tango 55011', 'Tango 55014', 'Tango 55017', 'Tango otros', 'Tango redondeo', 'Tango total', 'Diferencia', 'Estado']].concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.jornal == null ? '' : f.jornal, f.dias, f.cDias, f.horas, f.cHe, f.sabados, f.cSab, f.aPagar, f.t55011, f.t55014, f.t55017, f.tOtros, f.tRedondeo, f.tTotal, f.dif == null ? '' : f.dif, ESTADOS[f.estado][0]]));
+      const a = [['Legajo', 'Persona', 'Jornal por día', 'Días', '$ Días', 'Hs extra', '$ Hs extra', 'Sábados', '$ Sábados', 'A pagar', 'Tango 55011', 'Tango 55014', 'Tango 55017', 'Tango gratificación 55500', 'Tango otros', 'Tango redondeo', 'Tango total', 'Diferencia', 'Estado']].concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.jornal == null ? '' : f.jornal, f.dias, f.cDias, f.horas, f.cHe, f.sabados, f.cSab, f.aPagar, f.t55011, f.t55014, f.t55017, f.tGrat, f.tOtros, f.tRedondeo, f.tTotal, f.dif == null ? '' : f.dif, ESTADOS[f.estado][0]]));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), 'Efectivo NQN'); XLSX.writeFile(wb, 'efectivo_nqn_' + est.mes + '.xlsx');
     });
     await cargar();

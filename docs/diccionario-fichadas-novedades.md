@@ -126,6 +126,7 @@ Cada una dice por qué importa. Marcá la respuesta y la fecha cuando se resuelv
 | # | Duda | Por qué importa | Respuesta |
 |---|---|---|---|
 | 35 | **Horas trabajadas en un feriado después de las 14:00**: el horario de feriados de los operarios tiene un solo tramo (07:00 a 14:00, al 100 %, 7 h). Quien lo cubre cobra las 7 h completas, trabaje hasta las 14:22 o hasta las 16:45; lo que pasa de las 14:00 no tiene tramo y la app no lo paga (queda como «Fuera de horario», ej. 2 h 53 min). ¿Esas horas se pagan? ¿A qué porcentaje (50 % / 100 %)? ¿Es igual para todos los horarios, o solo operarios? ¿Y si entran antes de las 07:00? | Hoy todos aparecen con 7,00 h al 100 % aunque las salidas sean muy distintas. Si Delta las paga, la app está pagando de menos. Relacionada con la 1. | |
+| 36 | **Neuquén · Gratificación por liquidación final** (concepto 55500 de 4H_OC): ¿cómo se determina el importe cuando alguien de Neuquén se va (días, antigüedad, un monto acordado)? | «Efectivo Oper NQN» la muestra pero no la calcula; sin la regla el total de Tango no se puede reproducir. | |
 
 ## 8. Registro de cambios del diccionario
 - 2026-11-27: primera versión (circuito, glosario, clasificación, reglas, pantallas, qué se guarda y 20 dudas pendientes). Novedades v1 publicada; las extras aprobadas quedaron afuera hasta resolver la duda 10.
