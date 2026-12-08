@@ -91,15 +91,15 @@
         const nombre = new Map(B.emp.map(e => [Number(e.legajo), e.nombre])), medio = new Set(B.emp.filter(e => e.medio_jornal).map(e => Number(e.legajo)));
         const catDe = new Map(B.emp.map(e => { const hay = c => c && B.esc.some(f => String(f.categoria).trim() === c), rec = String(e.categoria_recibo || '').trim(), ef = String(e.categoria_efectivo || '').trim(); return [Number(e.legajo), hay(rec) ? rec : hay(ef) ? ef : (e.categoria_escala || e.categoria_recibo || '')]; }));
         const en = OP.entradas({ mes, set, nov, partes, feriados, carga });
-        let plani = new Map(); est.planiMsg = '';
+        let plani = new Map(), textos = new Map(); est.planiMsg = '';
         try {
           const rp = await sb.rpc('rrhh_planificacion_mes', { p_periodo: mes });
           if (rp.error) est.planiMsg = 'No pude leer la planificación (' + rp.error.message + '): los proyectos no se sugieren solos.';
-          else { const det = (rp.data && rp.data.detalle) || []; plani = OP.desdePlani({ entradas: en.entradas, detalle: det, lista: (est.proy && est.proy.lista) || [] }); est.planiMsg = det.length ? '' : 'La planificación no tiene días cargados en este mes.'; }
+          else { const det = (rp.data && rp.data.detalle) || []; plani = OP.desdePlani({ entradas: en.entradas, detalle: det, lista: (est.proy && est.proy.lista) || [] }); textos = OP.textoPlani({ entradas: en.entradas, detalle: det }); est.planiMsg = det.length ? '' : 'La planificación no tiene días cargados en este mes.'; }
         } catch (e) { est.planiMsg = 'No pude leer la planificación: ' + e.message; }
         const dest = new Map(sel.filter(x => String(x.fecha).slice(0, 7) === mes).map(x => [OP.key(x.fecha, x.legajo, x.tipo), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
         for (const [k, d] of plani) if (!dest.has(k)) dest.set(k, d); // lo elegido a mano manda; si no, el proyecto de la planificación
-        est.ope = OP.filas({ entradas: en.entradas, valorHora: l => { const v = EFO.vigente(B.esc, catDe.get(Number(l)), mes); return v ? Number(v.valor_hora) : null; }, medio, nombre: l => nombre.get(Number(l)) || '', destinos: dest });
+        est.ope = OP.filas({ textos, entradas: en.entradas, valorHora: l => { const v = EFO.vigente(B.esc, catDe.get(Number(l)), mes); return v ? Number(v.valor_hora) : null; }, medio, nombre: l => nombre.get(Number(l)) || '', destinos: dest });
         est.opeOrigen = en;
       } catch (e) { est.ope = []; est.opeError = e.message; }
     }
@@ -159,9 +159,10 @@
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
         { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(impDe(f)), valor: f => impDe(f) || 0 },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => (f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada') },
-        { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) + (f.origen ? ' <span title="Sugerido por la planificación (proyecto en el que figura esa persona ese día)' + (f.varios ? '; ese día figura en más de un proyecto: se tomó el de más horas' : '') + '. Se puede cambiar clasificándolo a mano." style="cursor:help">' + (f.varios ? '⚠' : '🗓') + '</span>' : '') : '<span style="color:#8a6a00">Sin clasificar</span>') });
+        { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) + (f.origen ? ' <span title="Sugerido por la planificación (proyecto en el que figura esa persona ese día)' + (f.varios ? '; ese día figura en más de un proyecto: se tomó el de más horas' : '') + '. Se puede cambiar clasificándolo a mano." style="cursor:help">' + (f.varios ? '⚠' : '🗓') + '</span>' : '') : '<span style="color:#8a6a00">Sin clasificar</span>') },
+        { k: 'plani', titulo: 'En la plani', cls: 'izq', min: 150, texto: f => (f.jornal ? f.plani || '' : ''), html: f => (f.jornal && f.plani ? '<span title="' + esc(f.plani) + '" style="cursor:help">' + esc(f.plani.length > 40 ? f.plani.slice(0, 38) + '…' : f.plani) + '</span>' : '') });
       anchoTitulos(cols); cols.forEach(c => { c.fijo = true; });
-      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v3', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
+      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v4', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
         pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (impDe(f) || 0), 0)) : '')) });
       est.gCla.render(rows); nsel();
     }
