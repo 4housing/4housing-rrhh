@@ -60,6 +60,13 @@
     const L = (lista || []).filter(x => x.codigo !== 'GG'), t = [norm(p.codigo), norm(p.nombre)].filter(Boolean).flatMap(x => /^\d/.test(x) ? [x, 'if' + x] : [x]); // «4417 VICUÑA» → «IF4417 VICUÑA» (misma regla que Asientos)
     for (const x of L) if (t.includes(norm(x.nombre)) || t.includes(norm(x.codigo))) return x;
     for (const x of L) { const c = norm(x.codigo); if (c && t.some(s => (' ' + s + ' ').includes(' ' + c + ' '))) return x; }
+    // Por el código alfanumérico (IF4417, PL0096) donde esté: «VICUÑA 4417», «IF-4417», «4417». Sin prefijo, solo si los números identifican a un único proyecto habilitado.
+    const raw = [p.codigo, p.nombre].map(x => String(x == null ? '' : x).toLowerCase()).join(' ');
+    const toks = [...raw.matchAll(/(?:\b([a-z]{1,3})-?)?(\d{3,})/g)].map(m => ({ l: m[1] || '', n: m[2].replace(/^0+/, '') }));
+    for (const tk of toks) {
+      const c = L.filter(x => { const m = String(x.codigo).toLowerCase().match(/^([a-z]*)0*(\d+)$/); return m && m[2] === tk.n && (!tk.l || m[1] === tk.l); });
+      if (c.length === 1) return c[0];
+    }
     return null;
   }
   /**

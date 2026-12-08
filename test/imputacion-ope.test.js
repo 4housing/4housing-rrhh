@@ -48,3 +48,12 @@ test('desdePlani: proyecto del día según la planificación, ignora ausentes y 
   assert.equal(m.get(O.key('2030-01-05', 8, 'extra50oc')).codigo, 'IF4417');
   assert.equal(m.has(O.key('2030-01-05', 9, 'sabado')), false);
 });
+
+test('emparejar: deduce por el código alfanumérico aunque el nombre no coincida', () => {
+  const lista = [{ codigo: 'IF4417', nombre: 'IF4417 VICUÑA' }, { codigo: 'PL0096', nombre: 'PL0096 ANDY' }, { codigo: 'PL0090', nombre: 'PL0090 MARIQUEL' }];
+  assert.equal(O.emparejar(lista, { nombre: 'Vicuña obra 4417' }).codigo, 'IF4417');
+  assert.equal(O.emparejar(lista, { nombre: 'IF-4417 Vicuna' }).codigo, 'IF4417');
+  assert.equal(O.emparejar(lista, { nombre: 'ANDY pl96x', codigo: 'PL0096' }).codigo, 'PL0096');
+  assert.equal(O.emparejar(lista, { nombre: 'PL 0090 otro' }).codigo, 'PL0090');
+  assert.equal(O.emparejar(lista, { nombre: 'Proyecto 9999' }), null);
+});
