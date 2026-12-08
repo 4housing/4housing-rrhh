@@ -28,8 +28,13 @@
   const nomCortoBen = n => String(n).replace(/\s+-\s+.*$/, '').replace(/^Monotributo$/, 'Mono-\ntributo').replace(/^Adicionales$/, 'Adicio-\nnales').replace(/ /, '\n');
   const ESTADOS = { ok: ['Coincide', '#d9f0de', '#1e6b32', 'Igual a lo que liquidó Tango'], dif: ['Difiere', '#fff1c2', '#8a6a00', 'Distinto de lo que liquidó Tango'], sinescala: ['Sin valor hora', '#f8d7d4', '#a5271f', 'No tiene escala de operarios para su categoría'], sintango: ['Sin Tango', '#eceff1', '#5f6368', 'No hay liquidación de Tango de ese mes para comparar'] };
 
+  /** Neuquén tiene su propio análisis (solapa NQN): no se mezcla con los operarios. Se reconoce por el grupo de la persona (Legajos → Editar, o el de su categoría). */
+  let esNqn = () => false;
+  /** Categoría para el valor hora: la de EFECTIVO (la de Tango, que es la que se paga) si existe en la escala de operarios; si no, la categoría de escala asignada a la persona. */
+  function catValor(e, esc) { const ef = String(e.categoria_efectivo || '').trim(); return ef && (esc || []).some(f => f.grupo === 'operario' && String(f.categoria).trim() === ef) ? ef : e.categoria; }
   async function liquidacion(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, O = ctx.Efo || root.RRHHEfectivoOpe, C = ctx.Copar || root.RRHHCopar, PE = ctx.Persona || root.RRHHPersona, B = ctx.Ben || root.RRHHBeneficios, Be = ctx.Be || root.RRHHBonoExtra, Ade = ctx.Ade || root.RRHHAdelantosCopar;
+    esNqn = e => !!PE && PE.grupoDe(e, est.coparDatos && est.coparDatos.cats) === 'operario_nqn';
     if (ctx.titulo) ctx.titulo('Efectivo operarios', 'Liquidación del efectivo del mes de los jornaleros: copar, sábados, feriados, horas extra y beneficios');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la liquidación en efectivo hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
@@ -69,7 +74,7 @@
       msg('Calculando ' + mmy(est.mes) + '…'); const avisos = [], [d, h] = rango(est.mes);
       try {
         const ini = est.mes + '-01', fin = est.mes + '-31';
-        const emp = est.emp.filter(e => e.jornalizado && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin)));
+        const emp = est.emp.filter(e => e.jornalizado && !esNqn(e) && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin)));
         const set = new Set(emp.map(e => Number(e.legajo)));
         // copar: el mes guardado en Coparticipación
         const cd = est.coparDatos, m = cd.meses.find(x => x.mes === est.mes), coefs = Object.fromEntries(cd.coef.map(c => [c.categoria, Number(c.coef)])), cf = new Set(Object.keys(coefs).map(C.clave));
@@ -104,7 +109,7 @@
           tango = new Map(); for (const f of await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC' })) if (Number(f.nro_concepto) >= 55000 && set.has(Number(f.legajo))) tango.set(Number(f.legajo), (tango.get(Number(f.legajo)) || 0) + Number(f.importe || 0));
         }
         const soloSet = mp => { for (const l of [...mp.keys()]) if (!set.has(Number(l))) mp.delete(l); return mp; };
-        est.res = O.calcular({ periodo: est.mes, emp: emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, categoria: e.categoria, activo: e.activo })), esc: est.esc, copar, dias, horas, medio: new Set(emp.filter(e => e.medio_jornal).map(e => Number(e.legajo))), benef, benefDet, bonos: soloSet(bonos), adelantos: soloSet(adel), tango });
+        est.res = O.calcular({ periodo: est.mes, emp: emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, categoria: catValor(e, est.esc), activo: e.activo })), esc: est.esc, copar, dias, horas, medio: new Set(emp.filter(e => e.medio_jornal).map(e => Number(e.legajo))), benef, benefDet, bonos: soloSet(bonos), adelantos: soloSet(adel), tango });
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
         est.res.avisos = avisos.concat(est.res.avisos);
         // dias/horas llegan como { sabado, feriado } y Map(horas) → el cálculo los lee con esos nombres
@@ -164,7 +169,7 @@
   function montar(ctx) {
     const { $main, PERM } = ctx;
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver el efectivo de operarios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
-    const TABS = [['liquidacion', 'Liquidación'], ['copar', 'Coparticipación']];
+    const TABS = [['copar', 'Coparticipación'], ['liquidacion', 'Liquidación']];
     $main.innerHTML = '<div class="barra" id="eo-tabs" style="margin-bottom:8px">' + TABS.map(t => '<button type="button" class="btn sec" data-eo="' + t[0] + '">' + t[1] + '</button>').join(' ') + '</div><div id="eo-cuerpo"></div>';
     function abrir(tab) {
       RECUERDO.tab = tab;
@@ -174,7 +179,7 @@
       if (tab === 'copar') root.RRHHVistaCopar.montar(c); else liquidacion(c);
     }
     document.getElementById('eo-tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-eo]'); if (b) abrir(b.dataset.eo); });
-    abrir(TABS.some(t => t[0] === RECUERDO.tab) ? RECUERDO.tab : 'liquidacion');
+    abrir(TABS.some(t => t[0] === RECUERDO.tab) ? RECUERDO.tab : 'copar');
   }
   const api = { montar };
   if (typeof module === 'object' && module.exports) module.exports = api; else root.RRHHVistaEfectivoOpe = api;
