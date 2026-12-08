@@ -129,7 +129,7 @@
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc((f.persona || '') + (f.cargado_por ? ' · cargó ' + f.cargado_por : '')) + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>' },
         { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 130, texto: f => ETQ[f.tipo] },
-        { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 52, texto: f => cnt(Number(f.cantidad)), valor: f => Number(f.cantidad) },
+        { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
         ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 88, texto: f => (importe(f) == null ? '' : ars(importe(f))), valor: f => importe(f) || 0 }] : []),
         { k: 'com', titulo: 'Coment.', cls: 'izq', min: 56, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
       cols2.forEach(c => { c.fijo = true; });
