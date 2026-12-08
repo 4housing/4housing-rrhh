@@ -1,0 +1,124 @@
+/* ==========================================================================
+   RRHH · «Bonos de Producción» (solapa de «Bonos de proyecto»): a qué PROYECTO se imputan las horas extra, sábados, feriados y vacaciones trabajadas
+   que se pagan en efectivo a los mensualizados. Lee las novedades de Extras (las autorizadas cuentan; las pendientes se avisan aparte).
+   · «Imputación por proyecto»: por mes, cantidades e importe por proyecto de Compras (o «Gasto general»; lo que falta clasificar queda como «Sin clasificar»).
+   · «Clasificar novedades»: tildar novedades (o las que se ven con los filtros) y asignarles un proyecto; sirve para lo ya cargado.
+   Se monta con RRHHVistaBonoProduccion.montar({ sb, $main, esc, PERM, XLSX, Tabla, Proyectos, Efm }). Sección «costos»; necesita sql/rrhh_54, 62 y 64 (y rrhh_16 para la lista de proyectos).
+   ========================================================================== */
+(function (root) {
+  'use strict';
+  const pad = n => String(n).padStart(2, '0'), mmy = m => String(m).split('-').reverse().join('/');
+  const ars = n => (n == null || !isFinite(n) ? '' : n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const mon = n => (n == null || !isFinite(n) ? '' : '$ ' + ars(n));
+  const cnt = x => String(Math.round(x * 100) / 100).replace('.', ',');
+  const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
+  const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const diaC = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number), f = new Date(y, m - 1, d); return DIAS[f.getDay()] + ' ' + pad(d) + '/' + pad(m); };
+  const ETQ = { extra50oc: 'Hora extra 50%', sabado: 'Sábado', feriado: 'Feriado', vacaciones: 'Vacaciones trabajadas' };
+  async function pg(sb, tabla, cols, ord, fil) { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; }
+
+  async function montar(ctx) {
+    const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, E = ctx.Efm || root.RRHHEfectivoMens, PR = ctx.Proyectos || root.RRHHProyectos, I = root.RRHHImputacionExtras, GG = I.GG;
+    if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de producción hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
+    const puede = PERM.editar.has('autorizar') || PERM.editar.has('costos'), $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
+    const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, sel: new Set(), gImp: null, gCla: null, soloSin: true };
+    $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="bp-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="bp-xlsx">Exportar a Excel</button></div>'
+      + '<div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-res"></div>'
+      + '<h3 style="margin:10px 0 6px;font-size:14px">Imputación por proyecto</h3><div id="bp-imp" class="es-centro lq-compu"></div>'
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Clasificar novedades</h3>'
+      + (puede ? '<div class="card"><div class="card-b"><div class="barra" style="gap:8px;flex-wrap:wrap"><label>Proyecto <input id="bp-proy" list="bp-dl" placeholder="elegí el proyecto" autocomplete="off" style="min-width:230px"></label><span id="bp-dlw"></span>'
+        + '<button type="button" class="btn" id="bp-asig-sel">Asignar a las tildadas</button><button type="button" class="btn sec" id="bp-asig-vis">Asignar a las que se ven</button><button type="button" class="btn sec" id="bp-quitar">Quitar proyecto a las tildadas</button></div>'
+        + '<div class="barra" style="gap:8px;margin-top:6px"><label style="font-weight:400"><input type="checkbox" id="bp-solosin" checked> Mostrar solo las sin clasificar</label><button type="button" class="btn sec" id="bp-tild-vis">Tildar las que se ven</button><button type="button" class="btn sec" id="bp-tild-nada">Destildar</button><span id="bp-nsel" class="nota" style="margin:0"></span></div></div></div>' : '')
+      + '<div id="bp-cla" class="es-centro lq-compu" style="margin-top:8px"></div>'
+      + '<p class="nota" style="margin-top:8px">Las extras de los mensualizados se imputan al proyecto en el que se trabajó; si no corresponde a un proyecto, elegí «Gasto general (sin proyecto)». Solo se ofrecen los proyectos habilitados en la solapa «Proyectos habilitados». Solo cuentan las novedades <b>autorizadas</b> (las pendientes se avisan aparte). '
+      + 'Los importes son los de la solapa Extras (base × factor × cantidad) y se ven con permiso «Costos».</p>';
+    const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
+    const lista = () => I.listaHabilitada(est.proy.lista);
+    const pintarDl = () => { const w = $('bp-dlw'); if (w && PR) w.innerHTML = PR.datalist('bp-dl', lista()); };
+
+    async function cargar() {
+      msg('Cargando…');
+      try {
+        const r = await sb.rpc('rrhh_extra_listar', { p_dias: 400 }); if (r.error) throw new Error(r.error.message + ' (hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación», y haber corrido sql/rrhh_54, 62 y 64)');
+        est.filas = (r.data || []).filter(f => I.TIPOS.includes(f.tipo) && f.estado !== 'anulada');
+        let emp; try { emp = await pg(sb, 'rrhh_empleados', 'legajo,categoria_escala,categoria_recibo,tipo_pago', ['legajo']); } catch (e) { emp = await pg(sb, 'rrhh_empleados', 'legajo,categoria_escala,categoria_recibo', ['legajo']); }
+        const esc2 = await pg(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
+        est.val = { cat: new Map(emp.map(e => [Number(e.legajo), e.categoria_escala || e.categoria_recibo || ''])), esc: esc2, jorn: new Set(emp.filter(e => e.tipo_pago === 'jornalizado').map(e => Number(e.legajo))) };
+        { const h = await sb.from('rrhh_proyecto_habilitado').select('codigo,nombre').order('nombre'); est.proy = h.error ? { lista: [], error: h.error.message } : { lista: h.data || [], error: null }; pintarDl(); if (h.error) msg('No pude leer los proyectos habilitados (' + h.error.message + '): ¿corriste sql/rrhh_65_proyectos_habilitados.sql?', 'warn'); }
+      } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); return; }
+      const ult = Array.from({ length: 12 }, (_, k) => { const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); });
+      const meses = [...new Set([...est.filas.map(f => String(f.fecha).slice(0, 7)), ...ult])].sort().reverse(); if (!meses.includes(est.mes)) est.mes = meses[0];
+      $('bp-mes').innerHTML = meses.map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
+      msg(''); pintar();
+    }
+    const baseDe = (l, per) => { const e = E.vigente(est.val.esc, est.val.cat.get(Number(l)), per); if (!e) return null; const bruto = Math.round(Number(e.sueldo_recibo || 0) / E.NETO * 100) / 100; return { bruto, base: Math.round((bruto + Number(e.copar || 0)) * 100) / 100 }; };
+    const importe = f => { const b = baseDe(f.legajo, String(f.fecha).slice(0, 7)); return b ? E.importeExtra(f.tipo, b.base, f.cantidad, b.bruto) : null; };
+    // los jornalizados sin escala administrativa no van acá (se liquidan con jornales)
+    const delMes = () => est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => a.legajo - b.legajo || String(a.fecha).localeCompare(String(b.fecha)));
+
+    function pintar() {
+      const rows = delMes(), r = I.porProyecto(rows, importe);
+      $('bp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + r.total.n + ' novedad(es) autorizada(s) · <b>Total extras: ' + mon(r.total.importe) + '</b>'
+        + (r.sin.n ? '<br><span style="color:#8a6a00">⚠ ' + r.sin.n + ' sin proyecto (' + mon(r.sin.importe) + '): clasificalas más abajo.</span>' : '')
+        + (r.pendientes ? '<br><span style="color:#8a6a00">' + r.pendientes + ' pendiente(s) de autorización: no se imputan hasta que se autoricen.</span>' : '') + '</div></div>';
+      const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 100, texto: x => mon(f(x)), valor: f });
+      const cc = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 74, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
+      const ci = [{ k: 'proy', titulo: 'Proyecto', cls: 'izq', sticky: true, min: 240, texto: f => (f.clave ? f.clave + ' · ' + f.nombre : 'Sin clasificar'), valor: f => f.clave || '~' },
+        { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), cc('v', 'Vacaciones', 'vacaciones'), num('imp', 'Importe', f => f.importe, 120)];
+      ci.forEach(c => { c.fijo = true; });
+      const m2 = { h: 'extra50oc', s: 'sabado', fe: 'feriado', v: 'vacaciones' };
+      est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v1', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas en ' + mmy(est.mes) + '.',
+        pie: x => ci.map(c => (c.k === 'proy' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((s, f) => s + f.n, 0)) : m2[c.k] ? cnt(x.reduce((s, f) => s + f.cant[m2[c.k]], 0)) : c.k === 'imp' ? mon(x.reduce((s, f) => s + f.importe, 0)) : '')) });
+      est.gImp.render(r.filas);
+      pintarCla();
+    }
+    function pintarCla() {
+      let rows = delMes(); if (est.soloSin) rows = rows.filter(f => !f.proyecto);
+      const cols = [];
+      if (puede) cols.push({ k: 'sel', titulo: '', fijo: true, min: 40, anchoMin: 40, texto: f => (est.sel.has(f.id) ? 'Sí' : 'No'), html: f => '<input type="checkbox" data-sel="' + esc(f.id) + '"' + (est.sel.has(f.id) ? ' checked' : '') + '>' });
+      cols.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(f.fecha), valor: f => String(f.fecha) },
+        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 130, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc(f.persona || '') + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>' },
+        { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 140, texto: f => ETQ[f.tipo] },
+        { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
+        { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(importe(f)), valor: f => importe(f) || 0 },
+        { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => (f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada') },
+        { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) : '<span style="color:#8a6a00">Sin clasificar</span>') });
+      cols.forEach(c => { c.fijo = true; });
+      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v1', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
+        pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (importe(f) || 0), 0)) : '')) });
+      est.gCla.render(rows); nsel();
+    }
+    const nsel = () => { const n = $('bp-nsel'); if (n) n.textContent = est.sel.size + ' tildada(s)'; };
+    async function asignar(ids, proyecto) {
+      if (!ids.length) { msg('No hay novedades para asignar.', 'warn'); return; }
+      const r = await sb.rpc('rrhh_extra_proyecto', { p_ids: ids, p_proyecto: proyecto ? proyecto.codigo : '', p_nombre: proyecto ? proyecto.nombre : null });
+      if (r.error) { msg('No se pudo asignar: ' + r.error.message + ' (¿corriste sql/rrhh_64_extras_proyecto.sql?)', 'mal'); return; }
+      est.sel.clear(); await cargar(); msg((proyecto ? 'Asignadas a ' + proyecto.nombre : 'Proyecto quitado') + ': ' + r.data + ' novedad(es).', 'ok');
+    }
+    $main.addEventListener('change', ev => {
+      const t = ev.target;
+      if (t.id === 'bp-mes') { est.mes = t.value; est.sel.clear(); pintar(); }
+      else if (t.id === 'bp-solosin') { est.soloSin = t.checked; pintarCla(); }
+      else if (t.dataset && t.dataset.sel) { if (t.checked) est.sel.add(t.dataset.sel); else est.sel.delete(t.dataset.sel); nsel(); }
+    });
+    $main.addEventListener('click', ev => {
+      if (!puede) return; const id = (ev.target.closest('button') || {}).id;
+      const elegido = () => { const p = PR ? PR.valido($('bp-proy').value, lista()) : null; if (!p) msg('Elegí el proyecto de la lista (o «Gasto general»). Los proyectos se habilitan en Bonos de proyecto › Proyectos habilitados.', 'warn'); return p; };
+      if (id === 'bp-asig-sel') { const p = elegido(); if (p) asignar([...est.sel], p); }
+      else if (id === 'bp-asig-vis') { const p = elegido(); if (!p) return; const ids = est.gCla.filtradas().map(f => f.id); if (ids.length > 1 && !confirm('¿Asignar «' + p.nombre + '» a las ' + ids.length + ' novedades que se ven?')) return; asignar(ids, p); }
+      else if (id === 'bp-quitar') asignar([...est.sel], null);
+      else if (id === 'bp-tild-vis') { est.gCla.filtradas().forEach(f => est.sel.add(f.id)); pintarCla(); }
+      else if (id === 'bp-tild-nada') { est.sel.clear(); pintarCla(); }
+    });
+    $('bp-xlsx').addEventListener('click', () => {
+      const rows = delMes(), r = I.porProyecto(rows, importe);
+      const a1 = [['Proyecto', 'Nombre', 'Novedades', 'Hrs Extra', 'Sáb.', 'Fer.', 'Vacaciones', 'Importe']].concat(r.filas.map(f => [f.clave, f.nombre, f.n, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.cant.vacaciones, f.importe]));
+      const a2 = [['Fecha', 'Legajo', 'Persona', 'Concepto', 'Cantidad', 'Importe', 'Estado', 'Proyecto', 'Nombre del proyecto']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada', f.proyecto || '', f.proyecto_nombre || '']));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por proyecto'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Novedades'); XLSX.writeFile(wb, 'extras_por_proyecto_' + est.mes + '.xlsx');
+    });
+    pintarDl(); await cargar();
+  }
+  const api = { montar };
+  if (typeof module === 'object' && module.exports) module.exports = api; else root.RRHHVistaBonoProduccion = api;
+})(typeof self !== 'undefined' ? self : this);
