@@ -95,16 +95,22 @@
         <b>Copar de operarios:</b> $ ${ars(r.total)} · <b>redondeado a miles:</b> $ ${ars(r.totalRedondeado)} · <b>Liquidado en Tango:</b> ${est.liq.size ? '$ ' + ars(liqTotal) + ' · <b>diferencia:</b> $ ' + ars(r.total - liqTotal) : '<i>no hay liquidación importada de este mes</i>'}
         ${!Object.keys(est.coefs).length ? '<br><span style="color:#a15c00">⚠ Cargá los coeficientes en la pestaña Coeficientes.</span>' : ''}${!r.baseUsd ? '<br><span style="color:#a15c00">⚠ No hay facturación proyectada para este mes (pestaña Proyección de facturación).</span>' : ''}</div></div>`
         + (est.revisar && est.revisar.length ? '<div class="est mal" style="margin-top:10px"><b>Revisar (' + est.revisar.length + '):</b> estos operarios no entran en el cálculo hasta que se corrija su categoría de efectivo en Categorías o se cargue el coeficiente en la pestaña Coeficientes.<br>' + est.revisar.map(x => esc(x.legajo + ' · ' + x.nombre + ': ' + x.motivo) + (puedeEditar ? ' <button type="button" class="btn-mini" data-noap="' + x.legajo + '" title="No le corresponde copar de operarios (baja, mensualizado…): deja de avisarse">No aplica</button>' : '')).join('<br>') + '</div>' : '')
-        + (est.excluidos && est.excluidos.length ? '<details' + (est.excluidos.some(x => x.mes) ? ' open' : '') + ' style="margin-top:8px"><summary class="nota" style="cursor:pointer">' + est.excluidos.length + ' legajo(s) sin copar: sin copar solo este mes o marcados «no aplica» (no se avisan)</summary><p class="nota">' + est.excluidos.map(x => esc(x.legajo + ' · ' + x.nombre) + (x.mes ? esc(' — sin copar solo en ' + mmy(est.mes) + (x.motivo ? ': ' + x.motivo : '')) : '') + (puedeEditar && !(x.mes && cerrado(est.mes)) ? ' <button type="button" class="btn-mini" ' + (x.mes ? 'data-vuelvemes' : 'data-vuelve') + '="' + x.legajo + '">' + (x.mes ? 'Volver a darle copar' : 'Volver a avisar') + '</button>' : '')).join('<br>') + '</p></details>' : '');
-      const filas = r.filas.map(x => ({ ...x, persona: nom.get(x.legajo) || '(sin padrón)', liq: est.liq.has(x.legajo) ? est.liq.get(x.legajo) : null }));
-      const cols = [...(puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', sticky: true, min: 30, texto: () => '', html: f => (cerrado(est.mes) ? '' : '<button type="button" class="btn sec" data-sinmes="' + f.legajo + '" title="No cobra copar este mes (licencia larga, etc.): sale del cálculo solo de este mes" style="padding:0 6px">✕</button>'), valor: () => 0 }] : []),
-        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
+        + '';
+      // Toda la nómina del mes en la tabla: lo que no cobra copar queda tachado, en cero y con la casilla destildada (se vuelve a tildar para habilitarlo).
+      const porLeg = new Map(r.filas.map(x => [Number(x.legajo), x])), exc = new Map((est.excluidos || []).map(x => [Number(x.legajo), x])), rev = new Map((est.revisar || []).map(x => [Number(x.legajo), x]));
+      const filas = est.emp.filter(e => porLeg.has(Number(e.legajo)) || exc.has(Number(e.legajo)) || rev.has(Number(e.legajo))).map(e => {
+        const lg = Number(e.legajo), x = porLeg.get(lg), ex = exc.get(lg), rv = rev.get(lg), cod = String(e.categoria_efectivo || '').toUpperCase(), liq = est.liq.has(e.legajo) ? est.liq.get(e.legajo) : null;
+        const estado = x ? 'cobra' : ex ? (ex.mes ? 'sinmes' : 'noaplica') : 'revisar', motivo = ex ? ex.motivo || '' : rv ? rv.motivo : '';
+        return { legajo: lg, persona: e.nombre || '(sin padrón)', categoria: x ? x.categoria : (est.descCat || new Map()).get(cod) || '—', coef: x ? x.coef : 0, importe: x ? x.importe : 0, redondeado: x ? x.redondeado : 0, liq, cobra: !!x, estado, motivo };
+      }).sort((p, q) => p.legajo - q.legajo);
+      const cols = [...(puedeEditar ? [{ k: 'acc', titulo: 'Cobra\ncopar', cls: 'izq', sticky: true, min: 52, texto: f => (f.cobra ? 'Sí' : 'No'), html: f => '<input type="checkbox" data-cobra="' + f.legajo + '" data-estado="' + f.estado + '"' + (f.cobra ? ' checked' : '') + (cerrado(est.mes) ? ' disabled' : '') + ' title="' + (f.cobra ? 'Cobra copar. Destildá para que no cobre este mes (licencia larga, etc.).' : f.estado === 'noaplica' ? 'Marcado «no aplica» (vale para todos los meses). Tildá para habilitarlo.' : f.estado === 'sinmes' ? 'Sin copar este mes' + (f.motivo ? ': ' + esc(f.motivo) : '') + '. Tildá para habilitarlo.' : 'No tiene copar calculado: ' + esc(f.motivo)) + '">', valor: f => (f.cobra ? 1 : 0) }] : []),
+        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona + (f.cobra ? '' : f.estado === 'noaplica' ? ' — no aplica' : f.estado === 'sinmes' ? ' — sin copar este mes' + (f.motivo ? ': ' + f.motivo : '') : ' — ' + f.motivo)) + '">' + esc(corto(f.persona)) + (f.cobra ? '' : f.estado === 'revisar' ? ' ⚠' : ' ⊘') + '</span>', valor: f => f.persona },
         { k: 'cat', titulo: 'Categoría de copar', cls: 'izq', min: 150, texto: f => f.categoria }, { k: 'coef', titulo: 'Coef.', tipo: 'n', min: 64, texto: f => (f.coef * 100).toLocaleString('es-AR', { maximumFractionDigits: 4 }) + ' %', valor: f => f.coef },
         { k: 'imp', titulo: 'Copar', tipo: 'n', min: 92, texto: f => ars(f.importe), valor: f => f.importe }, { k: 'red', titulo: 'Redondeado\na miles', tipo: 'n', min: 96, texto: f => ars(f.redondeado), valor: f => f.redondeado }, { k: 'liq', titulo: 'Liquidado\nen Tango', tipo: 'n', min: 92, texto: f => (f.liq == null ? '' : ars(f.liq)), valor: f => f.liq || 0 },
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 84, texto: f => (f.liq == null ? '' : ars(f.importe - f.liq)), valor: f => (f.liq == null ? 0 : f.importe - f.liq) }];
       cols.forEach(c => { c.fijo = true; });
-      est.grid = Tabla.crear({ el: $('cp-tabla'), id: 'copar-calculo-v1', columnas: cols, esc, compacta: true, filaAttrs: f => (f.liq != null && Math.abs(f.importe - f.liq) > 1 ? 'style="background:#fbf6e6"' : ''), vacio: 'No hay operarios con categoría de copar. Revisá las categorías y los coeficientes.',
-        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.importe, 0)), ars(rows.reduce((s, f) => s + f.redondeado, 0)), ars(rows.reduce((s, f) => s + (f.liq || 0), 0)), ars(rows.reduce((s, f) => s + (f.liq == null ? 0 : f.importe - f.liq), 0))] });
+      est.grid = Tabla.crear({ el: $('cp-tabla'), id: 'copar-calculo-v2', columnas: cols, esc, compacta: true, filaAttrs: f => (!f.cobra ? 'style="text-decoration:line-through;color:#8b8b8b"' : f.liq != null && Math.abs(f.importe - f.liq) > 1 ? 'style="background:#fbf6e6"' : ''), vacio: 'No hay operarios con categoría de copar. Revisá las categorías y los coeficientes.',
+        pie: rows => ['', 'TOTAL · ' + rows.filter(f => f.cobra).length + ' pers. con copar (' + rows.length + ' en nómina)', '', '', ars(rows.reduce((s, f) => s + f.importe, 0)), ars(rows.reduce((s, f) => s + f.redondeado, 0)), ars(rows.reduce((s, f) => s + (f.liq || 0), 0)), ars(rows.reduce((s, f) => s + (f.liq == null ? 0 : f.importe - f.liq), 0))] });
       est.grid.render(filas);
     }
     async function proponerTc() {
@@ -320,6 +326,20 @@
     }
 
     function pintar() { document.querySelectorAll('[data-ct]').forEach(b => { b.className = 'btn' + (b.dataset.ct === est.tab ? '' : ' sec'); }); if (est.tab === 'calc') pintarCalc(); else if (est.tab === 'base') pintarBase(); else if (est.tab === 'imp') pintarImp(); else pintarCoef(); }
+    $main.addEventListener('change', async ev => {
+      const t = ev.target; if (!t.dataset || !t.dataset.cobra || !puedeEditar) return;
+      const leg = Number(t.dataset.cobra), estado = t.dataset.estado, k = est.mes + '|' + leg; let r;
+      if (!t.checked) {
+        const mot = prompt('¿Por qué el legajo ' + leg + ' no cobra copar en ' + mmy(est.mes) + '? (se anota; vale solo para este mes)', 'Licencia larga'); if (mot === null) return pintarCalcTabla();
+        const motivo = mot.trim().slice(0, 100); r = await sb.from('rrhh_copar_sin_mes').upsert({ mes: est.mes, legajo: leg, motivo: motivo || null }, { onConflict: 'mes,legajo' }); if (!r.error) est.sinMes.set(k, motivo);
+      } else if (estado === 'noaplica') {
+        if (!confirm('El legajo ' + leg + ' está marcado «no aplica» para TODOS los meses. ¿Habilitarlo de nuevo?')) return pintarCalcTabla();
+        r = await sb.from('rrhh_copar_no_aplica').delete().eq('legajo', leg); if (!r.error) est.noAplica.delete(leg);
+      } else { r = await sb.from('rrhh_copar_sin_mes').delete().eq('mes', est.mes).eq('legajo', leg); if (!r.error) est.sinMes.delete(k); }
+      if (r.error) { msg('No se pudo guardar: ' + r.error.message + ' (¿corriste sql/rrhh_68 y 72? Un mes de copar cerrado no se modifica).', 'er'); return pintarCalcTabla(); }
+      msg(t.checked ? 'Listo: el legajo ' + leg + ' vuelve a cobrar copar en ' + mmy(est.mes) + '.' : 'Listo: el legajo ' + leg + ' no cobra copar en ' + mmy(est.mes) + '. El mes siguiente vuelve a cobrar.', 'ok');
+      pintarCalcTabla();
+    });
     $main.onclick = async ev => {
       const t = ev.target.closest('[data-ct],button'); if (!t || !$main.contains(t)) return;
       if (t.dataset.ct) { est.tab = t.dataset.ct; msg(''); return pintar(); }
