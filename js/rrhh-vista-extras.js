@@ -76,7 +76,7 @@
     const importe = f => { const b = baseDe(f.legajo, String(f.fecha).slice(0, 7)); return b ? E.importeExtra(f.tipo, b.base, f.cantidad, b.bruto) : null; };
 
     // los jornalizados (sin escala administrativa) no van acá: se liquidan con jornales
-    function filasMes() { return est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val && est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || a.legajo - b.legajo); }
+    function filasMes() { return est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val && est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => a.legajo - b.legajo || String(a.fecha).localeCompare(String(b.fecha))); }
     function porPersona(rows) {
       const m = new Map();
       for (const f of rows) {
@@ -124,7 +124,6 @@
     function pintarNovedades() {
       const rows = filasMes(), val = !!est.val;
       const cols2 = [];
-      if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 62, anchoMin: 62, sticky: true, texto: () => '', html: f => '<button type="button" class="btn sec" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
       cols2.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(String(f.fecha).slice(0, 10)), valor: f => String(f.fecha) },
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc((f.persona || '') + (f.cargado_por ? ' · cargó ' + f.cargado_por : '')) + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>' },
@@ -132,6 +131,7 @@
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
         ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 88, texto: f => (importe(f) == null ? '' : ars(importe(f))), valor: f => importe(f) || 0 }] : []),
         { k: 'com', titulo: 'Coment.', cls: 'izq', min: 56, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
+      if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 64, anchoMin: 64, texto: () => '', html: f => '<button type="button" class="btn sec" style="padding:1px 8px;font-size:12px;line-height:1.3;min-height:0;height:auto" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
       cols2.forEach(c => { c.fijo = true; });
       est.gDet = Tabla.crear({ el: $('ex-tabla'), id: 'extras-det-v1', columnas: cols2, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
         pie: r => cols2.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' carga(s)' : c.k === 'imp' ? ars(r.reduce((s, f) => s + (importe(f) || 0), 0)) : '') });
@@ -149,9 +149,12 @@
     async function cargarPersonas() {
       if (!puedeCargar) return;
       const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
-      est.personas = r.data || []; pintarChk();
+      est.personas = r.data || [];
+      // quien ya egresó no se ofrece para cargar (si no hay permiso para leer las fechas del padrón, se ofrecen todos)
+      try { est.egreso = new Map((await pg('rrhh_empleados', 'legajo,fecha_egreso', ['legajo'])).filter(e => e.fecha_egreso).map(e => [Number(e.legajo), String(e.fecha_egreso).slice(0, 10)])); } catch (e) { est.egreso = null; }
+      pintarChk();
     }
-    const visibles = () => { const q = est.bus.trim().toLowerCase(); return est.personas.filter(p => !q || (p.legajo + ' ' + p.nombre).toLowerCase().includes(q)); };
+    const visibles = () => { const q = est.bus.trim().toLowerCase(), hoyIso = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1) + '-' + pad(hoy.getDate()); return est.personas.filter(p => !(est.egreso && est.egreso.get(Number(p.legajo)) && est.egreso.get(Number(p.legajo)) < hoyIso)).filter(p => !q || (p.legajo + ' ' + p.nombre).toLowerCase().includes(q)).sort((a, b) => Number(a.legajo) - Number(b.legajo)); };
     function pintarChk() {
       if (!puedeCargar) return;
       $('ex-chk').innerHTML = visibles().map(p => '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" data-l="' + p.legajo + '"' + (est.sel.has(Number(p.legajo)) ? ' checked' : '') + '> <span>' + esc(p.legajo + ' · ' + corto(p.nombre)) + '</span></label>').join('') || '<span class="nota">Sin coincidencias.</span>';
