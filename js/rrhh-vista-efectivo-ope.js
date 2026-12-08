@@ -30,8 +30,8 @@
 
   /** Neuquén tiene su propio análisis (solapa NQN): no se mezcla con los operarios. Se reconoce por el grupo de la persona (Legajos → Editar, o el de su categoría). */
   let esNqn = () => false;
-  /** Categoría para el valor hora: la de EFECTIVO (la de Tango, que es la que se paga) si existe en la escala de operarios; si no, la categoría de escala asignada a la persona. */
-  function catValor(e, esc) { const ef = String(e.categoria_efectivo || '').trim(); return ef && (esc || []).some(f => f.grupo === 'operario' && String(f.categoria).trim() === ef) ? ef : e.categoria; }
+  /** Categoría para el valor hora: la del RECIBO de Tango (es con la que Tango valoriza sábados y feriados: figura en la escala de operarios) si existe en esa escala; si no la de efectivo; si no, la categoría de escala asignada a la persona. */
+  function catValor(e, esc) { const hay = c => c && (esc || []).some(f => f.grupo === 'operario' && String(f.categoria).trim() === c), rec = String(e.categoria_recibo || '').trim(), ef = String(e.categoria_efectivo || '').trim(); return hay(rec) ? rec : hay(ef) ? ef : e.categoria; }
   async function liquidacion(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, O = ctx.Efo || root.RRHHEfectivoOpe, C = ctx.Copar || root.RRHHCopar, PE = ctx.Persona || root.RRHHPersona, B = ctx.Ben || root.RRHHBeneficios, Be = ctx.Be || root.RRHHBonoExtra, Ade = ctx.Ade || root.RRHHAdelantosCopar;
     esNqn = e => !!PE && PE.grupoDe(e, est.coparDatos && est.coparDatos.cats) === 'operario_nqn';
@@ -80,6 +80,7 @@
         const cd = est.coparDatos, m = cd.meses.find(x => x.mes === est.mes), coefs = Object.fromEntries(cd.coef.map(c => [c.categoria, Number(c.coef)])), cf = new Set(Object.keys(coefs).map(C.clave));
         const descCat = new Map(cd.cats.catalogo.map(c => [String(c.codigo).toUpperCase(), c.descripcion])), personas = [];
         let sinCopar = new Set(); try { const na = await sb.from('rrhh_copar_no_aplica').select('legajo'); if (!na.error) sinCopar = new Set((na.data || []).map(x => Number(x.legajo))); } catch (e) { /* sin la tabla (sql 68): todos con copar */ }
+        try { const sm = await sb.from('rrhh_copar_sin_mes').select('legajo').eq('mes', est.mes); if (!sm.error) (sm.data || []).forEach(x => sinCopar.add(Number(x.legajo))); } catch (e) { /* sin la tabla (sql 72) */ }
         for (const e of emp) { if (sinCopar.has(Number(e.legajo))) continue; const dsc = e.categoria_efectivo ? descCat.get(String(e.categoria_efectivo).toUpperCase()) : null; if (dsc && cf.has(C.clave(dsc))) personas.push({ legajo: e.legajo, categoria: dsc }); }
         const copar = new Map();
         if (!m || m.tc == null) avisos.push('Coparticipación de ' + mmy(est.mes) + ': el mes no está guardado con tipo de cambio (solapa Coparticipación › Guardar el mes). El copar figura en $ 0.');
