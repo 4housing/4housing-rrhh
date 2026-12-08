@@ -30,7 +30,7 @@
       + '<div class="est" id="nq-msg" style="margin:8px 0"></div><div id="nq-tabla" class="es-centro lq-compu"></div>'
       + '<p class="nota"><b>Cómo se calcula (a verificar con Tango):</b> días de novedades <i>HSNQN</i> × jornal por día (el propio de la persona o, si no tiene, el de la escala de Neuquén del mes) + horas extra al 50 % (novedades <i>HRSEX1</i> × hora × 1,5, con la hora = jornal ÷ 8 a centavos) + sábados (novedades <i>SABADO</i> × el importe fijo por sábado de la persona), '
       + 'redondeado <b>hacia arriba al millar siguiente</b>. «Tango» es el total que liquidó 4H_OC (incluye el redondeo y otros conceptos, ej. gratificación por liquidación final, que acá no se calculan). Solo para ver por pantalla.</p>'
-      + '<h3 style="margin:16px 0 4px;font-size:14px">Valores propios de cada persona</h3><p class="nota" style="margin-top:0">Jornal por día propio (dejalo vacío si cobra el de la escala) e importe fijo por cada sábado. Se guardan para el mes elegido; si el mes no tiene valores se usan los del último mes cargado.</p>'
+      + '<h3 style="margin:16px 0 4px;font-size:14px">Valores propios de cada persona</h3><p class="nota" style="margin-top:0">Jornal por día propio (dejalo vacío si cobra el de la escala), importe fijo por cada sábado y gratificación por liquidación final (la regla de cálculo se define con RRHH: por ahora se escribe a mano; la columna «en Tango» muestra lo que liquidó Tango). Se guardan para el mes elegido; el jornal y el importe por sábado, si el mes no tiene valores, usan los del último mes cargado.</p>'
       + '<div id="nq-vals" class="es-centro lq-compu"></div>';
     const msg = (t, c) => { const e = $('nq-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     $('nq-mes').innerHTML = Array.from({ length: 24 }, (_, k) => { const x = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1); return x.getFullYear() + '-' + pad(x.getMonth() + 1); }).map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
@@ -47,9 +47,11 @@
         const conDatos = new Set([...est.liq.map(f => Number(f.legajo)), ...est.nov.filter(f => ['HSNQN', 'HRSEX1', 'SABADO'].includes(String(f.cod_novedad).toUpperCase())).map(f => Number(f.legajo))]);
         est.nqn = grupo.filter(e => conDatos.has(Number(e.legajo)) || (e.activo !== false && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin))));
         est.fijos = new Map(); est.sqlFalta = false;
-        const rf = await sb.from('rrhh_nqn_persona').select('periodo,legajo,jornal_dia,sabado_importe').lte('periodo', est.mes).order('periodo');
-        if (rf.error) est.sqlFalta = true; else for (const x of rf.data || []) est.fijos.set(Number(x.legajo), { jornal_dia: x.jornal_dia, sabado_importe: x.sabado_importe, periodo: x.periodo });
-        recalcular(); msg(est.sqlFalta ? 'No pude leer los valores propios (¿corriste sql/rrhh_73_nqn_persona.sql?): se calcula con la escala y sin importe por sábado.' : '', est.sqlFalta ? 'warn' : '');
+        est.sql74Falta = false;
+        let rf = await sb.from('rrhh_nqn_persona').select('periodo,legajo,jornal_dia,sabado_importe,gratificacion').lte('periodo', est.mes).order('periodo');
+        if (rf.error) { est.sql74Falta = true; rf = await sb.from('rrhh_nqn_persona').select('periodo,legajo,jornal_dia,sabado_importe').lte('periodo', est.mes).order('periodo'); }
+        if (rf.error) est.sqlFalta = true; else for (const x of rf.data || []) { const ant = est.fijos.get(Number(x.legajo)) || {}; est.fijos.set(Number(x.legajo), { jornal_dia: x.jornal_dia, sabado_importe: x.sabado_importe, gratificacion: x.periodo === est.mes ? x.gratificacion : null, periodo: x.periodo }); }
+        recalcular(); msg(est.sqlFalta ? 'No pude leer los valores propios (¿corriste sql/rrhh_73_nqn_persona.sql?): se calcula con la escala y sin importe por sábado.' : est.sql74Falta ? 'Falta correr sql/rrhh_74_nqn_gratificacion.sql para poder cargar la gratificación.' : '', est.sqlFalta || est.sql74Falta ? 'warn' : '');
       } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); }
     }
     function recalcular() {
@@ -69,15 +71,15 @@
         { k: 'ch', titulo: '$ Hs\nextra', tipo: 'n', min: 80, texto: f => ars(f.cHe), valor: f => f.cHe },
         { k: 'sa', titulo: 'Sáb.', tipo: 'n', min: 38, texto: f => cant(f.sabados), valor: f => f.sabados },
         { k: 'cs', titulo: '$ Sáb.', tipo: 'n', min: 80, texto: f => ars(f.cSab), valor: f => f.cSab },
+        { k: 'gr', titulo: 'Gratif.\nliq. final', tipo: 'n', min: 92, texto: f => ars(f.cGrat), html: f => '<span title="' + esc('Cargada a mano abajo (no se calcula: la regla se define con RRHH). Tango liquidó: ' + ars(f.tGrat)) + '" style="cursor:help">' + ars(f.cGrat) + '</span>', valor: f => f.cGrat },
         { k: 'ap', titulo: 'A pagar', tipo: 'n', min: 96, texto: f => ars(f.aPagar), valor: f => f.aPagar },
-        { k: 'gr', titulo: 'Gratif.\nliq. final', tipo: 'n', min: 92, texto: f => ars(f.tGrat), html: f => '<span title="Concepto 55500 de Tango. No se calcula: la regla se define con RRHH." style="cursor:help">' + ars(f.tGrat) + '</span>', valor: f => f.tGrat },
         { k: 'tt', titulo: 'Tango\ntotal', tipo: 'n', min: 96, texto: f => (f.dif == null ? '' : ars(f.tTotal)), html: f => '<span title="' + esc('55011: ' + ars(f.t55011) + ' · 55014: ' + ars(f.t55014) + ' · 55017: ' + ars(f.t55017) + ' · gratificación: ' + ars(f.tGrat) + ' · otros: ' + ars(f.tOtros) + (f.tOtrosDet ? ' (' + f.tOtrosDet + ')' : '') + ' · redondeo: ' + ars(f.tRedondeo)) + '" style="cursor:help">' + (f.dif == null ? '' : ars(f.tTotal)) + '</span>', valor: f => f.tTotal },
         { k: 'ot', titulo: 'Otros\nTango', tipo: 'n', min: 84, texto: f => ars(f.tOtros), html: f => '<span title="' + esc(f.tOtrosDet || 'sin otros conceptos') + '" style="cursor:help">' + ars(f.tOtros) + '</span>', valor: f => f.tOtros },
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 88, texto: f => (f.dif == null ? '' : ars(f.dif)), valor: f => f.dif || 0 },
         { k: 'est', titulo: 'Estado', cls: 'izq', min: 80, texto: f => ESTADOS[f.estado][0], html: f => '<span title="' + esc(ESTADOS[f.estado][3]) + '" style="background:' + ESTADOS[f.estado][1] + ';color:' + ESTADOS[f.estado][2] + ';padding:1px 6px;border-radius:8px;font-size:11.5px">' + ESTADOS[f.estado][0] + '</span>', valor: f => ESTADOS[f.estado][0] }];
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('nq-tabla'), id: 'efectivo-nqn-v2', columnas: cols, esc, compacta: true, vacio: 'No hay personas del grupo «Operario NQN» activas ni liquidadas en ' + mmy(est.mes) + '. El grupo se asigna en Legajos → Editar o en Categorías.',
-        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.cDias, 0)), '', ars(rows.reduce((s, f) => s + f.cHe, 0)), '', ars(rows.reduce((s, f) => s + f.cSab, 0)), ars(rows.reduce((s, f) => s + f.aPagar, 0)), ars(rows.reduce((s, f) => s + f.tGrat, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.tTotal), 0)), ars(rows.reduce((s, f) => s + f.tOtros, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.dif), 0)), ''] });
+        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.cDias, 0)), '', ars(rows.reduce((s, f) => s + f.cHe, 0)), '', ars(rows.reduce((s, f) => s + f.cSab, 0)), ars(rows.reduce((s, f) => s + f.cGrat, 0)), ars(rows.reduce((s, f) => s + f.aPagar, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.tTotal), 0)), ars(rows.reduce((s, f) => s + f.tOtros, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.dif), 0)), ''] });
       est.grid.render(est.filas);
     }
     function pintarVals() {
@@ -85,6 +87,8 @@
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 46, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, texto: f => corto(f.nombre), valor: f => f.nombre },
         { k: 'j', titulo: 'Jornal propio\npor día', cls: 'izq', min: 130, texto: f => { const x = est.fijos.get(f.legajo); return x && x.jornal_dia != null ? ars(x.jornal_dia) : ''; }, html: f => inp('j', f, (est.fijos.get(f.legajo) || {}).jornal_dia), valor: f => ((est.fijos.get(f.legajo) || {}).jornal_dia) || 0 },
         { k: 's', titulo: 'Importe\npor sábado', cls: 'izq', min: 130, texto: f => { const x = est.fijos.get(f.legajo); return x && x.sabado_importe != null ? ars(x.sabado_importe) : ''; }, html: f => inp('s', f, (est.fijos.get(f.legajo) || {}).sabado_importe), valor: f => ((est.fijos.get(f.legajo) || {}).sabado_importe) || 0 },
+        { k: 'gt', titulo: 'Gratif. liq. final\nen Tango', tipo: 'n', min: 118, texto: f => ars(f.tGrat), valor: f => f.tGrat },
+        { k: 'g', titulo: 'Gratif. liq. final\na pagar', cls: 'izq', min: 130, texto: f => { const x = est.fijos.get(f.legajo); return x && x.gratificacion != null ? ars(x.gratificacion) : ''; }, html: f => inp('g', f, (est.fijos.get(f.legajo) || {}).gratificacion), valor: f => ((est.fijos.get(f.legajo) || {}).gratificacion) || 0 },
         { k: 'd', titulo: 'Valores de', cls: 'izq', min: 80, texto: f => { const x = est.fijos.get(f.legajo); return x ? mmy(x.periodo) : ''; }, valor: f => ((est.fijos.get(f.legajo) || {}).periodo) || '' }];
       cols.forEach(c => { c.fijo = true; });
       est.gridV = Tabla.crear({ el: $('nq-vals'), id: 'efectivo-nqn-valores-v1', columnas: cols, esc, compacta: true, vacio: 'No hay personas del grupo «Operario NQN».' });
@@ -94,15 +98,16 @@
     $main.onchange = async ev => {
       const t = ev.target; if (!t.dataset || !t.dataset.nv || !puedeEditar) return;
       const leg = Number(t.dataset.leg), fila = t.closest('tr'), g = k => { const el = fila.querySelector('input[data-nv="' + k + '"]'); return el ? num(el.value) : null; };
-      const j = g('j'), s = g('s'); if ((j != null && j <= 0) || (s != null && s < 0)) { msg('Los importes tienen que ser números positivos.', 'mal'); return; }
-      const r = j == null && s == null ? await sb.from('rrhh_nqn_persona').delete().eq('periodo', est.mes).eq('legajo', leg) : await sb.from('rrhh_nqn_persona').upsert({ periodo: est.mes, legajo: leg, jornal_dia: j, sabado_importe: s }, { onConflict: 'periodo,legajo' });
+      const j = g('j'), s = g('s'), gr = g('g'); if ((j != null && j <= 0) || (s != null && s < 0) || (gr != null && gr < 0)) { msg('Los importes tienen que ser números positivos.', 'mal'); return; }
+      const r = j == null && s == null && gr == null ? await sb.from('rrhh_nqn_persona').delete().eq('periodo', est.mes).eq('legajo', leg) : await sb.from('rrhh_nqn_persona').upsert({ periodo: est.mes, legajo: leg, jornal_dia: j, sabado_importe: s, ...(est.sql74Falta ? {} : { gratificacion: gr }) }, { onConflict: 'periodo,legajo' });
       if (r.error) { msg('No se pudo guardar: ' + r.error.message + ' (¿corriste sql/rrhh_73_nqn_persona.sql?)', 'mal'); return; }
-      if (j == null && s == null) est.fijos.delete(leg); else est.fijos.set(leg, { jornal_dia: j, sabado_importe: s, periodo: est.mes });
+      if (gr != null && est.sql74Falta) { msg('Falta correr sql/rrhh_74_nqn_gratificacion.sql para guardar la gratificación.', 'mal'); return; }
+      if (j == null && s == null && gr == null) est.fijos.delete(leg); else est.fijos.set(leg, { jornal_dia: j, sabado_importe: s, gratificacion: gr, periodo: est.mes });
       msg('Guardado para ' + mmy(est.mes) + '.', 'ok'); recalcular();
     };
     $('nq-xlsx').addEventListener('click', () => {
       if (typeof XLSX === 'undefined' || !est.grid) return;
-      const a = [['Legajo', 'Persona', 'Jornal por día', 'Días', '$ Días', 'Hs extra', '$ Hs extra', 'Sábados', '$ Sábados', 'A pagar', 'Tango 55011', 'Tango 55014', 'Tango 55017', 'Tango gratificación 55500', 'Tango otros', 'Tango redondeo', 'Tango total', 'Diferencia', 'Estado']].concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.jornal == null ? '' : f.jornal, f.dias, f.cDias, f.horas, f.cHe, f.sabados, f.cSab, f.aPagar, f.t55011, f.t55014, f.t55017, f.tGrat, f.tOtros, f.tRedondeo, f.tTotal, f.dif == null ? '' : f.dif, ESTADOS[f.estado][0]]));
+      const a = [['Legajo', 'Persona', 'Jornal por día', 'Días', '$ Días', 'Hs extra', '$ Hs extra', 'Sábados', '$ Sábados', 'Gratificación liq. final a pagar', 'A pagar', 'Tango 55011', 'Tango 55014', 'Tango 55017', 'Tango gratificación 55500', 'Tango otros', 'Tango redondeo', 'Tango total', 'Diferencia', 'Estado']].concat(est.grid.filtradas().map(f => [f.legajo, f.nombre, f.jornal == null ? '' : f.jornal, f.dias, f.cDias, f.horas, f.cHe, f.sabados, f.cSab, f.cGrat, f.aPagar, f.t55011, f.t55014, f.t55017, f.tGrat, f.tOtros, f.tRedondeo, f.tTotal, f.dif == null ? '' : f.dif, ESTADOS[f.estado][0]]));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), 'Efectivo NQN'); XLSX.writeFile(wb, 'efectivo_nqn_' + est.mes + '.xlsx');
     });
     await cargar();

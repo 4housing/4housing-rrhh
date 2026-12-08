@@ -65,3 +65,4 @@ Corridos el 2026-11-08 (y `rrhh_03_lectura_planificacion.sql` el 2026-11-09, ver
 (`rrhh_00_sector.sql` no hizo falta: `'rrhh'` ya existía en `sector_portal`). Octubre 2026 importado desde la pantalla;
 verificado contra el F.931: 4 lotes, 47 legajos y remuneraciones (Haberes 4H) idénticas a la declaración jurada.
 | `rrhh_73_nqn_persona.sql` | Valores propios por persona y mes de Neuquén para «Efectivo Oper NQN»: jornal propio (si no es el de la escala) e importe fijo por sábado. Sin datos en el archivo (se cargan desde la pantalla). RLS `authenticated` con «costos». Se corre a mano, antes del deploy. |
+| `rrhh_74_nqn_gratificacion.sql` | Agrega `gratificacion` a `rrhh_nqn_persona`: la gratificación por liquidación final de Neuquén, cargada a mano por persona y mes. Sin datos en el archivo. Se corre a mano, antes del deploy. |
