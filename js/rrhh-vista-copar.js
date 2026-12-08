@@ -71,9 +71,9 @@
       const personas = [], revisar = [], excluidos = [];
       for (const e of est.emp) {
         if (e.activo === false) continue;
+        if (est.noAplica && est.noAplica.has(Number(e.legajo))) { excluidos.push({ legajo: e.legajo, nombre: e.nombre, motivo: est.noAplica.get(Number(e.legajo)) }); continue; }   // «no aplica» manda sobre la categoría
         const cod = String(e.categoria_efectivo || '').toUpperCase(), d = cod ? (est.descCat || new Map()).get(cod) : null;
         if (d && cf.has(C.clave(d))) { personas.push({ legajo: e.legajo, categoria: d }); continue; }
-        if (est.noAplica && est.noAplica.has(Number(e.legajo))) { excluidos.push({ legajo: e.legajo, nombre: e.nombre, motivo: est.noAplica.get(Number(e.legajo)) }); continue; }
         // solo se avisa de jornaleros ACTIVOS en el mes: no de mensualizados ni de quien ya se fue (egreso antes del mes) o todavía no había entrado (alta posterior)
         if (e.tipo_pago === 'mensualizado') continue;
         const ini = est.mes + '-01', fin = est.mes + '-31', alta = String(e.ultima_alta || e.alta_tango || '').slice(0, 10), egr = String(e.fecha_egreso || '').slice(0, 10);
@@ -91,7 +91,8 @@
         + (est.revisar && est.revisar.length ? '<div class="est mal" style="margin-top:10px"><b>Revisar (' + est.revisar.length + '):</b> estos operarios no entran en el cálculo hasta que se corrija su categoría de efectivo en Categorías o se cargue el coeficiente en la pestaña Coeficientes.<br>' + est.revisar.map(x => esc(x.legajo + ' · ' + x.nombre + ': ' + x.motivo) + (puedeEditar ? ' <button type="button" class="btn-mini" data-noap="' + x.legajo + '" title="No le corresponde copar de operarios (baja, mensualizado…): deja de avisarse">No aplica</button>' : '')).join('<br>') + '</div>' : '')
         + (est.excluidos && est.excluidos.length ? '<details style="margin-top:8px"><summary class="nota" style="cursor:pointer">' + est.excluidos.length + ' legajo(s) marcados como «no aplica» (no se avisan)</summary><p class="nota">' + est.excluidos.map(x => esc(x.legajo + ' · ' + x.nombre) + (puedeEditar ? ' <button type="button" class="btn-mini" data-vuelve="' + x.legajo + '">Volver a avisar</button>' : '')).join('<br>') + '</p></details>' : '');
       const filas = r.filas.map(x => ({ ...x, persona: nom.get(x.legajo) || '(sin padrón)', liq: est.liq.has(x.legajo) ? est.liq.get(x.legajo) : null }));
-      const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
+      const cols = [...(puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', sticky: true, min: 30, texto: () => '', html: f => '<button type="button" class="btn sec" data-noap="' + f.legajo + '" title="No le corresponde copar (baja, mensualizado, etc.): sale del cálculo" style="padding:0 6px">✕</button>', valor: () => 0 }] : []),
+        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
         { k: 'cat', titulo: 'Categoría de copar', cls: 'izq', min: 150, texto: f => f.categoria }, { k: 'coef', titulo: 'Coef.', tipo: 'n', min: 64, texto: f => (f.coef * 100).toLocaleString('es-AR', { maximumFractionDigits: 4 }) + ' %', valor: f => f.coef },
         { k: 'imp', titulo: 'Copar', tipo: 'n', min: 92, texto: f => ars(f.importe), valor: f => f.importe }, { k: 'red', titulo: 'Redondeado\na miles', tipo: 'n', min: 96, texto: f => ars(f.redondeado), valor: f => f.redondeado }, { k: 'liq', titulo: 'Liquidado\nen Tango', tipo: 'n', min: 92, texto: f => (f.liq == null ? '' : ars(f.liq)), valor: f => f.liq || 0 },
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 84, texto: f => (f.liq == null ? '' : ars(f.importe - f.liq)), valor: f => (f.liq == null ? 0 : f.importe - f.liq) }];
@@ -256,9 +257,9 @@
       const t = ev.target.closest('[data-ct],button'); if (!t || !$main.contains(t)) return;
       if (t.dataset.ct) { est.tab = t.dataset.ct; msg(''); return pintar(); }
       if ((t.dataset.noap || t.dataset.vuelve) && puedeEditar) {
-        const leg = Number(t.dataset.noap || t.dataset.vuelve), r = t.dataset.noap ? await sb.from('rrhh_copar_no_aplica').upsert({ legajo: leg, motivo: 'baja o mensualizado' }, { onConflict: 'legajo' }) : await sb.from('rrhh_copar_no_aplica').delete().eq('legajo', leg);
+        const leg = Number(t.dataset.noap || t.dataset.vuelve), r = t.dataset.noap ? await sb.from('rrhh_copar_no_aplica').upsert({ legajo: leg, motivo: 'no corresponde' }, { onConflict: 'legajo' }) : await sb.from('rrhh_copar_no_aplica').delete().eq('legajo', leg);
         if (r.error) { msg('No se pudo guardar: ' + r.error.message + ' (¿corriste sql/rrhh_68_copar_no_aplica.sql?)', 'er'); return; }
-        if (t.dataset.noap) est.noAplica.set(leg, 'baja o mensualizado'); else est.noAplica.delete(leg);
+        if (t.dataset.noap) est.noAplica.set(leg, 'no corresponde'); else est.noAplica.delete(leg);
         return pintarCalcTabla();
       }
       if (t.id === 'cp-xlsx') { const f = est.grid ? est.grid.filtradas() : [], aoa = [['Legajo', 'Persona', 'Categoría de copar', 'Coeficiente', 'Copar', 'Redondeado a miles', 'Liquidado en Tango', 'Diferencia']].concat(f.map(x => [x.legajo, x.persona, x.categoria, x.coef, Math.round(x.importe * 100) / 100, x.redondeado, x.liq == null ? '' : x.liq, x.liq == null ? '' : Math.round((x.importe - x.liq) * 100) / 100])); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Copar operarios'); XLSX.writeFile(wb, 'copar_operarios_' + est.mes + '.xlsx'); return; }
