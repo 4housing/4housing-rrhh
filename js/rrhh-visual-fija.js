@@ -25,7 +25,7 @@
     let top = topbar ? topbar.offsetHeight : 0;
     for (const el of nuevas) {
       if (el.offsetHeight > root.innerHeight * 0.3) { el.classList.remove('fija-arriba'); el.style.top = ''; continue; }
-      el.classList.add('fija-arriba'); el.style.top = top + 'px'; top += el.offsetHeight + 8;
+      el.classList.add('fija-arriba'); el.style.top = top + 'px'; top += el.offsetHeight;
     }
     fijarTabla(main, top);
   }
