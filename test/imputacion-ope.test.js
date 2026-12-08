@@ -64,3 +64,9 @@ test('textoPlani: dice qué figura en la plani, o que no figura', () => {
   assert.equal(m.get(O.key('2030-01-05', 1, 'sabado')), 'X1 · Obra');
   assert.match(m.get(O.key('2030-01-05', 2, 'sabado')), /No figura/);
 });
+
+test('emparejar: «OE-V-4432-03» es el IF4432 (prefijo distinto, mismo número)', () => {
+  const lista = [{ codigo: 'IF4432', nombre: 'IF4432 SECINT VM' }, { codigo: 'IF4417', nombre: 'IF4417 VICUÑA' }];
+  assert.equal(O.emparejar(lista, { codigo: 'OE-V-4432-03', nombre: 'Edificio' }).codigo, 'IF4432');
+  assert.equal(O.emparejar(lista, { codigo: 'OE-V-5555-03' }), null);
+});
