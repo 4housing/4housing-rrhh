@@ -124,6 +124,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 .es-centro .tbl.fija thead th .th-in{justify-content:center;}
 .es-centro .tbl.fija .th-t{text-align:center;}   /* escalas: títulos centrados */
 .es-centro .tbl.fija thead th{text-align:center;}
+.fija-arriba{position:sticky;z-index:15;background:var(--bg);padding:8px 0 6px;margin-bottom:8px;box-shadow:0 1px 0 var(--line);}   /* la barra de arriba queda fija al bajar (js/rrhh-visual-fija.js) */
 .tbl.fija td.cen{text-align:center !important;}   /* valores centrados (Bonos de Producción) */
 .tbl.fija th.cen:not(.g) .th-in{justify-content:center;}
 .lq-compu .tbl.fija.compacta th,.lq-compu .tbl.fija.compacta td{font-size:11px;padding:6px 4px;}   /* Liquidación: que entre entera en la pantalla de una compu */
@@ -296,6 +297,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-prestamos.js"></script>
 <script src="js/rrhh-prestamos-efvo.js"></script>
 <script src="js/rrhh-vista-prestamos-efvo.js"></script>
+<script src="js/rrhh-visual-fija.js"></script>
 <script src="js/rrhh-adelantos-copar.js"></script>
 <script src="js/rrhh-vista-adelantos-copar.js"></script>
 <script src="js/rrhh-vista-prestamos-hub.js"></script>
@@ -320,6 +322,7 @@ const CONFIG = {
 const SECTOR = 'rrhh';
 
 const $main = document.getElementById('main');
+if (window.RRHHVisualFija) RRHHVisualFija.iniciar($main, document.querySelector('.topbar'));   // inmovilizar la visual: la barra de arriba queda fija al bajar
 const $app  = document.getElementById('app');
 const $gate = document.getElementById('gate');
 let sb = null;
