@@ -50,8 +50,40 @@
       const k = key(e.fecha, e.legajo, e.tipo), d = dest.get(k), vh = o.valorHora ? o.valorHora(e.legajo) : null;
       let importe = null;
       if (vh != null && vh > 0) { const im = Efo.importes(vh, { sabado: e.tipo === 'sabado' ? e.cantidad : 0, feriado: e.tipo === 'feriado' ? e.cantidad : 0, horas: e.tipo === 'extra50oc' ? e.cantidad : 0 }, medio.has(Number(e.legajo))); importe = e.tipo === 'sabado' ? im.sabado : e.tipo === 'feriado' ? im.feriado : im.extra; }
-      return { id: 'ope|' + k, key: k, legajo: e.legajo, fecha: e.fecha, tipo: e.tipo, cantidad: e.cantidad, estado: 'autorizada', proyecto: d ? d.codigo : '', proyecto_nombre: d ? d.nombre || d.codigo : '', persona: o.nombre ? o.nombre(e.legajo) : '', jornal: true, importe };
+      return { id: 'ope|' + k, key: k, legajo: e.legajo, fecha: e.fecha, tipo: e.tipo, cantidad: e.cantidad, estado: 'autorizada', proyecto: d ? d.codigo : '', proyecto_nombre: d ? d.nombre || d.codigo : '', persona: o.nombre ? o.nombre(e.legajo) : '', jornal: true, importe, origen: d && d.origen || '', varios: !!(d && d.varios) };
     });
   }
-  return { key, entradas, filas };
+
+  const norm = x => String(x == null ? '' : x).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  /** Proyecto habilitado que corresponde a un proyecto de la planificación: mismo nombre, mismo código, o su código como palabra en el nombre. */
+  function emparejar(lista, p) {
+    const L = (lista || []).filter(x => x.codigo !== 'GG'), t = [norm(p.codigo), norm(p.nombre)].filter(Boolean).flatMap(x => /^\d/.test(x) ? [x, 'if' + x] : [x]); // «4417 VICUÑA» → «IF4417 VICUÑA» (misma regla que Asientos)
+    for (const x of L) if (t.includes(norm(x.nombre)) || t.includes(norm(x.codigo))) return x;
+    for (const x of L) { const c = norm(x.codigo); if (c && t.some(s => (' ' + s + ' ').includes(' ' + c + ' '))) return x; }
+    return null;
+  }
+  /**
+   * Destino sugerido desde la PLANIFICACIÓN: para cada entrada (persona + día) el proyecto en el que esa persona figura ese día (persona real, sin ausencia).
+   * Si hay varios, gana el de más horas (para horas extra, el de más horas extra). Solo cuenta si coincide con un proyecto habilitado.
+   * o: { entradas, detalle:[{ fecha, legajo, proyecto_codigo, proyecto_nombre, horas_normales, horas_extra, ausente }], lista:[{ codigo, nombre }] }
+   * → Map('AAAA-MM-DD|legajo|tipo' → { codigo, nombre, origen:'planificación', varios:boolean })
+   */
+  function desdePlani(o) {
+    const por = new Map();
+    for (const d of o.detalle || []) {
+      if (d.ausente || d.legajo == null || !(d.proyecto_codigo || d.proyecto_nombre)) continue;
+      const k = iso(d.fecha) + '|' + Number(d.legajo); if (!por.has(k)) por.set(k, []); por.get(k).push(d);
+    }
+    const out = new Map();
+    for (const e of o.entradas || []) {
+      const ds = por.get(iso(e.fecha) + '|' + Number(e.legajo)); if (!ds) continue;
+      const hs = d => e.tipo === 'extra50oc' ? num(d.horas_extra) : num(d.horas_normales) + num(d.horas_extra);
+      const ok = ds.map(d => ({ d, h: emparejar(o.lista, { codigo: d.proyecto_codigo, nombre: d.proyecto_nombre }) })).filter(x => x.h);
+      if (!ok.length) continue;
+      ok.sort((a, b) => hs(b.d) - hs(a.d));
+      out.set(key(e.fecha, e.legajo, e.tipo), { codigo: ok[0].h.codigo, nombre: ok[0].h.nombre, origen: 'planificación', varios: new Set(ok.map(x => x.h.codigo)).size > 1 });
+    }
+    return out;
+  }
+  return { key, entradas, filas, emparejar, desdePlani };
 });
