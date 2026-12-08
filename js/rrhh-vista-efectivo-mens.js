@@ -44,6 +44,7 @@
       try {
         let emp; try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,tipo_pago', ['legajo']); } catch (e) { try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo', ['legajo']); } catch (e2) { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala', ['legajo']); } }
         est.emp = emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, categoria: e.categoria_escala || e.categoria_recibo || '', jornalizado: e.tipo_pago === 'jornalizado' }));
+        est.vig = new Map(); try { (await traerTodo(sb, 'rrhh_empleados', 'legajo,ultima_alta,alta_tango,fecha_egreso', ['legajo'])).forEach(e => est.vig.set(Number(e.legajo), { alta: e.ultima_alta || e.alta_tango || null, egreso: e.fecha_egreso || null })); } catch (e) { /* sin fechas de alta y egreso: no se filtra por vigencia */ }
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
         est.ben = { beneficios: await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']), valores: await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor', ['periodo', 'beneficio_id']),
@@ -74,14 +75,17 @@
         if (est.extrasError) avisos.push('No pude leer las extras (' + est.extrasError + '): no se cuentan. Hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación».');
         // los jornalizados no van acá (se liquidan con jornales): se sacan salvo que tengan escala administrativa (legajos 1000 a 1003, socios)
         const fuera = new Set(est.emp.filter(e => e.jornalizado && !E.vigente(est.escCat, e.categoria, est.mes)).map(e => Number(e.legajo)));
+        // quien todavía no había ingresado en el mes, o ya se había ido, no se liquida (según las fechas de alta y egreso del padrón; sin fecha se asume vigente)
+        const ini = est.mes + '-01', fin = est.mes + '-31', fueraVig = new Set();
+        for (const [l, v] of est.vig || []) if ((v.alta && String(v.alta).slice(0, 10) > fin) || (v.egreso && String(v.egreso).slice(0, 10) < ini)) { fueraVig.add(Number(l)); fuera.add(Number(l)); }
         const emp = est.emp.filter(e => !fuera.has(Number(e.legajo)));
         for (const m of [benef, benefDet, tango]) if (m) for (const l of [...m.keys()]) if (fuera.has(Number(l))) m.delete(l);
         const extras = est.extras.filter(x => !fuera.has(Number(x.legajo)));
         est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, benef, benefDet, bonos: est.bonos || null, tango });
-        est.res.fuera = fuera.size; est.extrasMes = extras;
+        est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre }));
         est.res.avisos = avisos.concat(est.res.avisos);
-        if (est.res.fuera) est.res.avisos.push(est.res.fuera + ' jornalizado(s) no se incluyen (se liquidan con jornales).');
+        if (est.res.fuera) est.res.avisos.push((est.res.fuera - est.res.fueraVig) + ' jornalizado(s) no se incluyen (se liquidan con jornales)' + (est.res.fueraVig ? ' y ' + est.res.fueraVig + ' persona(s) sin vigencia en el mes (alta posterior o egreso anterior).' : '.'));
       } catch (e) { msg('No pude calcular ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
       pintar();
     }
