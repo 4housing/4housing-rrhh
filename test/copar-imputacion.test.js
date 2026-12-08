@@ -43,3 +43,14 @@ test('coparDelMes: coeficiente × base en pesos, sin los «no aplica» ni los de
   assert.equal(I.coparDelMes({ ...o, estado: 'impago' }).total, 0);
   assert.equal(I.coparDelMes({ ...o, tc: null }).total, 0);
 });
+test('auto: el proyecto de facturación es el proyecto (por nombre, o por código dentro del nombre); lo manual manda; el ajuste no tiene destino', () => {
+  const lista = [{ codigo: 'GG', nombre: 'Gasto general' }, { codigo: 'IF1000', nombre: 'IF1000 ALFA' }, { codigo: 'IF2000', nombre: 'Beta srl' }];
+  const l = I.lineasMes(base, '2026-11', -20), a = I.auto(l, lista);
+  assert.equal(a.get(l[0].key).codigo, 'IF1000');           // mismo nombre (sin importar mayúsculas)
+  assert.equal(a.get(l[1].key).codigo, 'IF2000');           // «IF2000 BETA»: el código está en el nombre
+  assert.equal(a.has(l[3].key), false);                     // el ajuste se asigna a mano
+  const man = new Map([[l[0].key, { codigo: 'GG', nombre: 'Gasto general' }]]);
+  assert.equal(I.destinos(l, lista, man).get(l[0].key).codigo, 'GG');
+  const r = I.imputar({ lineas: l, destinos: I.destinos(l, lista, new Map()), copar: 980 });
+  assert.equal(r.sin.n, 1); assert.equal(r.filas.find(x => x.clave === 'IF1000').copar, 600);   // 600 / 980 de USD × 980
+});
