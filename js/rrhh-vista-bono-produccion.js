@@ -23,7 +23,7 @@
   async function pg(sb, tabla, cols, ord, fil) { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, E = ctx.Efm || root.RRHHEfectivoMens, PR = ctx.Proyectos || root.RRHHProyectos, I = root.RRHHImputacionExtras, GG = I.GG, PE = ctx.Persona || root.RRHHPersona, CI = root.RRHHCoparImp;
+    const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, E = ctx.Efm || root.RRHHEfectivoMens, PR = ctx.Proyectos || root.RRHHProyectos, I = root.RRHHImputacionExtras, GG = I.GG, PE = ctx.Persona || root.RRHHPersona, CI = root.RRHHCoparImp, OP = root.RRHHImputacionOpe, EFO = root.RRHHEfectivoOpe;
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de producción hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puede = PERM.editar.has('autorizar') || PERM.editar.has('costos'), $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, sel: new Set(), gImp: null, gCla: null, soloSin: false };
@@ -36,7 +36,7 @@
         + '<div class="barra" style="gap:8px;margin-top:6px"><label style="font-weight:400"><input type="checkbox" id="bp-solosin"> Mostrar solo las sin clasificar</label><button type="button" class="btn sec" id="bp-tild-vis">Tildar las que se ven</button><button type="button" class="btn sec" id="bp-tild-nada">Destildar</button><span id="bp-nsel" class="nota" style="margin:0"></span></div></div></div>' : '')
       + '<div id="bp-cla" class="es-centro lq-compu" style="margin-top:8px"></div>'
       + '<p class="nota" style="margin-top:8px">Las extras de los mensualizados se imputan al proyecto en el que se trabajó; si no corresponde a un proyecto, elegí «Gasto general (sin proyecto)». Solo se ofrecen los proyectos habilitados en la solapa «Proyectos habilitados». Solo cuentan las novedades <b>autorizadas</b> (las pendientes se avisan aparte). '
-      + 'Los importes son los de la solapa Extras (base × factor × cantidad) y se ven con permiso «Costos». <b>Copar operarios</b>: el copar del mes de los operarios, repartido entre los proyectos según la solapa Copar operarios › Imputación a proyectos (proporcional a los USD de cada renglón). <b>Jornalizados</b>: la columna está preparada pero hoy queda en cero, porque todavía no se imputan sus extras (se liquidan con jornales); cuando se sumen se van a ver al lado de los mensualizados.</p>';
+      + 'Los importes son los de la solapa Extras (base × factor × cantidad) y se ven con permiso «Costos». <b>Copar operarios</b>: el copar del mes de los operarios, repartido entre los proyectos según la solapa Copar operarios › Imputación a proyectos (proporcional a los USD de cada renglón). <b>Jornalizados</b>: sábados, domingos/feriados y horas extra de los operarios, un renglón por día y por persona, con el importe de «Efectivo operarios» (valor hora × factor × cantidad). Salen de las novedades importadas de Tango (4H OC) o, si el mes no tiene, de lo aprobado en Fichadas; se clasifican igual que las de mensualizados.</p>';
     const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     const lista = () => I.listaHabilitada(est.proy.lista);
     const pintarDl = () => { const w = $('bp-dlw'); if (w && PR) w.innerHTML = PR.datalist('bp-dl', lista()); };
@@ -59,12 +59,41 @@
       const lineas = CI.lineasMes(c.base, est.mes, Number(m.ajuste_usd) || 0), manual = new Map(c.imp.filter(x => x.mes === est.mes).map(x => [CI.key(x.proyecto, x.concepto), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
       return { cop, imp: CI.imputar({ lineas, destinos: CI.destinos(lineas, lista(), manual), copar: cop.total }) };
     }
-    /** Filas por proyecto: las extras de r (I.porProyecto) más el copar imputado; un proyecto con solo copar también aparece. */
-    function filasImp(r, cm) {
-      const m = new Map(r.filas.map(f => [f.clave, { ...f, copar: 0 }]));
-      if (cm) for (const f of cm.imp.filas) { const o = m.get(f.clave) || { clave: f.clave, proyecto: f.clave, nombre: f.clave ? f.nombre : 'Sin clasificar', n: 0, cant: { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 }, importe: 0, copar: 0 }; o.copar = f.copar; m.set(f.clave, o); }
-      const filas = [...m.values()].filter(o => o.clave).sort((a, b) => a.clave.localeCompare(b.clave)); if (m.has('')) filas.push(m.get(''));
+    /** Filas por proyecto: extras de mensualizados (r), de jornalizados (rj) y copar imputado (cm). Un proyecto con solo copar o solo jornalizados también aparece. */
+    function filasImp(r, rj, cm) {
+      const m = new Map(), vacio = (clave, nombre) => ({ clave, proyecto: clave, nombre: clave ? nombre : 'Sin clasificar', n: 0, cant: { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 }, importe: 0, importeJ: 0, copar: 0 });
+      const o = (clave, nombre) => { if (!m.has(clave)) m.set(clave, vacio(clave, nombre)); return m.get(clave); };
+      for (const f of r.filas) { const x = o(f.clave, f.nombre); x.n += f.n; x.importe += f.importe; for (const k of Object.keys(x.cant)) x.cant[k] += f.cant[k] || 0; }
+      for (const f of (rj ? rj.filas : [])) { const x = o(f.clave, f.nombre); x.n += f.n; x.importeJ += f.importe; for (const k of Object.keys(x.cant)) x.cant[k] += f.cant[k] || 0; }
+      if (cm) for (const f of cm.imp.filas) o(f.clave, f.nombre).copar = f.copar;
+      const filas = [...m.values()].filter(x => x.clave).sort((a, b) => a.clave.localeCompare(b.clave)); if (m.has('')) filas.push(m.get(''));
       return filas;
+    }
+    /** Sábados, feriados y horas extra de los jornaleros (los que no tienen escala administrativa: esos van con los mensualizados). Se leen del mes elegido. */
+    async function cargarOpeMes() {
+      est.opeError = null; est.ope = [];
+      if (!OP || !EFO) return;
+      try {
+        if (!est.opeBase) {
+          const [emp, esc] = await Promise.all([pg(sb, 'rrhh_empleados', '*', ['legajo']), pg(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,valor_hora', ['grupo', 'categoria', 'periodo'], { grupo: 'operario' })]);
+          const cats = PE ? await PE.cargarCategorias(sb) : { catalogo: [], mix: [] };
+          est.opeBase = { emp, esc, cats };
+        }
+        const mes = est.mes, [y, mm] = mes.split('-').map(Number), d = mes + '-01', h = mes + '-' + pad(new Date(y, mm, 0).getDate());
+        const nov = await pg(sb, 'rrhh_novedades', 'legajo,fecha,cod_novedad,cantidad', ['fecha', 'legajo'], { periodo: mes, empresa: '4H_OC' }).catch(() => []);
+        const partes = (await pg(sb, 'rrhh_partes_dia', 'legajo,fecha,estado,extra50_aprobada_min,extra100_aprobada_min', ['fecha', 'legajo']).catch(() => [])).filter(x => x.fecha >= d && x.fecha <= h);
+        const feriados = new Set((await pg(sb, 'rrhh_feriados', 'fecha', ['fecha']).catch(() => [])).map(x => x.fecha));
+        const carga = (await pg(sb, 'rrhh_novedades_carga', 'legajo,fecha,codigo,cantidad,empresa', ['fecha', 'legajo']).catch(() => [])).filter(x => x.fecha >= d && x.fecha <= h);
+        let sel = []; const rr = await sb.from('rrhh_extra_ope_proyecto').select('fecha,legajo,tipo,proyecto_codigo,proyecto_nombre'); if (rr.error) est.opeError = rr.error.message; else sel = rr.data || [];
+        const B = est.opeBase, ini = d, fin = h, esNqn = e => !!PE && PE.grupoDe(e, B.cats) === 'operario_nqn';
+        const set = new Set(B.emp.filter(e => e.tipo_pago === 'jornalizado' && !baseDe(e.legajo, mes) && !esNqn(e) && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin))).map(e => Number(e.legajo)));
+        const nombre = new Map(B.emp.map(e => [Number(e.legajo), e.nombre])), medio = new Set(B.emp.filter(e => e.medio_jornal).map(e => Number(e.legajo)));
+        const catDe = new Map(B.emp.map(e => { const ef = String(e.categoria_efectivo || '').trim(), hay = ef && B.esc.some(f => String(f.categoria).trim() === ef); return [Number(e.legajo), hay ? ef : (e.categoria_escala || e.categoria_recibo || '')]; }));
+        const en = OP.entradas({ mes, set, nov, partes, feriados, carga });
+        const dest = new Map(sel.filter(x => String(x.fecha).slice(0, 7) === mes).map(x => [OP.key(x.fecha, x.legajo, x.tipo), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
+        est.ope = OP.filas({ entradas: en.entradas, valorHora: l => { const v = EFO.vigente(B.esc, catDe.get(Number(l)), mes); return v ? Number(v.valor_hora) : null; }, medio, nombre: l => nombre.get(Number(l)) || '', destinos: dest });
+        est.opeOrigen = en;
+      } catch (e) { est.ope = []; est.opeError = e.message; }
     }
     async function cargar() {
       msg('Cargando…');
@@ -79,7 +108,7 @@
       const ult = Array.from({ length: 12 }, (_, k) => { const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); });
       const meses = [...new Set([...est.filas.map(f => String(f.fecha).slice(0, 7)), ...ult])].sort().reverse(); if (!meses.includes(est.mes)) est.mes = meses[0];
       $('bp-mes').innerHTML = meses.map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
-      await cargarCopar(); msg(''); pintar();
+      await cargarCopar(); await cargarOpeMes(); msg(''); pintar();
     }
     const baseDe = (l, per) => { const e = E.vigente(est.val.esc, est.val.cat.get(Number(l)), per); if (!e) return null; const bruto = Math.round(Number(e.sueldo_recibo || 0) / E.NETO * 100) / 100; return { bruto, base: Math.round((bruto + Number(e.copar || 0)) * 100) / 100 }; };
     const importe = f => { const b = baseDe(f.legajo, String(f.fecha).slice(0, 7)); return b ? E.importeExtra(f.tipo, b.base, f.cantidad, b.bruto) : null; };
@@ -87,53 +116,70 @@
     const delMes = () => est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => a.legajo - b.legajo || String(a.fecha).localeCompare(String(b.fecha)));
 
     function pintar() {
-      const rows = delMes(), r = I.porProyecto(rows, importe), cm = coparMes(), filas = filasImp(r, cm), copTot = cm ? cm.cop.total : 0;
-      $('bp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + r.total.n + ' novedad(es) autorizada(s) · <b>Total extras: ' + mon(r.total.importe) + '</b>' + (cm ? ' · <b>Copar operarios: ' + mon(copTot) + '</b>' : '')
+      const rows = delMes(), r = I.porProyecto(rows, importe), rj = I.porProyecto(est.ope || [], f => f.importe), cm = coparMes(), filas = filasImp(r, rj, cm), copTot = cm ? cm.cop.total : 0;
+      const nTot = r.total.n + rj.total.n, sinN = r.sin.n + rj.sin.n, sinImp = r.sin.importe + rj.sin.importe;
+      $('bp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + nTot + ' novedad(es) autorizada(s) · <b>Extras mensualizados: ' + mon(r.total.importe) + '</b> · <b>Jornalizados: ' + mon(rj.total.importe) + '</b>' + (cm ? ' · <b>Copar operarios: ' + mon(copTot) + '</b>' : '')
         + (cm && cm.imp.sin.n ? '<br><span style="color:#8a6a00">⚠ Copar sin proyecto: ' + cm.imp.sin.n + ' renglón(es) por ' + mon(cm.imp.sin.copar) + ' (se asignan en Copar operarios › Imputación a proyectos).</span>' : '')
         + (est.copError ? '<br><span style="color:#a15c00">Copar operarios no disponible (' + esc(est.copError) + '): ¿corriste sql/rrhh_70_copar_imputacion.sql?</span>' : '')
-        + (r.sin.n ? '<br><span style="color:#8a6a00">⚠ ' + r.sin.n + ' sin proyecto (' + mon(r.sin.importe) + '): clasificalas más abajo.</span>' : '')
+        + (est.opeError ? '<br><span style="color:#a15c00">Jornalizados no disponible (' + esc(est.opeError) + '): ¿corriste sql/rrhh_71_extras_operarios_proyecto.sql?</span>' : '')
+        + (sinN ? '<br><span style="color:#8a6a00">⚠ ' + sinN + ' sin proyecto (' + mon(sinImp) + '): clasificalas más abajo.</span>' : '')
+        + (rj.total.n && est.opeOrigen ? '<br><span style="color:#6b6b6b">Jornalizados: días ' + esc(est.opeOrigen.origenDias) + ' · horas extra: ' + esc(est.opeOrigen.origenHoras) + '.</span>' : '')
         + (r.pendientes ? '<br><span style="color:#8a6a00">' + r.pendientes + ' pendiente(s) de autorización: no se imputan hasta que se autoricen.</span>' : '') + '</div></div>';
-      $('bp-linea').innerHTML = '<b>' + r.total.n + '</b> novedad(es) · <b>' + mon(r.total.importe) + '</b>' + (r.sin.n ? ' · <span style="color:#8a6a00">⚠ ' + r.sin.n + ' sin clasificar (' + mon(r.sin.importe) + ')</span>' : ' · <span style="color:#3d5a1f">✓ todo clasificado</span>') + (r.pendientes ? ' · <span style="color:#8a6a00">' + r.pendientes + ' pend. de autorizar</span>' : '');
-      $('bp-pend').innerHTML = '<p class="nota" style="margin:0 0 6px">' + (r.sin.n ? '<span style="color:#8a6a00">⚠ Pendiente de clasificar: <b>' + r.sin.n + '</b> novedad(es) por ' + mon(r.sin.importe) + ' (filtrá la columna «Proyecto» por «Sin clasificar» o tildá «solo las sin clasificar»).</span>' : '<span style="color:#3d5a1f">✓ Todo clasificado. Abajo se ve el detalle de cada novedad.</span>') + '</p>';
+      $('bp-linea').innerHTML = '<b>' + nTot + '</b> novedad(es) · <b>' + mon(r.total.importe + rj.total.importe) + '</b>' + (sinN ? ' · <span style="color:#8a6a00">⚠ ' + sinN + ' sin clasificar (' + mon(sinImp) + ')</span>' : ' · <span style="color:#3d5a1f">✓ todo clasificado</span>') + (r.pendientes ? ' · <span style="color:#8a6a00">' + r.pendientes + ' pend. de autorizar</span>' : '');
+      $('bp-pend').innerHTML = '<p class="nota" style="margin:0 0 6px">' + (sinN ? '<span style="color:#8a6a00">⚠ Pendiente de clasificar: <b>' + sinN + '</b> novedad(es) por ' + mon(sinImp) + ' (filtrá la columna «Proyecto» por «Sin clasificar» o tildá «solo las sin clasificar»).</span>' : '<span style="color:#3d5a1f">✓ Todo clasificado. Abajo se ve el detalle de cada novedad.</span>') + '</p>';
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 100, texto: x => mon(f(x)), valor: f });
       const cc = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 74, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
       const ci = [{ k: 'proy', titulo: 'Proyecto', cls: 'izq', sticky: true, min: 240, texto: f => (f.clave ? f.clave + ' · ' + f.nombre : 'Sin clasificar'), valor: f => f.clave || '~' },
-        { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), cc('v', 'Vacaciones', 'vacaciones'), num('impm', 'Mensualizados', f => f.importe, 112), num('impj', 'Jornalizados', () => 0, 104), num('impc', 'Copar operarios', f => f.copar, 112), num('imp', 'Total', f => f.importe + f.copar, 112)];
+        { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), cc('v', 'Vacaciones', 'vacaciones'), num('impm', 'Mensualizados', f => f.importe, 112), num('impj', 'Jornalizados', f => f.importeJ, 104), num('impc', 'Copar operarios', f => f.copar, 112), num('imp', 'Total', f => f.importe + f.importeJ + f.copar, 112)];
       anchoTitulos(ci); ci.forEach(c => { c.fijo = true; });
       const m2 = { h: 'extra50oc', s: 'sabado', fe: 'feriado', v: 'vacaciones' };
-      est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v3', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas ni copar imputado en ' + mmy(est.mes) + '.',
-        pie: x => ci.map(c => (c.k === 'proy' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((s, f) => s + f.n, 0)) : m2[c.k] ? cnt(x.reduce((s, f) => s + f.cant[m2[c.k]], 0)) : c.k === 'impm' ? mon(x.reduce((s, f) => s + f.importe, 0)) : c.k === 'imp' ? mon(x.reduce((s, f) => s + f.importe + f.copar, 0)) : c.k === 'impc' ? mon(x.reduce((s, f) => s + f.copar, 0)) : c.k === 'impj' ? mon(0) : '')) });
+      est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v4', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas ni copar imputado en ' + mmy(est.mes) + '.',
+        pie: x => ci.map(c => (c.k === 'proy' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((s, f) => s + f.n, 0)) : m2[c.k] ? cnt(x.reduce((s, f) => s + f.cant[m2[c.k]], 0)) : c.k === 'impm' ? mon(x.reduce((s, f) => s + f.importe, 0)) : c.k === 'imp' ? mon(x.reduce((s, f) => s + f.importe + f.importeJ + f.copar, 0)) : c.k === 'impc' ? mon(x.reduce((s, f) => s + f.copar, 0)) : c.k === 'impj' ? mon(x.reduce((s, f) => s + f.importeJ, 0)) : '')) });
       est.gImp.render(filas);
       pintarCla();
     }
     function pintarCla() {
-      let rows = delMes(); if (est.soloSin) rows = rows.filter(f => !f.proyecto);
+      let rows = delMes().concat(est.ope || []); if (est.soloSin) rows = rows.filter(f => !f.proyecto);
+      const impDe = f => (f.jornal ? f.importe : importe(f));
       const cols = [];
       if (puede) cols.push({ k: 'sel', titulo: '', fijo: true, min: 40, anchoMin: 40, texto: f => (est.sel.has(f.id) ? 'Sí' : 'No'), html: f => '<input type="checkbox" data-sel="' + esc(f.id) + '"' + (est.sel.has(f.id) ? ' checked' : '') + '>' });
       cols.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(f.fecha), valor: f => String(f.fecha) },
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 130, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc(f.persona || '') + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>' },
-        { k: 'pers', titulo: 'Personal', cls: 'izq', min: 92, texto: () => 'Mensualizado' },
+        { k: 'pers', titulo: 'Personal', cls: 'izq', min: 92, texto: f => (f.jornal ? 'Jornalizado' : 'Mensualizado') },
         { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 140, texto: f => ETQ[f.tipo] },
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
-        { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(importe(f)), valor: f => importe(f) || 0 },
+        { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(impDe(f)), valor: f => impDe(f) || 0 },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => (f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada') },
         { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) : '<span style="color:#8a6a00">Sin clasificar</span>') });
       anchoTitulos(cols); cols.forEach(c => { c.fijo = true; });
-      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v2', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
-        pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (importe(f) || 0), 0)) : '')) });
+      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v3', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
+        pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (impDe(f) || 0), 0)) : '')) });
       est.gCla.render(rows); nsel();
     }
     const nsel = () => { const n = $('bp-nsel'); if (n) n.textContent = est.sel.size + ' tildada(s)'; };
     async function asignar(ids, proyecto) {
       if (!ids.length) { msg('No hay novedades para asignar.', 'warn'); return; }
-      const r = await sb.rpc('rrhh_extra_proyecto', { p_ids: ids, p_proyecto: proyecto ? proyecto.codigo : '', p_nombre: proyecto ? proyecto.nombre : null });
-      if (r.error) { msg('No se pudo asignar: ' + r.error.message + ' (¿corriste sql/rrhh_64_extras_proyecto.sql?)', 'mal'); return; }
-      est.sel.clear(); await cargar(); msg((proyecto ? 'Asignadas a ' + proyecto.nombre : 'Proyecto quitado') + ': ' + r.data + ' novedad(es).', 'ok');
+      const idsOpe = ids.filter(x => String(x).startsWith('ope|')), idsMens = ids.filter(x => !String(x).startsWith('ope|')); let n = 0;
+      if (idsMens.length) {
+        const r = await sb.rpc('rrhh_extra_proyecto', { p_ids: idsMens, p_proyecto: proyecto ? proyecto.codigo : '', p_nombre: proyecto ? proyecto.nombre : null });
+        if (r.error) { msg('No se pudo asignar: ' + r.error.message + ' (¿corriste sql/rrhh_64_extras_proyecto.sql?)', 'mal'); return; }
+        n += Number(r.data) || 0;
+      }
+      if (idsOpe.length) {
+        const filas = idsOpe.map(id => (est.ope || []).find(f => f.id === id)).filter(Boolean);
+        try {
+          if (proyecto) { const r = await sb.from('rrhh_extra_ope_proyecto').upsert(filas.map(f => ({ fecha: f.fecha, legajo: f.legajo, tipo: f.tipo, proyecto_codigo: proyecto.codigo, proyecto_nombre: proyecto.nombre })), { onConflict: 'fecha,legajo,tipo' }); if (r.error) throw new Error(r.error.message); }
+          else for (const f of filas) { const r = await sb.from('rrhh_extra_ope_proyecto').delete().eq('fecha', f.fecha).eq('legajo', f.legajo).eq('tipo', f.tipo); if (r.error) throw new Error(r.error.message); }
+          n += filas.length;
+        } catch (e) { msg('No se pudo asignar a los jornalizados: ' + e.message + ' (¿corriste sql/rrhh_71_extras_operarios_proyecto.sql? Si el mes está cerrado, dirección tiene que reabrirlo).', 'mal'); await cargarOpeMes(); pintar(); return; }
+      }
+      est.sel.clear(); if (idsMens.length) await cargar(); else { await cargarOpeMes(); pintar(); }
+      msg((proyecto ? 'Asignadas a ' + proyecto.nombre : 'Proyecto quitado') + ': ' + n + ' novedad(es).', 'ok');
     }
-    $main.addEventListener('change', ev => {
+    $main.addEventListener('change', async ev => {
       const t = ev.target;
-      if (t.id === 'bp-mes') { est.mes = t.value; est.sel.clear(); pintar(); }
+      if (t.id === 'bp-mes') { est.mes = t.value; est.sel.clear(); msg('Cargando…'); await cargarOpeMes(); msg(''); pintar(); }
       else if (t.id === 'bp-solosin') { est.soloSin = t.checked; pintarCla(); }
       else if (t.dataset && t.dataset.sel) { if (t.checked) est.sel.add(t.dataset.sel); else est.sel.delete(t.dataset.sel); nsel(); }
     });
@@ -147,9 +193,9 @@
       else if (id === 'bp-tild-nada') { est.sel.clear(); pintarCla(); }
     });
     $('bp-xlsx').addEventListener('click', () => {
-      const rows = delMes(), r = I.porProyecto(rows, importe);
-      const a1 = [['Proyecto', 'Nombre', 'Novedades', 'Hrs Extra', 'Sáb.', 'Fer.', 'Vacaciones', 'Mensualizados', 'Jornalizados', 'Copar operarios', 'Total']].concat(filasImp(r, coparMes()).map(f => [f.clave, f.nombre, f.n, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.cant.vacaciones, f.importe, 0, f.copar, f.importe + f.copar]));
-      const a2 = [['Fecha', 'Legajo', 'Persona', 'Concepto', 'Cantidad', 'Importe', 'Estado', 'Proyecto', 'Nombre del proyecto']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada', f.proyecto || '', f.proyecto_nombre || '']));
+      const rows = delMes(), r = I.porProyecto(rows, importe), rj = I.porProyecto(est.ope || [], f => f.importe);
+      const a1 = [['Proyecto', 'Nombre', 'Novedades', 'Hrs Extra', 'Sáb.', 'Fer.', 'Vacaciones', 'Mensualizados', 'Jornalizados', 'Copar operarios', 'Total']].concat(filasImp(r, rj, coparMes()).map(f => [f.clave, f.nombre, f.n, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.cant.vacaciones, f.importe, f.importeJ, f.copar, f.importe + f.importeJ + f.copar]));
+      const a2 = [['Fecha', 'Legajo', 'Persona', 'Personal', 'Concepto', 'Cantidad', 'Importe', 'Estado', 'Proyecto', 'Nombre del proyecto']].concat(rows.concat(est.ope || []).map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, f.jornal ? 'Jornalizado' : 'Mensualizado', ETQ[f.tipo], Number(f.cantidad), f.jornal ? f.importe : importe(f), f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada', f.proyecto || '', f.proyecto_nombre || '']));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por proyecto'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Novedades'); XLSX.writeFile(wb, 'extras_por_proyecto_' + est.mes + '.xlsx');
     });
     pintarDl(); await cargar();
