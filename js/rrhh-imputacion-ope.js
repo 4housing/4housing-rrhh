@@ -63,10 +63,10 @@
     // Por el código alfanumérico (IF4417, PL0096) donde esté: «VICUÑA 4417», «IF-4417», «4417». Sin prefijo, solo si los números identifican a un único proyecto habilitado.
     const raw = [p.codigo, p.nombre].map(x => String(x == null ? '' : x).toLowerCase()).join(' ');
     const toks = [...raw.matchAll(/(?:\b([a-z]{1,3})-?)?(\d{3,})/g)].map(m => ({ l: m[1] || '', n: m[2].replace(/^0+/, '') }));
-    for (const tk of toks) {
-      const c = L.filter(x => { const m = String(x.codigo).toLowerCase().match(/^([a-z]*)0*(\d+)$/); return m && m[2] === tk.n && (!tk.l || m[1] === tk.l); });
-      if (c.length === 1) return c[0];
-    }
+    const num2 = x => { const m = String(x.codigo).toLowerCase().match(/^([a-z]*)0*(\d+)$/); return m ? { l: m[1], n: m[2] } : null; };
+    for (const tk of toks) { const c = L.filter(x => { const m = num2(x); return m && m.n === tk.n && tk.l && m.l === tk.l; }); if (c.length === 1) return c[0]; }
+    // El prefijo de la plani puede ser otro (OE-V-4432-03 es el IF4432): se deduce por el número si identifica a un único proyecto.
+    for (const tk of toks) { const c = L.filter(x => { const m = num2(x); return m && m.n === tk.n; }); if (c.length === 1) return c[0]; }
     return null;
   }
   /**
