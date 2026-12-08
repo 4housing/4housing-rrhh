@@ -27,14 +27,14 @@
 
   /* ---------------- solapa «Liquidación» ---------------- */
   async function liquidacion(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Tabla, Efm: E, Ben: B } = ctx;
+    const { sb, $main, esc, PERM, XLSX, Tabla, Efm: E, Ben: B } = ctx, Be = ctx.Be || root.RRHHBonoExtra;
     ctx.titulo('Efectivo mensualizados', 'Liquidación del efectivo del mes: copar, extras y beneficios (solo para ver por pantalla)');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la liquidación en efectivo hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { emp: [], escCat: [], lotes: [], ben: null, extras: [], extrasError: '', mes: mesHoy, res: null, grid: null };
     $main.innerHTML = '<div class="barra"><label>Mes <select id="lq-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="lq-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla" class="es-centro lq-compu"></div>'
-      + '<p class="nota"><b>A pagar</b> = copar de la escala + extras, sábados y feriados + beneficios (Combo Hogar y adelantos de copar restan; cochera, viáticos, OSDE, monotributo y adicionales suman), redondeado <b>hacia arriba al millar siguiente</b>. '
+      + '<p class="nota"><b>A pagar</b> = copar de la escala + extras, sábados y feriados + bono de proyecto (solapa Bonos Extra, según el mes de cada hito) + beneficios (Combo Hogar y adelantos de copar restan; cochera, viáticos, OSDE, monotributo y adicionales suman), redondeado <b>hacia arriba al millar siguiente</b>. '
       + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar de la escala (sin presentismo ni antigüedad). Hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día '
       + '(derivado de liquidaciones de Tango de octubre; si <b>Tango</b> liquidó ese mes se muestra al lado para comparar). Cuenta solo lo cargado como extra de <b>efectivo</b> (no la «Extra 50% (recibo)», que va a Delta) y solo los beneficios del mes <b>guardados</b>. Solo para ver por pantalla.</p>';
     const msg = (t, c) => { const e = $('lq-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
@@ -50,6 +50,10 @@
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
         est.ben = { beneficios: await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']), valores: await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor', ['periodo', 'beneficio_id']),
           usos: await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado', ['periodo', 'beneficio_id', 'legajo']) };
+        // bonos extra por proyecto (hitos y personas); si todavía no corriste sql/rrhh_63_bonos_extra.sql, la columna «Bono proyecto» no aparece
+        est.pagosBono = null;
+        if (Be) { try { est.pagosBono = Be.pagos({ bonos: await traerTodo(sb, 'rrhh_bono_extra', 'id,nombre,activo', ['id']), hitos: await traerTodo(sb, 'rrhh_bono_extra_hito', 'bono_id,nro,descripcion,referencia,periodo,porcentaje', ['bono_id', 'nro']),
+          personas: await traerTodo(sb, 'rrhh_bono_extra_persona', 'bono_id,legajo,base', ['bono_id', 'legajo']), ajustes: await traerTodo(sb, 'rrhh_bono_extra_ajuste', 'bono_id,nro,legajo,importe', ['bono_id', 'nro', 'legajo']) }); } catch (e) { est.pagosBono = null; } }
         const x = await sb.rpc('rrhh_extra_listar', { p_dias: 400 });
         if (x.error) { est.extras = []; est.extrasError = x.error.message; } else { est.extras = x.data || []; est.extrasError = ''; }
       } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql y sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
@@ -80,11 +84,12 @@
         const ini = est.mes + '-01', fin = est.mes + '-31', fueraVig = new Set();
         for (const [l, v] of est.vig || []) if ((v.alta && String(v.alta).slice(0, 10) > fin) || (v.egreso && String(v.egreso).slice(0, 10) < ini)) { fueraVig.add(Number(l)); fuera.add(Number(l)); }
         const emp = est.emp.filter(e => !fuera.has(Number(e.legajo)));
-        for (const m of [benef, benefDet, tango]) if (m) for (const l of [...m.keys()]) if (fuera.has(Number(l))) m.delete(l);
+        const bonos = est.pagosBono ? Be.mapaMes(est.pagosBono, est.mes) : null;
+        for (const m of [benef, benefDet, tango, bonos]) if (m) for (const l of [...m.keys()]) if (fuera.has(Number(l))) m.delete(l);
         const extras = est.extras.filter(x => !fuera.has(Number(x.legajo)));
         const pendExtras = extras.filter(x => x.estado === 'pendiente' && String(x.fecha).slice(0, 7) === est.mes).length;
         if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
-        est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, benef, benefDet, bonos: est.bonos || null, tango });
+        est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, benef, benefDet, bonos, tango });
         est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre }));
         est.res.avisos = avisos.concat(est.res.avisos);
@@ -96,7 +101,7 @@
       const r = est.res, t = r.totales, hayTango = r.filas.some(f => f.tango != null), cuenta = k => r.filas.filter(f => f.estado === k).length;
       msg('', '');
       $('lq-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + r.filas.length + ' persona(s)<br>'
-        + '<b>Copar:</b> $ ' + ars(t.copar) + ' · <b>Extras:</b> $ ' + ars(t.extras) + ' · <b>Beneficios:</b> $ ' + ars(t.benef) + (t.adelantos ? ' · <b>Adelantos:</b> $ ' + ars(t.adelantos) : '') + ' · <b>Redondeo:</b> $ ' + ars(t.redondeo)
+        + '<b>Copar:</b> $ ' + ars(t.copar) + ' · <b>Extras:</b> $ ' + ars(t.extras) + ' · <b>Beneficios:</b> $ ' + ars(t.benef) + (t.bono ? ' · <b>Bono proyecto:</b> $ ' + ars(t.bono) : '') + (t.adelantos ? ' · <b>Adelantos:</b> $ ' + ars(t.adelantos) : '') + ' · <b>Redondeo:</b> $ ' + ars(t.redondeo)
         + '<br><b>Total a pagar en efectivo: $ ' + ars(t.total) + '</b>' + (hayTango ? ' · Tango liquidó: $ ' + ars(t.tango) + ' · Diferencia: $ ' + ars(t.total - t.tango) + ' (coinciden ' + cuenta('ok') + ', difieren ' + cuenta('dif') + ', sin escala ' + cuenta('sinescala') + ')' : '')
         + r.avisos.map(a => '<br><span style="color:#a15c00">⚠ ' + esc(a) + '</span>').join('') + '</div></div>';
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 98, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 });
