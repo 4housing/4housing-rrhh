@@ -27,7 +27,7 @@ a{color:var(--olive-deep);}
 /* ===== LAYOUT ===== */
 .app{display:flex;min-height:100vh;}
 .app[hidden]{display:none;}
-.side{width:210px;flex:none;background:#2f3a26;color:#e7ecdf;display:flex;flex-direction:column;padding:18px 13px;position:sticky;top:0;height:100vh;}
+.side{width:210px;flex:none;background:#2f3a26;color:#e7ecdf;display:flex;flex-direction:column;padding:18px 13px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#566648 transparent;}   /* si el menú es más alto que la ventana, se desplaza adentro (antes se salía del fondo verde y quedaba claro sobre claro) */
 .side .brand{color:#fff;font-family:'Quicksand',sans-serif;font-weight:700;font-size:17px;letter-spacing:.02em;line-height:22px;padding:0 6px 4px;}
 .side .brand-sub{color:#9fb08c;font-size:11px;font-weight:600;padding:0 6px 14px;letter-spacing:.02em;}
 .nav-group-lbl[hidden]{display:none;}
