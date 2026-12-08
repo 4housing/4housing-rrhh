@@ -56,8 +56,8 @@
     function coparMes() {
       const c = est.cop; if (!c || !CI) return null;
       const m = c.meses.get(est.mes) || {}, cop = CI.coparDelMes({ mes: est.mes, base: c.base, estado: m.estado || 'liquida', tc: m.tc == null ? null : Number(m.tc), ajusteUsd: Number(m.ajuste_usd) || 0, coefs: c.coefs, emp: c.emp, descCat: c.descCat, noAplica: c.na, esNqn: e => !!PE && PE.grupoDe(e, c.cats) === 'operario_nqn' });
-      const lineas = CI.lineasMes(c.base, est.mes, Number(m.ajuste_usd) || 0), dest = new Map(c.imp.filter(x => x.mes === est.mes).map(x => [CI.key(x.proyecto, x.concepto), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
-      return { cop, imp: CI.imputar({ lineas, destinos: dest, copar: cop.total }) };
+      const lineas = CI.lineasMes(c.base, est.mes, Number(m.ajuste_usd) || 0), manual = new Map(c.imp.filter(x => x.mes === est.mes).map(x => [CI.key(x.proyecto, x.concepto), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
+      return { cop, imp: CI.imputar({ lineas, destinos: CI.destinos(lineas, lista(), manual), copar: cop.total }) };
     }
     /** Filas por proyecto: las extras de r (I.porProyecto) más el copar imputado; un proyecto con solo copar también aparece. */
     function filasImp(r, cm) {

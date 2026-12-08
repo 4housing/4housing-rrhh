@@ -5,7 +5,8 @@
    · Cada renglón se asigna a un proyecto de Compras (o «Gasto general»). La elección vale solo para ese mes (rrhh_copar_imputacion).
    · lineasMes(base, mes, ajusteUsd)  → renglones del mes (+ el ajuste como un renglón propio, si no es 0)
    · imputar({ lineas, destinos, copar }) → cada renglón con su % y su copar; totales por proyecto de destino; lo que falta asignar queda «sin clasificar»
-   · sugerir(lineas, { lista, previo, mesPrevio }) → destino sugerido por renglón (el del mes anterior o el proyecto cuyo código está en el nombre)
+   · auto(lineas, lista) / destinos(lineas, lista, manual) → el proyecto de facturación ES el proyecto de destino (por nombre o código); lo elegido a mano para el mes manda
+   · sugerir(lineas, { lista, previo }) → destino sugerido (del mes anterior); hoy no se usa en pantalla
    · coparDelMes(o) → total de copar de operarios del mes (mismas reglas que la pantalla «Copar operarios»)
    ========================================================================== */
 (function (root, factory) {
@@ -70,6 +71,25 @@
   }
 
   /**
+   * Destino AUTOMÁTICO de cada renglón: el proyecto de facturación ES el proyecto (mismo nombre de auxiliar que en Compras): se busca el proyecto habilitado
+   * con ese nombre y, si no, el que tenga su código como palabra en el nombre (ej.: «IF4417 VICUÑA» → IF4417). El ajuste del mes no tiene proyecto: se asigna a mano.
+   * lista: [{ codigo, nombre }] (con «Gasto general») → Map(key → { codigo, nombre })
+   */
+  function auto(lineas, lista) {
+    const L = (lista || []).filter(x => x.codigo !== 'GG'), out = new Map(), n2 = s => norm(s).replace(/[^a-z0-9]+/g, ' ').trim();
+    for (const l of lineas || []) {
+      if (l.ajuste) continue;
+      const t = n2(l.proyecto);
+      let h = L.find(x => n2(x.nombre) === t) || L.find(x => n2(x.codigo) === t);
+      if (!h) { const tt = ' ' + t + ' '; h = L.find(x => n2(x.codigo) && tt.includes(' ' + n2(x.codigo) + ' ')); }
+      if (h) out.set(l.key, { codigo: h.codigo, nombre: h.nombre });
+    }
+    return out;
+  }
+  /** Destinos efectivos: los automáticos y, encima, lo que se eligió a mano para ese mes (manual: Map(key → destino)). */
+  function destinos(lineas, lista, manual) { const m = auto(lineas, lista); for (const [k, d] of (manual || new Map())) m.set(k, d); return m; }
+
+  /**
    * Copar total de operarios del mes (igual que «Copar operarios › Cálculo del mes»).
    * o: { mes, base, estado, tc, ajusteUsd, coefs:{categoria:coef}, emp:[{ legajo, activo, categoria_efectivo, ... }], descCat: Map(CODIGO → descripción), noAplica: Set(legajo), esNqn(emp)→bool }
    * → { total, baseUsd, tc, liquida }  (total = 0 si el mes no se liquida o falta el tipo de cambio)
@@ -85,5 +105,5 @@
     return { total: r.liquida ? r2(r.total) : 0, baseUsd: r.baseUsd, tc: r.tc, liquida: r.liquida };
   }
 
-  return { AJUSTE, key, lineasMes, imputar, sugerir, coparDelMes };
+  return { AJUSTE, key, lineasMes, imputar, sugerir, auto, destinos, coparDelMes };
 });
