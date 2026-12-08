@@ -39,6 +39,7 @@
       + 'Los importes son los de la solapa Extras (base × factor × cantidad) y se ven con permiso «Costos». <b>Copar operarios</b>: el copar del mes de los operarios, repartido entre los proyectos según la solapa Copar operarios › Imputación a proyectos (proporcional a los USD de cada renglón). <b>Jornalizados</b>: sábados, domingos/feriados y horas extra de los operarios, un renglón por día y por persona, con el importe de «Efectivo operarios» (valor hora × factor × cantidad). Salen de las novedades importadas de Tango (4H OC) o, si el mes no tiene, de lo aprobado en Fichadas; se clasifican igual que las de mensualizados.</p>';
     const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     const lista = () => I.listaHabilitada(est.proy.lista);
+    const selProy = f => { const L = lista(), hay = f.proyecto && L.some(x => x.codigo === f.proyecto); return '<select data-proy="' + esc(f.id) + '" style="max-width:230px;font-size:12px;' + (f.proyecto ? '' : 'color:#8a6a00;') + '"><option value=""' + (f.proyecto ? '' : ' selected') + '>Sin clasificar — elegir…</option>' + (f.proyecto && !hay ? '<option value="' + esc(f.proyecto) + '" selected>' + esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) + '</option>' : '') + L.map(x => '<option value="' + esc(x.codigo) + '"' + (x.codigo === f.proyecto ? ' selected' : '') + '>' + esc(x.codigo === x.nombre ? x.nombre : x.codigo + ' · ' + x.nombre) + '</option>').join('') + '</select>'; };
     const pintarDl = () => { const w = $('bp-dlw'); if (w && PR) w.innerHTML = PR.datalist('bp-dl', lista()); };
 
     /** Copar de operarios del mes imputado a proyectos (Copar operarios › Imputación a proyectos). Si falta algo, la columna queda en cero y se avisa. */
@@ -159,10 +160,10 @@
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
         { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(impDe(f)), valor: f => impDe(f) || 0 },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => (f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada') },
-        { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) + (f.origen ? ' <span title="Sugerido por la planificación (proyecto en el que figura esa persona ese día)' + (f.varios ? '; ese día figura en más de un proyecto: se tomó el de más horas' : '') + '. Se puede cambiar clasificándolo a mano." style="cursor:help">' + (f.varios ? '⚠' : '🗓') + '</span>' : '') : '<span style="color:#8a6a00">Sin clasificar</span>') },
+        { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (puede ? selProy(f) + (f.origen ? ' <span title="Sugerido por la planificación (proyecto en el que figura esa persona ese día)' + (f.varios ? '; ese día figura en más de un proyecto: se tomó el de más horas' : '') + '. Elegí otro en la lista para cambiarlo." style="cursor:help">' + (f.varios ? '⚠' : '🗓') + '</span>' : '') : f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) + (f.origen ? ' <span title="Sugerido por la planificación (proyecto en el que figura esa persona ese día)' + (f.varios ? '; ese día figura en más de un proyecto: se tomó el de más horas' : '') + '. Se puede cambiar clasificándolo a mano." style="cursor:help">' + (f.varios ? '⚠' : '🗓') + '</span>' : '') : '<span style="color:#8a6a00">Sin clasificar</span>') },
         { k: 'plani', titulo: 'En la plani', cls: 'izq', min: 150, texto: f => (f.jornal ? f.plani || '' : ''), html: f => (f.jornal && f.plani ? '<span title="' + esc(f.plani) + '" style="cursor:help">' + esc(f.plani.length > 40 ? f.plani.slice(0, 38) + '…' : f.plani) + '</span>' : '') });
       anchoTitulos(cols); cols.forEach(c => { c.fijo = true; });
-      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v4', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
+      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v5', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
         pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (impDe(f) || 0), 0)) : '')) });
       est.gCla.render(rows); nsel();
     }
@@ -190,6 +191,7 @@
       const t = ev.target;
       if (t.id === 'bp-mes') { est.mes = t.value; est.sel.clear(); msg('Cargando…'); await cargarOpeMes(); msg(''); pintar(); }
       else if (t.id === 'bp-solosin') { est.soloSin = t.checked; pintarCla(); }
+      else if (t.dataset && t.dataset.proy) { const p = t.value ? lista().find(x => x.codigo === t.value) : null; if (t.value && !p) return; await asignar([t.dataset.proy], p); }
       else if (t.dataset && t.dataset.sel) { if (t.checked) est.sel.add(t.dataset.sel); else est.sel.delete(t.dataset.sel); nsel(); }
     });
     $main.addEventListener('click', ev => {
