@@ -27,7 +27,7 @@
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de producción hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puede = PERM.editar.has('autorizar') || PERM.editar.has('costos'), $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, sel: new Set(), gImp: null, gCla: null, soloSin: false };
-    $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="bp-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="bp-xlsx">Exportar a Excel</button></div>'
+    $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="bp-mes"></select></label><span id="bp-linea" style="align-self:center;font-size:12.5px"></span><span class="sp"></span><button type="button" class="btn sec" id="bp-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-res"></div>'
       + '<h3 style="margin:10px 0 6px;font-size:14px">Imputación por proyecto</h3><div id="bp-imp" class="es-centro lq-compu"></div>'
       + '<h3 style="margin:16px 0 6px;font-size:14px">Detalle de novedades y clasificación</h3><div id="bp-pend"></div>'
@@ -66,6 +66,7 @@
       $('bp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + r.total.n + ' novedad(es) autorizada(s) · <b>Total extras: ' + mon(r.total.importe) + '</b>'
         + (r.sin.n ? '<br><span style="color:#8a6a00">⚠ ' + r.sin.n + ' sin proyecto (' + mon(r.sin.importe) + '): clasificalas más abajo.</span>' : '')
         + (r.pendientes ? '<br><span style="color:#8a6a00">' + r.pendientes + ' pendiente(s) de autorización: no se imputan hasta que se autoricen.</span>' : '') + '</div></div>';
+      $('bp-linea').innerHTML = '<b>' + r.total.n + '</b> novedad(es) · <b>' + mon(r.total.importe) + '</b>' + (r.sin.n ? ' · <span style="color:#8a6a00">⚠ ' + r.sin.n + ' sin clasificar (' + mon(r.sin.importe) + ')</span>' : ' · <span style="color:#3d5a1f">✓ todo clasificado</span>') + (r.pendientes ? ' · <span style="color:#8a6a00">' + r.pendientes + ' pend. de autorizar</span>' : '');
       $('bp-pend').innerHTML = '<p class="nota" style="margin:0 0 6px">' + (r.sin.n ? '<span style="color:#8a6a00">⚠ Pendiente de clasificar: <b>' + r.sin.n + '</b> novedad(es) por ' + mon(r.sin.importe) + ' (filtrá la columna «Proyecto» por «Sin clasificar» o tildá «solo las sin clasificar»).</span>' : '<span style="color:#3d5a1f">✓ Todo clasificado. Abajo se ve el detalle de cada novedad.</span>') + '</p>';
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 100, texto: x => mon(f(x)), valor: f });
       const cc = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 74, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
