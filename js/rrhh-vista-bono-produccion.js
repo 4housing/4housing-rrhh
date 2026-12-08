@@ -27,7 +27,7 @@
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de producción hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puede = PERM.editar.has('autorizar') || PERM.editar.has('costos'), $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, sel: new Set(), gImp: null, gCla: null, soloSin: false };
-    $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="bp-mes"></select></label><span id="bp-linea" style="align-self:center;font-size:12.5px"></span><span class="sp"></span><button type="button" class="btn sec" id="bp-xlsx">Exportar a Excel</button></div>'
+    $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="bp-mes"></select></label><span id="bp-linea" style="align-self:center;font-size:12.5px"></span><span class="sp"></span><button type="button" class="btn sec" id="bp-xlsx-det" title="Solo el detalle de novedades, con los filtros y el orden que tenés en la tabla">Exportar el detalle (lo que se ve)</button> <button type="button" class="btn sec" id="bp-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-res"></div>'
       + '<h3 style="margin:10px 0 6px;font-size:14px">Imputación por proyecto</h3><div id="bp-imp" class="es-centro lq-compu"></div>'
       + '<h3 style="margin:16px 0 6px;font-size:14px">Detalle de novedades y clasificación</h3><div id="bp-pend"></div>'
@@ -200,6 +200,12 @@
       else if (id === 'bp-quitar') asignar([...est.sel], null);
       else if (id === 'bp-tild-vis') { est.gCla.filtradas().forEach(f => est.sel.add(f.id)); pintarCla(); }
       else if (id === 'bp-tild-nada') { est.sel.clear(); pintarCla(); }
+    });
+    $('bp-xlsx-det').addEventListener('click', () => {
+      if (typeof XLSX === 'undefined' || !est.gCla) { msg('No se pudo armar el Excel.', 'mal'); return; }
+      const rows = est.gCla.filtradas();
+      const a = [['Fecha', 'Legajo', 'Persona', 'Personal', 'Concepto', 'Cantidad', 'Importe', 'Estado', 'Proyecto', 'Nombre del proyecto', 'Origen del proyecto', 'En la plani']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, f.jornal ? 'Jornalizado' : 'Mensualizado', ETQ[f.tipo], Number(f.cantidad), f.jornal ? f.importe : importe(f), f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada', f.proyecto || '', f.proyecto_nombre || '', f.origen ? 'Sugerido por la planificación' : (f.proyecto ? 'A mano' : ''), f.plani || '']));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a), 'Detalle'); XLSX.writeFile(wb, 'detalle_novedades_' + est.mes + '.xlsx');
     });
     $('bp-xlsx').addEventListener('click', () => {
       const rows = delMes(), r = I.porProyecto(rows, importe), rj = I.porProyecto(est.ope || [], f => f.importe);
