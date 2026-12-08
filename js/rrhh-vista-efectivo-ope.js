@@ -79,7 +79,8 @@
         // copar: el mes guardado en Coparticipación
         const cd = est.coparDatos, m = cd.meses.find(x => x.mes === est.mes), coefs = Object.fromEntries(cd.coef.map(c => [c.categoria, Number(c.coef)])), cf = new Set(Object.keys(coefs).map(C.clave));
         const descCat = new Map(cd.cats.catalogo.map(c => [String(c.codigo).toUpperCase(), c.descripcion])), personas = [];
-        for (const e of emp) { const dsc = e.categoria_efectivo ? descCat.get(String(e.categoria_efectivo).toUpperCase()) : null; if (dsc && cf.has(C.clave(dsc))) personas.push({ legajo: e.legajo, categoria: dsc }); }
+        let sinCopar = new Set(); try { const na = await sb.from('rrhh_copar_no_aplica').select('legajo'); if (!na.error) sinCopar = new Set((na.data || []).map(x => Number(x.legajo))); } catch (e) { /* sin la tabla (sql 68): todos con copar */ }
+        for (const e of emp) { if (sinCopar.has(Number(e.legajo))) continue; const dsc = e.categoria_efectivo ? descCat.get(String(e.categoria_efectivo).toUpperCase()) : null; if (dsc && cf.has(C.clave(dsc))) personas.push({ legajo: e.legajo, categoria: dsc }); }
         const copar = new Map();
         if (!m || m.tc == null) avisos.push('Coparticipación de ' + mmy(est.mes) + ': el mes no está guardado con tipo de cambio (solapa Coparticipación › Guardar el mes). El copar figura en $ 0.');
         else { const rc = C.calcular({ filas: cd.base, mes: est.mes, estado: m.estado || 'liquida', tc: Number(m.tc), ajusteUsd: Number(m.ajuste_usd) || 0, coefs, personas }); rc.filas.forEach(f => { if (f.importe > 0.004) copar.set(Number(f.legajo), f.importe); }); if (m.estado === 'impago') avisos.push('Coparticipación de ' + mmy(est.mes) + ' está marcada como impaga: no se liquida.'); }
