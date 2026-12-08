@@ -67,13 +67,17 @@
     function resultado() {
       const f = est.form, tc = numPlano(f.tc), aj = numPlano(f.ajuste), cf = new Set(Object.keys(est.coefs).map(C.clave));
       // La categoría de copar de cada persona es SIEMPRE su categoría de efectivo de la pantalla Categorías. No se usa el padrón de Tango como reemplazo:
-      // a los operarios que no tengan categoría de efectivo con coeficiente se los lista para revisar (no se les calcula copar hasta que se corrija).
+      // a los operarios (jornaleros activos del mes) que no tengan categoría de efectivo con coeficiente se los lista para revisar (no se les calcula copar hasta que se corrija).
       const personas = [], revisar = [], excluidos = [];
       for (const e of est.emp) {
         if (e.activo === false) continue;
         const cod = String(e.categoria_efectivo || '').toUpperCase(), d = cod ? (est.descCat || new Map()).get(cod) : null;
         if (d && cf.has(C.clave(d))) { personas.push({ legajo: e.legajo, categoria: d }); continue; }
         if (est.noAplica && est.noAplica.has(Number(e.legajo))) { excluidos.push({ legajo: e.legajo, nombre: e.nombre, motivo: est.noAplica.get(Number(e.legajo)) }); continue; }
+        // solo se avisa de jornaleros ACTIVOS en el mes: no de mensualizados ni de quien ya se fue (egreso antes del mes) o todavía no había entrado (alta posterior)
+        if (e.tipo_pago === 'mensualizado') continue;
+        const ini = est.mes + '-01', fin = est.mes + '-31', alta = String(e.ultima_alta || e.alta_tango || '').slice(0, 10), egr = String(e.fecha_egreso || '').slice(0, 10);
+        if ((egr && egr < ini) || (alta && alta > fin)) continue;
         if (PE && PE.grupoDe(e, est.cats) === 'operario') revisar.push({ legajo: e.legajo, nombre: e.nombre, motivo: !cod ? 'no tiene categoría de efectivo' : !d ? 'su categoría de efectivo «' + cod + '» no está en el catálogo' : 'la categoría «' + d + '» no tiene coeficiente cargado' });
       }
       est.revisar = revisar; est.excluidos = excluidos;
