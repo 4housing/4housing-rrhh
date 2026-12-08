@@ -50,7 +50,7 @@
       const k = key(e.fecha, e.legajo, e.tipo), d = dest.get(k), vh = o.valorHora ? o.valorHora(e.legajo) : null;
       let importe = null;
       if (vh != null && vh > 0) { const im = Efo.importes(vh, { sabado: e.tipo === 'sabado' ? e.cantidad : 0, feriado: e.tipo === 'feriado' ? e.cantidad : 0, horas: e.tipo === 'extra50oc' ? e.cantidad : 0 }, medio.has(Number(e.legajo))); importe = e.tipo === 'sabado' ? im.sabado : e.tipo === 'feriado' ? im.feriado : im.extra; }
-      return { id: 'ope|' + k, key: k, legajo: e.legajo, fecha: e.fecha, tipo: e.tipo, cantidad: e.cantidad, estado: 'autorizada', proyecto: d ? d.codigo : '', proyecto_nombre: d ? d.nombre || d.codigo : '', persona: o.nombre ? o.nombre(e.legajo) : '', jornal: true, importe, origen: d && d.origen || '', varios: !!(d && d.varios) };
+      return { id: 'ope|' + k, key: k, legajo: e.legajo, fecha: e.fecha, tipo: e.tipo, cantidad: e.cantidad, estado: 'autorizada', proyecto: d ? d.codigo : '', proyecto_nombre: d ? d.nombre || d.codigo : '', persona: o.nombre ? o.nombre(e.legajo) : '', jornal: true, importe, origen: d && d.origen || '', plani: (o.textos && o.textos.get(k)) || '', varios: !!(d && d.varios) };
     });
   }
 
@@ -92,5 +92,16 @@
     }
     return out;
   }
-  return { key, entradas, filas, emparejar, desdePlani };
+  /** Qué dice la planificación de cada entrada (para diagnosticar lo que no se pudo emparejar). → Map(key → texto) */
+  function textoPlani(o) {
+    const por = new Map();
+    for (const d of o.detalle || []) { if (d.legajo == null) continue; const k = iso(d.fecha) + '|' + Number(d.legajo); if (!por.has(k)) por.set(k, []); por.get(k).push(d); }
+    const out = new Map();
+    for (const e of o.entradas || []) {
+      const ds = por.get(iso(e.fecha) + '|' + Number(e.legajo));
+      out.set(key(e.fecha, e.legajo, e.tipo), !ds ? 'No figura en la plani ese día' : ds.map(d => [d.proyecto_codigo, d.proyecto_nombre].filter(Boolean).join(' · ') || '(sin proyecto)').join(' | ') + (ds.every(d => d.ausente) ? ' [ausente]' : ''));
+    }
+    return out;
+  }
+  return { key, entradas, filas, emparejar, desdePlani, textoPlani };
 });

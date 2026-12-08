@@ -57,3 +57,10 @@ test('emparejar: deduce por el código alfanumérico aunque el nombre no coincid
   assert.equal(O.emparejar(lista, { nombre: 'PL 0090 otro' }).codigo, 'PL0090');
   assert.equal(O.emparejar(lista, { nombre: 'Proyecto 9999' }), null);
 });
+
+test('textoPlani: dice qué figura en la plani, o que no figura', () => {
+  const en = [{ legajo: 1, fecha: '2030-01-05', tipo: 'sabado' }, { legajo: 2, fecha: '2030-01-05', tipo: 'sabado' }];
+  const m = O.textoPlani({ entradas: en, detalle: [{ fecha: '2030-01-05', legajo: 1, proyecto_codigo: 'X1', proyecto_nombre: 'Obra' }] });
+  assert.equal(m.get(O.key('2030-01-05', 1, 'sabado')), 'X1 · Obra');
+  assert.match(m.get(O.key('2030-01-05', 2, 'sabado')), /No figura/);
+});
