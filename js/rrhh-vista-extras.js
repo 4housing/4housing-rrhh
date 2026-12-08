@@ -26,7 +26,7 @@
     if (!(PERM.ver.has('autorizar') || PERM.ver.has('liquidacion'))) { $main.innerHTML = '<div class="empty">Para ver las extras hace falta permiso de <b>Ver</b> en «Autorizar solicitudes» o en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeCargar = PERM.editar.has('autorizar'), $ = id => document.getElementById(id);
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { filas: [], personas: [], mes: mesHoy, val: null, gPers: null, gDia: null, gDet: null, sub: puedeCargar ? 'novedades' : 'resumen', sel: new Set(), bus: '', proy: { lista: [], error: null }, todosProy: false };
+    const est = { filas: [], personas: [], mes: mesHoy, val: null, gPers: null, gDia: null, gDet: null, sub: puedeCargar ? 'novedades' : 'resumen', sel: new Set(), bus: '', proy: { lista: [], error: null } };
     $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="ex-mes"></select></label>'
       + '<button type="button" class="btn" data-sub="resumen">Resumen del mes</button><button type="button" class="btn sec" data-sub="novedades">Novedades (carga)</button><span class="sp"></span><button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="ex-msg" style="margin:8px 0"></div>'
@@ -40,8 +40,7 @@
         + '<label>Concepto <select id="ex-tipo">' + TIPOS_VISTA.map(k => '<option value="' + k + '">' + esc(ETQ[k]) + '</option>').join('') + '</select></label>'
         + '<label><span id="ex-uni">Horas</span> <input type="number" id="ex-cant" min="0.25" max="24" step="0.25" style="width:80px"></label>'
         + '<label>Comentario <input id="ex-com" maxlength="200" placeholder="tarea, obra (opcional)" style="min-width:180px"></label>'
-        + '<label>Proyecto <input id="ex-proy" list="ex-dl" placeholder="elegí el proyecto" autocomplete="off" style="min-width:230px"></label><span id="ex-dlw"></span>'
-        + '<label style="font-weight:400"><input type="checkbox" id="ex-proy-todos"> ver todos los proyectos</label></div>'
+        + '<label>Proyecto <input id="ex-proy" list="ex-dl" placeholder="elegí el proyecto" autocomplete="off" style="min-width:230px"></label><span id="ex-dlw"></span></div>'
         + '<div class="barra" style="gap:8px;margin-top:8px"><label>Personas <input id="ex-bus" placeholder="buscar legajo o apellido" style="min-width:200px" autocomplete="off"></label>'
         + '<button type="button" class="btn sec" id="ex-todos">Marcar las que se ven</button><button type="button" class="btn sec" id="ex-nada">Limpiar</button><span id="ex-nsel" class="nota" style="margin:0"></span></div>'
         + '<div id="ex-chk" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 12px;max-height:210px;overflow:auto;border:1px solid var(--line,#d8d4c8);border-radius:6px;padding:6px 8px;margin:8px 0;background:#fff"></div>'
@@ -187,14 +186,15 @@
     $('ex-mes').addEventListener('change', ev => { est.mes = ev.target.value; pintar(); });
     async function cargarPersonas() {
       if (!puedeCargar) return;
-      if (PR) { est.proy = await PR.cargar(sb); pintarProy(); }
+      // proyectos habilitados (el diccionario se arma en Bonos de proyecto › Proyectos habilitados); sin acceso a Compras ni a Costos
+      { const h = await sb.from('rrhh_proyecto_habilitado').select('codigo,nombre').order('nombre'); est.proy = h.error ? { lista: [], error: h.error.message } : { lista: h.data || [], error: null }; pintarProy(); }
       const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
       est.personas = r.data || [];
       // quien ya egresó no se ofrece para cargar (si no hay permiso para leer las fechas del padrón, se ofrecen todos)
       try { est.egreso = new Map((await pg('rrhh_empleados', 'legajo,fecha_egreso', ['legajo'])).filter(e => e.fecha_egreso).map(e => [Number(e.legajo), String(e.fecha_egreso).slice(0, 10)])); } catch (e) { est.egreso = null; }
       pintarChk();
     }
-    const listaProy = () => [GG].concat(PR ? PR.filtrar(est.proy.lista, est.todosProy) : []);
+    const listaProy = () => root.RRHHImputacionExtras.listaHabilitada(est.proy.lista);
     function pintarProy() { const w = $('ex-dlw'); if (w && PR) w.innerHTML = PR.datalist('ex-dl', listaProy()); }
     const visibles = () => { const q = est.bus.trim().toLowerCase(), hoyIso = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1) + '-' + pad(hoy.getDate()); return est.personas.filter(p => !(est.egreso && est.egreso.get(Number(p.legajo)) && est.egreso.get(Number(p.legajo)) < hoyIso)).filter(p => !q || (p.legajo + ' ' + p.nombre).toLowerCase().includes(q)).sort((a, b) => Number(a.legajo) - Number(b.legajo)); };
     function pintarChk() {
@@ -206,7 +206,6 @@
     if (puedeCargar) {
       const ajustarTipo = () => { const t = X.TIPOS[$('ex-tipo').value]; $('ex-uni').textContent = t.unidad === 'DIA' ? 'Días' : 'Horas'; if (t.cantidad) $('ex-cant').value = t.cantidad; else if ($('ex-cant').value === '1' && t.unidad === 'HS') $('ex-cant').value = ''; };
       $('ex-tipo').addEventListener('change', ajustarTipo); ajustarTipo();
-      $('ex-proy-todos').addEventListener('change', ev => { est.todosProy = ev.target.checked; pintarProy(); });
       $('ex-bus').addEventListener('input', ev => { est.bus = ev.target.value; pintarChk(); });
       $('ex-chk').addEventListener('change', ev => { const c = ev.target.closest('[data-l]'); if (!c) return; const l = Number(c.dataset.l); if (c.checked) est.sel.add(l); else est.sel.delete(l); pintarChk(); });
       $('ex-todos').addEventListener('click', () => { visibles().forEach(p => est.sel.add(Number(p.legajo))); pintarChk(); });
@@ -215,8 +214,8 @@
         const base = { fecha: $('ex-fecha').value, tipo: $('ex-tipo').value, cantidad: $('ex-cant').value, comentario: $('ex-com').value.trim() };
         if (!est.sel.size) { msg('Marcá al menos una persona.', 'warn'); return; }
         const pOk = PR && !est.proy.error ? PR.valido($('ex-proy').value, listaProy()) : null;
-        if (PR && !est.proy.error && !pOk) { msg('Elegí el proyecto de la lista (o «Gasto general» si no va a un proyecto).', 'warn'); return; }
-        if (est.proy.error) msg('No pude leer la lista de proyectos de Compras (' + est.proy.error + '): se carga sin proyecto y después se clasifica en «Bonos de Producción».', 'warn');
+        if (PR && !est.proy.error && !pOk) { msg('Elegí el proyecto de la lista (o «Gasto general» si no va a un proyecto).' + (listaProy().length === 1 ? ' Todavía no hay proyectos habilitados: se habilitan en Bonos de proyecto › Proyectos habilitados.' : ''), 'warn'); return; }
+        if (est.proy.error) msg('No pude leer los proyectos habilitados (' + est.proy.error + ', ¿corriste sql/rrhh_65_proyectos_habilitados.sql?): se carga sin proyecto y después se clasifica en «Bonos de Producción».', 'warn');
         const e = X.validar({ ...base, legajo: [...est.sel][0] }); if (e.length) { msg(e.join(' '), 'warn'); return; }
         const b = $('ex-cargar'); b.disabled = true; const ok = [], mal = [], nom = new Map(est.personas.map(p => [Number(p.legajo), p.nombre]));
         for (const legajo of [...est.sel].sort((a, c) => a - c)) {

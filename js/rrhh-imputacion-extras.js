@@ -30,5 +30,11 @@
     if (m.has('')) filas.push(m.get(''));
     return { filas, sin: { n: sinO.n, importe: sinO.importe }, pendientes: pend, total: { n: filas.reduce((s, o) => s + o.n, 0), importe: r2(filas.reduce((s, o) => s + o.importe, 0)) } };
   }
-  return { GG, TIPOS, porProyecto };
+  /** Lista para elegir: «Gasto general» primero y después los proyectos habilitados [{codigo,nombre}], por nombre, sin repetir ni vacíos. */
+  function listaHabilitada(habilitados) {
+    const vistos = new Set([GG.codigo]), out = [];
+    for (const h of habilitados || []) { const c = String(h.codigo || '').trim(); if (!c || vistos.has(c)) continue; vistos.add(c); out.push({ codigo: c, nombre: String(h.nombre || '').trim() || c }); }
+    return [GG].concat(out.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')));
+  }
+  return { GG, TIPOS, porProyecto, listaHabilitada };
 });

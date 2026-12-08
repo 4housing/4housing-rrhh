@@ -21,3 +21,16 @@ test('porProyecto: sin novedades o sin función de importe no falla', () => {
   assert.deepEqual(I.porProyecto([], imp), { filas: [], sin: { n: 0, importe: 0 }, pendientes: 0, total: { n: 0, importe: 0 } });
   assert.equal(I.porProyecto(X.slice(0, 1)).filas[0].importe, 0);
 });
+
+test('listaHabilitada: gasto general primero, después los habilitados por nombre, sin repetidos ni vacíos', () => {
+  const l = I.listaHabilitada([{ codigo: 'IF2', nombre: 'IF2 Beta' }, { codigo: 'IF1', nombre: 'IF1 Alfa' }, { codigo: 'IF1', nombre: 'repetido' }, { codigo: '', nombre: 'vacío' }, { codigo: 'GG', nombre: 'no pisa' }, { codigo: 'IF3' }]);
+  assert.deepEqual(l.map(x => x.codigo), ['GG', 'IF1', 'IF2', 'IF3']); assert.equal(l[0].nombre, 'Gasto general (sin proyecto)'); assert.equal(l[3].nombre, 'IF3');
+  assert.deepEqual(I.listaHabilitada(null).map(x => x.codigo), ['GG']);
+});
+
+test('proyectos habilitados: unir marca los habilitados y conserva los que Compras ya no trae', () => {
+  const H = require('../js/rrhh-vista-proyectos-hab.js');
+  const u = H.unir([{ codigo: 'IF2', nombre: 'Beta' }, { codigo: 'IF1', nombre: 'Alfa' }], [{ codigo: 'IF1', nombre: 'Alfa' }, { codigo: 'OLD', nombre: 'Viejo' }]);
+  assert.deepEqual(u.map(x => [x.codigo, x.hab, x.enCompras]), [['IF1', true, true], ['IF2', false, true], ['OLD', true, false]]);
+  assert.deepEqual(H.unir(null, null), []);
+});

@@ -21,20 +21,19 @@
     const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, E = ctx.Efm || root.RRHHEfectivoMens, PR = ctx.Proyectos || root.RRHHProyectos, I = root.RRHHImputacionExtras, GG = I.GG;
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de producción hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puede = PERM.editar.has('autorizar') || PERM.editar.has('costos'), $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, todos: false, sel: new Set(), gImp: null, gCla: null, soloSin: true };
+    const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, sel: new Set(), gImp: null, gCla: null, soloSin: true };
     $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="bp-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="bp-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-res"></div>'
       + '<h3 style="margin:10px 0 6px;font-size:14px">Imputación por proyecto</h3><div id="bp-imp" class="es-centro lq-compu"></div>'
       + '<h3 style="margin:16px 0 6px;font-size:14px">Clasificar novedades</h3>'
       + (puede ? '<div class="card"><div class="card-b"><div class="barra" style="gap:8px;flex-wrap:wrap"><label>Proyecto <input id="bp-proy" list="bp-dl" placeholder="elegí el proyecto" autocomplete="off" style="min-width:230px"></label><span id="bp-dlw"></span>'
-        + '<label style="font-weight:400"><input type="checkbox" id="bp-todos"> ver todos los proyectos</label>'
         + '<button type="button" class="btn" id="bp-asig-sel">Asignar a las tildadas</button><button type="button" class="btn sec" id="bp-asig-vis">Asignar a las que se ven</button><button type="button" class="btn sec" id="bp-quitar">Quitar proyecto a las tildadas</button></div>'
         + '<div class="barra" style="gap:8px;margin-top:6px"><label style="font-weight:400"><input type="checkbox" id="bp-solosin" checked> Mostrar solo las sin clasificar</label><button type="button" class="btn sec" id="bp-tild-vis">Tildar las que se ven</button><button type="button" class="btn sec" id="bp-tild-nada">Destildar</button><span id="bp-nsel" class="nota" style="margin:0"></span></div></div></div>' : '')
       + '<div id="bp-cla" class="es-centro lq-compu" style="margin-top:8px"></div>'
-      + '<p class="nota" style="margin-top:8px">Las extras de los mensualizados se imputan al proyecto en el que se trabajó; si no corresponde a un proyecto, elegí «Gasto general (sin proyecto)». La lista de proyectos sale de Compras. Solo cuentan las novedades <b>autorizadas</b> (las pendientes se avisan aparte). '
+      + '<p class="nota" style="margin-top:8px">Las extras de los mensualizados se imputan al proyecto en el que se trabajó; si no corresponde a un proyecto, elegí «Gasto general (sin proyecto)». Solo se ofrecen los proyectos habilitados en la solapa «Proyectos habilitados». Solo cuentan las novedades <b>autorizadas</b> (las pendientes se avisan aparte). '
       + 'Los importes son los de la solapa Extras (base × factor × cantidad) y se ven con permiso «Costos».</p>';
     const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
-    const lista = () => [GG].concat(PR ? PR.filtrar(est.proy.lista, est.todos) : []);
+    const lista = () => I.listaHabilitada(est.proy.lista);
     const pintarDl = () => { const w = $('bp-dlw'); if (w && PR) w.innerHTML = PR.datalist('bp-dl', lista()); };
 
     async function cargar() {
@@ -45,7 +44,7 @@
         let emp; try { emp = await pg(sb, 'rrhh_empleados', 'legajo,categoria_escala,categoria_recibo,tipo_pago', ['legajo']); } catch (e) { emp = await pg(sb, 'rrhh_empleados', 'legajo,categoria_escala,categoria_recibo', ['legajo']); }
         const esc2 = await pg(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
         est.val = { cat: new Map(emp.map(e => [Number(e.legajo), e.categoria_escala || e.categoria_recibo || ''])), esc: esc2, jorn: new Set(emp.filter(e => e.tipo_pago === 'jornalizado').map(e => Number(e.legajo))) };
-        if (PR && !est.proyCargado) { est.proy = await PR.cargar(sb); est.proyCargado = true; pintarDl(); }
+        { const h = await sb.from('rrhh_proyecto_habilitado').select('codigo,nombre').order('nombre'); est.proy = h.error ? { lista: [], error: h.error.message } : { lista: h.data || [], error: null }; pintarDl(); if (h.error) msg('No pude leer los proyectos habilitados (' + h.error.message + '): ¿corriste sql/rrhh_65_proyectos_habilitados.sql?', 'warn'); }
       } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); return; }
       const ult = Array.from({ length: 12 }, (_, k) => { const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); });
       const meses = [...new Set([...est.filas.map(f => String(f.fecha).slice(0, 7)), ...ult])].sort().reverse(); if (!meses.includes(est.mes)) est.mes = meses[0];
@@ -100,13 +99,12 @@
     $main.addEventListener('change', ev => {
       const t = ev.target;
       if (t.id === 'bp-mes') { est.mes = t.value; est.sel.clear(); pintar(); }
-      else if (t.id === 'bp-todos') { est.todos = t.checked; pintarDl(); }
       else if (t.id === 'bp-solosin') { est.soloSin = t.checked; pintarCla(); }
       else if (t.dataset && t.dataset.sel) { if (t.checked) est.sel.add(t.dataset.sel); else est.sel.delete(t.dataset.sel); nsel(); }
     });
     $main.addEventListener('click', ev => {
       if (!puede) return; const id = (ev.target.closest('button') || {}).id;
-      const elegido = () => { const p = PR ? PR.valido($('bp-proy').value, lista()) : null; if (!p) msg('Elegí el proyecto de la lista (o «Gasto general»).', 'warn'); return p; };
+      const elegido = () => { const p = PR ? PR.valido($('bp-proy').value, lista()) : null; if (!p) msg('Elegí el proyecto de la lista (o «Gasto general»). Los proyectos se habilitan en Bonos de proyecto › Proyectos habilitados.', 'warn'); return p; };
       if (id === 'bp-asig-sel') { const p = elegido(); if (p) asignar([...est.sel], p); }
       else if (id === 'bp-asig-vis') { const p = elegido(); if (!p) return; const ids = est.gCla.filtradas().map(f => f.id); if (ids.length > 1 && !confirm('¿Asignar «' + p.nombre + '» a las ' + ids.length + ' novedades que se ven?')) return; asignar(ids, p); }
       else if (id === 'bp-quitar') asignar([...est.sel], null);
