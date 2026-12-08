@@ -39,11 +39,13 @@
       try {
         if (!est.emp) { est.emp = await traerTodo(sb, 'rrhh_empleados', '*', ['legajo']); est.cats = PE ? await PE.cargarCategorias(sb) : { catalogo: [], mix: [] }; }
         const [y, mm] = est.mes.split('-').map(Number), ini = est.mes + '-01', fin = est.mes + '-' + pad(new Date(y, mm, 0).getDate());
-        est.nqn = est.emp.filter(e => e.activo !== false && PE && PE.grupoDe(e, est.cats) === 'operario_nqn' && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin)));
-        const set = new Set(est.nqn.map(e => Number(e.legajo)));
+        // Todo el grupo NQN: entra quien está activo en el mes y también quien Tango liquidó o tiene novedades en el mes aunque ya figure inactivo (ej.: liquidación final).
+        const grupo = est.emp.filter(e => PE && PE.grupoDe(e, est.cats) === 'operario_nqn'), set0 = new Set(grupo.map(e => Number(e.legajo)));
         const rj = await sb.from('rrhh_escala_nqn').select('jornal_efectivo').eq('periodo', est.mes).maybeSingle(); est.jornal = rj.error || !rj.data ? null : Number(rj.data.jornal_efectivo);
-        est.liq = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe,cantidad,valor', ['id'], { periodo: est.mes, empresa: '4H_OC' })).filter(f => set.has(Number(f.legajo)));
-        est.nov = (await traerTodo(sb, 'rrhh_novedades', 'legajo,cod_novedad,cantidad', ['fecha', 'legajo'], { periodo: est.mes, empresa: '4H_OC' }).catch(() => [])).filter(f => set.has(Number(f.legajo)));
+        est.liq = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe,cantidad,valor', ['id'], { periodo: est.mes, empresa: '4H_OC' })).filter(f => set0.has(Number(f.legajo)));
+        est.nov = (await traerTodo(sb, 'rrhh_novedades', 'legajo,cod_novedad,cantidad', ['fecha', 'legajo'], { periodo: est.mes, empresa: '4H_OC' }).catch(() => [])).filter(f => set0.has(Number(f.legajo)));
+        const conDatos = new Set([...est.liq.map(f => Number(f.legajo)), ...est.nov.filter(f => ['HSNQN', 'HRSEX1', 'SABADO'].includes(String(f.cod_novedad).toUpperCase())).map(f => Number(f.legajo))]);
+        est.nqn = grupo.filter(e => conDatos.has(Number(e.legajo)) || (e.activo !== false && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin))));
         est.fijos = new Map(); est.sqlFalta = false;
         const rf = await sb.from('rrhh_nqn_persona').select('periodo,legajo,jornal_dia,sabado_importe').lte('periodo', est.mes).order('periodo');
         if (rf.error) est.sqlFalta = true; else for (const x of rf.data || []) est.fijos.set(Number(x.legajo), { jornal_dia: x.jornal_dia, sabado_importe: x.sabado_importe, periodo: x.periodo });
@@ -73,7 +75,7 @@
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 88, texto: f => (f.dif == null ? '' : ars(f.dif)), valor: f => f.dif || 0 },
         { k: 'est', titulo: 'Estado', cls: 'izq', min: 80, texto: f => ESTADOS[f.estado][0], html: f => '<span title="' + esc(ESTADOS[f.estado][3]) + '" style="background:' + ESTADOS[f.estado][1] + ';color:' + ESTADOS[f.estado][2] + ';padding:1px 6px;border-radius:8px;font-size:11.5px">' + ESTADOS[f.estado][0] + '</span>', valor: f => ESTADOS[f.estado][0] }];
       cols.forEach(c => { c.fijo = true; });
-      est.grid = Tabla.crear({ el: $('nq-tabla'), id: 'efectivo-nqn-v2', columnas: cols, esc, compacta: true, vacio: 'No hay personas del grupo «Operario NQN» activas en ' + mmy(est.mes) + '. El grupo se asigna en Legajos → Editar o en Categorías.',
+      est.grid = Tabla.crear({ el: $('nq-tabla'), id: 'efectivo-nqn-v2', columnas: cols, esc, compacta: true, vacio: 'No hay personas del grupo «Operario NQN» activas ni liquidadas en ' + mmy(est.mes) + '. El grupo se asigna en Legajos → Editar o en Categorías.',
         pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', '', ars(rows.reduce((s, f) => s + f.cDias, 0)), '', ars(rows.reduce((s, f) => s + f.cHe, 0)), '', ars(rows.reduce((s, f) => s + f.cSab, 0)), ars(rows.reduce((s, f) => s + f.aPagar, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.tTotal), 0)), ars(rows.reduce((s, f) => s + f.tOtros, 0)), ars(rows.reduce((s, f) => s + (f.dif == null ? 0 : f.dif), 0)), ''] });
       est.grid.render(est.filas);
     }
