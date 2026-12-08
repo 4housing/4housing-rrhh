@@ -203,6 +203,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
       <button class="navbtn" type="button" data-vista="ausentismo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="8.2" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="15.8" r="1.5"/></svg><span>Ausentismo</span></button>
       <button class="navbtn" type="button" data-vista="efectivomens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Efectivo mensualizados</span></button>
       <button class="navbtn" type="button" data-vista="efectivoope"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Efectivo operarios</span></button>
+      <button class="navbtn" type="button" data-vista="efectivonqn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Efectivo Oper NQN</span></button>
       <button class="navbtn" type="button" data-vista="bonoproy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg><span>Bonos de proyecto</span></button>
       <div class="nav-group-lbl">Controlar</div>
       <button class="navbtn" type="button" data-vista="importar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Importar de Tango</span></button>
@@ -272,7 +273,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-bonos-hub.js"></script>
 <script src="js/rrhh-efectivo-ope.js"></script>
 <script src="js/rrhh-imputacion-ope.js"></script>
-<script src="js/rrhh-vista-efectivo-ope.js"></script>
+<script src="js/rrhh-vista-efectivo-ope.js"></script><script src="js/rrhh-efectivo-nqn.js"></script><script src="js/rrhh-vista-efectivo-nqn.js"></script>
 <script src="js/rrhh-escalas-grilla.js"></script>
 <script src="js/rrhh-escalas-excel.js"></script><script src="js/rrhh-paritaria-uom.js"></script>
 <script src="js/rrhh-nqn.js"></script><script src="js/rrhh-vista-nqn.js"></script><script src="js/rrhh-vista-escalas.js"></script>
@@ -369,7 +370,7 @@ function vistaSinSector(perfil){
 const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'autorizar'];
 // Una vista puede abrirse con permiso Ver en cualquiera de las secciones de su lista (cada solapa de adentro vuelve a controlar el suyo)
 const puedeVerVista = v => { const s = VISTA_SECCION[v]; return Array.isArray(s) ? s.some(x => PERM.ver.has(x)) : PERM.ver.has(s); };
-const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', efectivomens: ['costos', 'autorizar', 'liquidacion'], efectivoope: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar', prestamos: 'liquidacion', ausentismo: 'liquidacion', previsiones: 'liquidacion' };
+const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', efectivomens: ['costos', 'autorizar', 'liquidacion'], efectivoope: 'costos', efectivonqn: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar', prestamos: 'liquidacion', ausentismo: 'liquidacion', previsiones: 'liquidacion' };
 const PERM = { ver: new Set(), editar: new Set() };
 function permisosRrhh(perfil, fila){
   if (perfil.es_direccion) { RRHH_SECCIONES.forEach(x => { PERM.ver.add(x); PERM.editar.add(x); }); return; }
@@ -408,6 +409,7 @@ const VISTAS = {
   escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Paritaria: RRHHParitariaUOM, Tabla: RRHHTabla, titulo }),
   escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
+  efectivonqn: () => RRHHVistaEfectivoNqn.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Persona: RRHHPersona, Nqn: RRHHEfectivoNqn }),
   efectivoope: () => RRHHVistaEfectivoOpe.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCopar, Persona: RRHHPersona, Efo: RRHHEfectivoOpe, Ben: RRHHBeneficios, Be: RRHHBonoExtra, Ade: RRHHAdelantosCopar }),
   efectivomens: () => RRHHVistaEfectivoMens.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCoparAdmin, Ext: RRHHExtras, Ben: RRHHBeneficios, Efm: RRHHEfectivoMens, Be: RRHHBonoExtra, Ade: RRHHAdelantosCopar, Proyectos: RRHHProyectos }),
   legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
