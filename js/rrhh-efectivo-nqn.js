@@ -6,9 +6,9 @@
      · Hora extra 50 % = horas HRSEX1 × (jornal ÷ 8, redondeado a centavos) × 1,5         → concepto 55014
      · Sábado    = días SABADO × importe fijo por sábado de la persona (rrhh_nqn_persona.sabado_importe) → concepto 55017 «Sábado NQN» (hipótesis: se multiplica por la cantidad de sábados)
      · A pagar   = suma, redondeada HACIA ARRIBA al millar siguiente (el «Redondeo» 99999 de Tango).
-   Otros conceptos de efectivo que liquide Tango (ej.: «Gratificación por Liq. Final») no se calculan: se muestran como «Otros Tango».
+   La «Gratificación por Liq. Final» (concepto 55500) y otros conceptos de efectivo que liquide Tango NO se calculan (regla pendiente de definir con RRHH): se muestran como «Gratificación» y «Otros Tango».
    armar({ personas:[{ legajo, nombre }], jornal:número|null (escala), filas:[{ legajo, nro_concepto, importe, cantidad, valor }] (4H_OC del mes), nov:[{ legajo, cod_novedad, cantidad }], fijos: Map(legajo → { jornal_dia, sabado_importe }) })
-     → { filas:[{ legajo, nombre, jornal, dias, horas, sabados, cDias, cHe, cSab, sub, aPagar, t55011, t55014, t55017, tOtros, tOtrosDet, tRedondeo, tTotal, dif, estado }], hayLiquidacion }
+     → { filas:[{ legajo, nombre, jornal, dias, horas, sabados, cDias, cHe, cSab, sub, aPagar, t55011, t55014, t55017, tGrat, tOtros, tOtrosDet, tRedondeo, tTotal, dif, estado }], hayLiquidacion }
    estado: 'ok' (días, horas extra y sábados coinciden con Tango ±1 $) · 'dif' · 'sinliq' (Tango no liquidó efectivo a la persona) · 'sinescala' (no hay jornal) · 'faltasab' (hay sábados y no se cargó el importe por sábado)
    ========================================================================== */
 (function (root, factory) {
@@ -30,13 +30,13 @@
       const cDias = jornal == null ? 0 : r2(dias * jornal), cHe = hora == null ? 0 : r2(hora * 1.5 * horas), cSab = sabados > 0 && sabImp != null ? r2(sabados * sabImp) : 0;
       const sub = r2(cDias + cHe + cSab), aPagar = arribaMil(sub);
       const suma = nro => r2(fs.filter(f => Number(f.nro_concepto) === nro).reduce((s, f) => s + num(f.importe), 0));
-      const t55011 = suma(55011), t55014 = suma(55014), t55017 = suma(55017), tRedondeo = suma(99999);
-      const otras = fs.filter(f => ![55011, 55014, 55017, 99999].includes(Number(f.nro_concepto))), m = new Map();
+      const t55011 = suma(55011), t55014 = suma(55014), t55017 = suma(55017), tGrat = suma(55500), tRedondeo = suma(99999);
+      const otras = fs.filter(f => ![55011, 55014, 55017, 55500, 99999].includes(Number(f.nro_concepto))), m = new Map();
       otras.forEach(f => m.set(Number(f.nro_concepto), r2((m.get(Number(f.nro_concepto)) || 0) + num(f.importe))));
-      const tOtros = r2(otras.reduce((s, f) => s + num(f.importe), 0)), tTotal = r2(t55011 + t55014 + t55017 + tOtros + tRedondeo);
+      const tOtros = r2(otras.reduce((s, f) => s + num(f.importe), 0)), tTotal = r2(t55011 + t55014 + t55017 + tGrat + tOtros + tRedondeo);
       const ok = Math.abs(cDias - t55011) <= 1 && Math.abs(cHe - t55014) <= 1 && Math.abs(cSab - t55017) <= 1;
       const estado = !fs.length ? 'sinliq' : jornal == null ? 'sinescala' : sabados > 0 && sabImp == null ? 'faltasab' : ok ? 'ok' : 'dif';
-      return { legajo: lg, nombre: p.nombre || '', jornal, dias, horas, sabados, cDias, cHe, cSab, sub, aPagar, t55011, t55014, t55017, tOtros, tOtrosDet: [...m].map(([k, v]) => k + ': ' + v).join(' · '), tRedondeo, tTotal, dif: fs.length ? r2(aPagar - tTotal) : null, estado };
+      return { legajo: lg, nombre: p.nombre || '', jornal, dias, horas, sabados, cDias, cHe, cSab, sub, aPagar, t55011, t55014, t55017, tGrat, tOtros, tOtrosDet: [...m].map(([k, v]) => k + ': ' + v).join(' · '), tRedondeo, tTotal, dif: fs.length ? r2(aPagar - tTotal) : null, estado };
     }).sort((a, b) => a.legajo - b.legajo);
     return { filas, hayLiquidacion: filas.some(f => f.estado !== 'sinliq') };
   }

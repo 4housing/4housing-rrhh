@@ -13,7 +13,7 @@ test('días, horas extra y sábados con la escala, jornal propio e importe fijo;
   const r = N.armar({ personas, jornal: 1000, nov, fijos, filas }), [a, b, c, d] = r.filas;
   assert.equal(a.cDias, 10000); assert.equal(a.aPagar, 10000); assert.equal(a.estado, 'ok');
   assert.equal(b.cHe, 375);   // hora 125 × 1,5 × 2
-  assert.equal(b.cSab, 500); assert.equal(b.sub, 10875); assert.equal(b.aPagar, 11000); assert.equal(b.tOtros, 3000); assert.equal(b.estado, 'ok'); assert.match(b.tOtrosDet, /55500: 3000/);
+  assert.equal(b.cSab, 500); assert.equal(b.sub, 10875); assert.equal(b.aPagar, 11000); assert.equal(b.tGrat, 3000); assert.equal(b.tOtros, 0); assert.equal(b.tTotal, 3000 + 10000 + 375 + 500); assert.equal(b.estado, 'ok');
   assert.equal(c.jornal, 800); assert.equal(c.cDias, 4000); assert.equal(c.estado, 'faltasab');   // hay sábado y no se cargó su importe
   assert.equal(d.estado, 'sinliq'); assert.equal(r.hayLiquidacion, true);
 });
