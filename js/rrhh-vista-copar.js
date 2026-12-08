@@ -30,7 +30,7 @@
     const puedeEditar = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { tab: 'calc', uid: null, lineasTot: new Map(), base: [], meses: new Map(), coefs: {}, emp: [], liq: new Map(), mes: mesHoy, form: null, lec: null };
     const $ = id => document.getElementById(id);
-    $main.innerHTML = `<div class="barra"><button type="button" class="btn" data-ct="calc">Cálculo del mes</button> <button type="button" class="btn sec" data-ct="base">Proyección de facturación</button> <button type="button" class="btn sec" data-ct="coef">Coeficientes</button></div>
+    $main.innerHTML = `<div class="barra"><button type="button" class="btn" data-ct="calc">Cálculo del mes</button> <button type="button" class="btn sec" data-ct="base">Proyección de facturación</button> <button type="button" class="btn sec" data-ct="coef">Coeficientes</button> <button type="button" class="btn sec" data-ct="imp">Imputación a proyectos</button></div>
       <div class="est" id="cp-msg" style="margin:8px 0"></div><div id="cp-form"></div><div id="cp-res"></div><div id="cp-tabla"></div>`;
     const msg = (t, c) => { const e = $('cp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     const mesesLista = () => [...new Set([...est.base.map(f => f.mes), ...est.meses.keys(), mesHoy])].sort().reverse();
@@ -43,6 +43,8 @@
         est.base = base; est.meses = new Map(meses.map(m => [m.mes, m])); est.coefs = Object.fromEntries(coef.map(c => [c.categoria, Number(c.coef)])); est.emp = emp;
         est.cats = PE ? await PE.cargarCategorias(sb) : { catalogo: [], mix: [] }; est.descCat = new Map(est.cats.catalogo.map(c => [String(c.codigo).toUpperCase(), c.descripcion]));
         est.noAplica = new Map(); try { const na = await sb.from('rrhh_copar_no_aplica').select('legajo,motivo').order('legajo'); if (!na.error) est.noAplica = new Map((na.data || []).map(x => [Number(x.legajo), x.motivo || ''])); } catch (e) { /* sin sql/rrhh_68: todos avisan */ }
+        est.impRows = []; est.impError = null; try { const ir = await sb.from('rrhh_copar_imputacion').select('mes,proyecto,concepto,proyecto_codigo,proyecto_nombre'); if (ir.error) est.impError = ir.error.message; else est.impRows = ir.data || []; } catch (e) { est.impError = e.message; }
+        est.habil = []; try { const h = await sb.from('rrhh_proyecto_habilitado').select('codigo,nombre').order('nombre'); if (!h.error) est.habil = h.data || []; } catch (e) { /* sin proyectos habilitados */ }
         est.liq = new Map(); try { (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,importe', ['legajo'], { periodo: est.mes, descripcion: 'Coparticipación Ope.' })).forEach(r => est.liq.set(r.legajo, (est.liq.get(r.legajo) || 0) + Number(r.importe))); } catch (e) { /* sin liquidación importada */ }
       } catch (e) { $('cp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_18_copar_operarios.sql</code> en Supabase?</div>'; return; }
       est.form = null; pintar();
@@ -71,6 +73,7 @@
       const personas = [], revisar = [], excluidos = [];
       for (const e of est.emp) {
         if (e.activo === false) continue;
+        if (PE && PE.grupoDe(e, est.cats) === 'operario_nqn') continue;   // Neuquén tiene su propio análisis: no se mezcla con los operarios
         if (est.noAplica && est.noAplica.has(Number(e.legajo))) { excluidos.push({ legajo: e.legajo, nombre: e.nombre, motivo: est.noAplica.get(Number(e.legajo)) }); continue; }   // «no aplica» manda sobre la categoría
         const cod = String(e.categoria_efectivo || '').toUpperCase(), d = cod ? (est.descCat || new Map()).get(cod) : null;
         if (d && cf.has(C.clave(d))) { personas.push({ legajo: e.legajo, categoria: d }); continue; }
@@ -252,7 +255,73 @@
       await cargar(); est.tab = 'coef'; pintar(); msg('Coeficiente guardado.', 'ok');
     }
 
-    function pintar() { document.querySelectorAll('[data-ct]').forEach(b => { b.className = 'btn' + (b.dataset.ct === est.tab ? '' : ' sec'); }); if (est.tab === 'calc') pintarCalc(); else if (est.tab === 'base') pintarBase(); else pintarCoef(); }
+    /* ---------------- imputación del copar a proyectos ---------------- */
+    const CI = () => root.RRHHCoparImp, PRY = () => root.RRHHProyectos, IE = () => root.RRHHImputacionExtras;
+    const destinosMes = mes => { const m = new Map(); for (const r of est.impRows || []) if (r.mes === mes) m.set(CI().key(r.proyecto, r.concepto), { codigo: r.proyecto_codigo, nombre: r.proyecto_nombre || r.proyecto_codigo }); return m; };
+    const mesAnterior = mes => { const [y, m] = mes.split('-').map(Number), d = new Date(y, m - 2, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); };
+    function datosImp(mes) {
+      const m = est.meses.get(mes) || {}, ci = CI();
+      const cop = ci.coparDelMes({ mes, base: est.base, estado: m.estado || 'liquida', tc: m.tc == null ? null : Number(m.tc), ajusteUsd: Number(m.ajuste_usd) || 0, coefs: est.coefs, emp: est.emp, descCat: est.descCat, noAplica: new Set([...(est.noAplica || new Map()).keys()]), esNqn: e => !!PE && PE.grupoDe(e, est.cats) === 'operario_nqn' });
+      const lineas = ci.lineasMes(est.base, mes, Number(m.ajuste_usd) || 0);
+      return { m, cop, lineas, imp: ci.imputar({ lineas, destinos: destinosMes(mes), copar: cop.total }) };
+    }
+    function pintarImp() {
+      const ci = CI(), IEx = IE(), PRx = PRY(); if (!ci || !IEx) { $('cp-tabla').innerHTML = '<div class="empty">Falta cargar js/rrhh-copar-imputacion.js.</div>'; return; }
+      const cer = cerrado(est.mes), dis = cer || !puedeEditar, lista = IEx.listaHabilitada(est.habil), d = datosImp(est.mes), r = d.imp;
+      const opts = mesesLista().map(x => '<option value="' + x + '"' + (x === est.mes ? ' selected' : '') + '>' + mmy(x) + '</option>').join('');
+      $('cp-form').innerHTML = '<div class="card"><div class="card-b">' + (cer ? '<div class="est av" style="margin-bottom:8px">🔒 Mes de copar cerrado: la imputación no se puede modificar.</div>' : '')
+        + (est.impError ? '<div class="est mal" style="margin-bottom:8px">No pude leer las imputaciones (' + esc(est.impError) + '): ¿corriste <b>sql/rrhh_70_copar_imputacion.sql</b>?</div>' : '')
+        + '<div class="barra" style="gap:8px;flex-wrap:wrap"><label>Mes<select id="cp-mes">' + opts + '</select></label>' + (dis ? '' : '<button type="button" class="btn sec" id="ci-sug" title="Completa solo los renglones sin proyecto: usa el del mes anterior o el proyecto cuyo código figura en el nombre">Completar con sugerencias</button>')
+        + '<button type="button" class="btn sec" id="ci-xlsx">Exportar a Excel</button></div>'
+        + (PRx ? PRx.datalist('ci-dl', lista) : '') + '</div></div>';
+      const fmt = n => '$ ' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), pc = x => (x * 100).toLocaleString('es-AR', { maximumFractionDigits: 2 }) + ' %';
+      $('cp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · <b>Copar de operarios a imputar: ' + fmt(d.cop.total) + '</b> · base del mes USD ' + usd(r.total.usd) + ' · ' + d.lineas.length + ' renglón(es)'
+        + (!d.m.tc ? '<br><span style="color:#a15c00">⚠ El mes no está guardado con tipo de cambio (solapa Cálculo del mes): el copar a imputar figura en $ 0.</span>' : '')
+        + (d.m.estado === 'impago' ? '<br><span style="color:#a15c00">⚠ El mes está marcado como impago: no se liquida copar.</span>' : '')
+        + (r.sin.n ? '<br><span style="color:#8a6a00">⚠ Falta asignar proyecto a ' + r.sin.n + ' renglón(es) (' + pc(r.sin.pct) + ' del mes · ' + fmt(r.sin.copar) + ').</span>' : (d.lineas.length ? '<br><span style="color:#3d5a1f">✓ Todo asignado.</span>' : ''))
+        + '<br><span style="color:#6b6b6b">El copar se reparte en proporción a los USD de cada renglón. Usa el mes guardado en «Cálculo del mes» (los cambios sin guardar no se tienen en cuenta).</span></div></div>';
+      const cdest = [{ k: 'p', titulo: 'Proyecto de destino', cls: 'izq', sticky: true, min: 240, texto: f => (f.clave ? f.clave + ' · ' + f.nombre : 'Sin clasificar'), valor: f => f.clave || '~' },
+        { k: 'n', titulo: 'Renglones', tipo: 'n', min: 74, texto: f => String(f.n), valor: f => f.n }, { k: 'u', titulo: 'USD', tipo: 'n', min: 100, texto: f => usd(f.usd), valor: f => f.usd },
+        { k: 'pc', titulo: '% del mes', tipo: 'n', min: 84, texto: f => pc(f.pct), valor: f => f.pct }, { k: 'c', titulo: 'Copar a imputar', tipo: 'n', min: 120, texto: f => fmt(f.copar), valor: f => f.copar }];
+      const nombreDest = l => (l.destino ? l.destino.codigo + ' · ' + (l.destino.nombre || '') : '');
+      const clin = [{ k: 'pro', titulo: 'Proyecto (facturación)', cls: 'izq', sticky: true, min: 190, texto: l => l.proyecto, html: l => '<span title="' + esc(l.proyecto) + '">' + esc(l.proyecto) + '</span>' },
+        { k: 'con', titulo: 'Concepto', cls: 'izq', min: 130, texto: l => l.concepto }, { k: 'u', titulo: 'USD', tipo: 'n', min: 100, texto: l => usd(l.usd), valor: l => l.usd },
+        { k: 'pc', titulo: '% del mes', tipo: 'n', min: 84, texto: l => pc(l.pct), valor: l => l.pct }, { k: 'c', titulo: 'Copar', tipo: 'n', min: 110, texto: l => fmt(l.copar), valor: l => l.copar },
+        { k: 'dest', titulo: 'Proyecto al que se imputa', cls: 'izq', min: 280, texto: l => nombreDest(l) || 'Sin clasificar', valor: l => nombreDest(l) || '~',
+          html: l => dis ? (l.destino ? esc(nombreDest(l)) : '<span style="color:#8a6a00">Sin clasificar</span>') : '<input list="ci-dl" data-imp="' + esc(l.key) + '" value="' + esc(l.destino ? (l.destino.nombre || l.destino.codigo) : '') + '" placeholder="elegí el proyecto" autocomplete="off" style="width:100%;box-sizing:border-box" title="' + esc(nombreDest(l)) + '">' }];
+      cdest.forEach(c => { c.fijo = true; }); clin.forEach(c => { c.fijo = true; });
+      $('cp-tabla').innerHTML = '<h3 style="margin:10px 0 6px;font-size:14px">Por proyecto de destino</h3><div id="ci-a" class="es-centro lq-compu"></div><h3 style="margin:16px 0 6px;font-size:14px">Renglones de la proyección del mes</h3><div id="ci-b" class="es-centro lq-compu"></div>';
+      est.gridCiA = Tabla.crear({ el: $('ci-a'), id: 'copar-imp-dest-v1', columnas: cdest, esc, compacta: true, vacio: 'No hay renglones en la proyección de este mes.', pie: x => cdest.map(c => (c.k === 'p' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((t, f) => t + f.n, 0)) : c.k === 'u' ? usd(x.reduce((t, f) => t + f.usd, 0)) : c.k === 'pc' ? pc(x.reduce((t, f) => t + f.pct, 0)) : c.k === 'c' ? fmt(x.reduce((t, f) => t + f.copar, 0)) : '')) });
+      est.gridCiA.render(r.filas);
+      est.impLineas = r.lineas;
+      est.gridCiB = Tabla.crear({ el: $('ci-b'), id: 'copar-imp-lineas-v1', columnas: clin, esc, compacta: true, vacio: 'No hay renglones en la proyección de este mes.', pie: x => clin.map(c => (c.k === 'pro' ? 'TOTAL · ' + x.length : c.k === 'u' ? usd(x.reduce((t, f) => t + f.usd, 0)) : c.k === 'pc' ? pc(x.reduce((t, f) => t + f.pct, 0)) : c.k === 'c' ? fmt(x.reduce((t, f) => t + f.copar, 0)) : '')) });
+      est.gridCiB.render(r.lineas);
+    }
+    async function guardarImp(lin, dest) {
+      const fila = { mes: est.mes, proyecto: lin.proyecto, concepto: lin.concepto };
+      const res = dest ? await sb.from('rrhh_copar_imputacion').upsert({ ...fila, proyecto_codigo: dest.codigo, proyecto_nombre: dest.nombre }, { onConflict: 'mes,proyecto,concepto' }) : await sb.from('rrhh_copar_imputacion').delete().eq('mes', fila.mes).eq('proyecto', fila.proyecto).eq('concepto', fila.concepto);
+      if (res.error) throw new Error(res.error.message);
+      est.impRows = (est.impRows || []).filter(x => !(x.mes === fila.mes && x.proyecto === fila.proyecto && x.concepto === fila.concepto)); if (dest) est.impRows.push({ ...fila, proyecto_codigo: dest.codigo, proyecto_nombre: dest.nombre });
+    }
+    async function elegirImp(t) {
+      const lin = (est.impLineas || []).find(l => l.key === t.dataset.imp); if (!lin) return;
+      const txt = t.value.trim(), lista = IE().listaHabilitada(est.habil), dest = txt ? PRY().valido(txt, lista) : null;
+      if (txt && !dest) { msg('«' + txt + '» no es un proyecto habilitado: elegilo de la lista (solapa «Proyectos habilitados» para sumar uno).', 'er'); return pintarImp(); }
+      try { await guardarImp(lin, dest); msg(dest ? 'Guardado: ' + lin.proyecto + ' → ' + dest.nombre : 'Se quitó el proyecto del renglón.', 'ok'); } catch (e) { msg('No se pudo guardar: ' + e.message, 'er'); }
+      pintarImp();
+    }
+    async function sugerirImp() {
+      const ci = CI(), lista = IE().listaHabilitada(est.habil), d = datosImp(est.mes), act = destinosMes(est.mes), previo = destinosMes(mesAnterior(est.mes));
+      const sug = ci.sugerir(d.lineas.filter(l => !act.has(l.key)), { lista, previo }); let n = 0;
+      try { for (const l of d.lineas) { const s = sug.get(l.key); if (s) { await guardarImp(l, { codigo: s.codigo, nombre: s.nombre }); n++; } } } catch (e) { msg('No se pudo guardar: ' + e.message, 'er'); pintarImp(); return; }
+      msg(n ? 'Se completaron ' + n + ' renglón(es) con la sugerencia. Revisalos antes de usar los importes.' : 'No hay sugerencias para los renglones que faltan: elegí el proyecto a mano.', n ? 'ok' : 'av'); pintarImp();
+    }
+    function exportarImp() {
+      const d = datosImp(est.mes), aoa = [['Proyecto (facturación)', 'Concepto', 'USD', '% del mes', 'Copar', 'Código destino', 'Proyecto destino']].concat(d.imp.lineas.map(l => [l.proyecto, l.concepto, l.usd, Math.round(l.pct * 1e6) / 1e6, l.copar, l.destino ? l.destino.codigo : '', l.destino ? l.destino.nombre || '' : '']));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Imputación copar'); XLSX.writeFile(wb, 'imputacion_copar_' + est.mes + '.xlsx');
+    }
+
+    function pintar() { document.querySelectorAll('[data-ct]').forEach(b => { b.className = 'btn' + (b.dataset.ct === est.tab ? '' : ' sec'); }); if (est.tab === 'calc') pintarCalc(); else if (est.tab === 'base') pintarBase(); else if (est.tab === 'imp') pintarImp(); else pintarCoef(); }
     $main.onclick = async ev => {
       const t = ev.target.closest('[data-ct],button'); if (!t || !$main.contains(t)) return;
       if (t.dataset.ct) { est.tab = t.dataset.ct; msg(''); return pintar(); }
@@ -262,6 +331,7 @@
         if (t.dataset.noap) est.noAplica.set(leg, 'no corresponde'); else est.noAplica.delete(leg);
         return pintarCalcTabla();
       }
+      if (t.id === 'ci-sug') return sugerirImp(); if (t.id === 'ci-xlsx') return exportarImp();
       if (t.id === 'cp-xlsx') { const f = est.grid ? est.grid.filtradas() : [], aoa = [['Legajo', 'Persona', 'Categoría de copar', 'Coeficiente', 'Copar', 'Redondeado a miles', 'Liquidado en Tango', 'Diferencia']].concat(f.map(x => [x.legajo, x.persona, x.categoria, x.coef, Math.round(x.importe * 100) / 100, x.redondeado, x.liq == null ? '' : x.liq, x.liq == null ? '' : Math.round((x.importe - x.liq) * 100) / 100])); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Copar operarios'); XLSX.writeFile(wb, 'copar_operarios_' + est.mes + '.xlsx'); return; }
       if (t.id === 'cp-tcp') return proponerTc(); if (t.id === 'cp-guardar') return guardarMes(false); if (t.id === 'cp-cerrar') return guardarMes(true); if (t.id === 'cp-importar') return importarBase(); if (t.id === 'cf-add') return agregarCoef(); if (t.id === 'ba-add') return agregarRenglon();
     };
@@ -269,6 +339,7 @@
       const t = ev.target;
       if (t.id === 'cp-mes') { est.mes = t.value; est.form = null; await cargar(); return; }
       if (t.id === 'cp-file' && t.files[0]) return leerArchivo(t.files[0]);
+      if (t.dataset && t.dataset.imp) return elegirImp(t);
       if (t.dataset && t.dataset.cel) return editarCelda(t);
       if (t.dataset && t.dataset.tot) return editarTotal(t);
       if (t.dataset && t.dataset.tcm) return editarTc(t);
