@@ -42,6 +42,7 @@
         est.lineasTot = new Map(lineas.map(l => [l.proyecto + '\u0001' + l.concepto, Number(l.total_usd)]));
         est.base = base; est.meses = new Map(meses.map(m => [m.mes, m])); est.coefs = Object.fromEntries(coef.map(c => [c.categoria, Number(c.coef)])); est.emp = emp;
         est.cats = PE ? await PE.cargarCategorias(sb) : { catalogo: [], mix: [] }; est.descCat = new Map(est.cats.catalogo.map(c => [String(c.codigo).toUpperCase(), c.descripcion]));
+        est.noAplica = new Map(); try { const na = await sb.from('rrhh_copar_no_aplica').select('legajo,motivo').order('legajo'); if (!na.error) est.noAplica = new Map((na.data || []).map(x => [Number(x.legajo), x.motivo || ''])); } catch (e) { /* sin sql/rrhh_68: todos avisan */ }
         est.liq = new Map(); try { (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,importe', ['legajo'], { periodo: est.mes, descripcion: 'Coparticipación Ope.' })).forEach(r => est.liq.set(r.legajo, (est.liq.get(r.legajo) || 0) + Number(r.importe))); } catch (e) { /* sin liquidación importada */ }
       } catch (e) { $('cp-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '<br>¿Se corrió <code>sql/rrhh_18_copar_operarios.sql</code> en Supabase?</div>'; return; }
       est.form = null; pintar();
@@ -66,15 +67,20 @@
     function resultado() {
       const f = est.form, tc = numPlano(f.tc), aj = numPlano(f.ajuste), cf = new Set(Object.keys(est.coefs).map(C.clave));
       // La categoría de copar de cada persona es SIEMPRE su categoría de efectivo de la pantalla Categorías. No se usa el padrón de Tango como reemplazo:
-      // a los operarios que no tengan categoría de efectivo con coeficiente se los lista para revisar (no se les calcula copar hasta que se corrija).
-      const personas = [], revisar = [];
+      // a los operarios (jornaleros activos del mes) que no tengan categoría de efectivo con coeficiente se los lista para revisar (no se les calcula copar hasta que se corrija).
+      const personas = [], revisar = [], excluidos = [];
       for (const e of est.emp) {
         if (e.activo === false) continue;
         const cod = String(e.categoria_efectivo || '').toUpperCase(), d = cod ? (est.descCat || new Map()).get(cod) : null;
         if (d && cf.has(C.clave(d))) { personas.push({ legajo: e.legajo, categoria: d }); continue; }
+        if (est.noAplica && est.noAplica.has(Number(e.legajo))) { excluidos.push({ legajo: e.legajo, nombre: e.nombre, motivo: est.noAplica.get(Number(e.legajo)) }); continue; }
+        // solo se avisa de jornaleros ACTIVOS en el mes: no de mensualizados ni de quien ya se fue (egreso antes del mes) o todavía no había entrado (alta posterior)
+        if (e.tipo_pago === 'mensualizado') continue;
+        const ini = est.mes + '-01', fin = est.mes + '-31', alta = String(e.ultima_alta || e.alta_tango || '').slice(0, 10), egr = String(e.fecha_egreso || '').slice(0, 10);
+        if ((egr && egr < ini) || (alta && alta > fin)) continue;
         if (PE && PE.grupoDe(e, est.cats) === 'operario') revisar.push({ legajo: e.legajo, nombre: e.nombre, motivo: !cod ? 'no tiene categoría de efectivo' : !d ? 'su categoría de efectivo «' + cod + '» no está en el catálogo' : 'la categoría «' + d + '» no tiene coeficiente cargado' });
       }
-      est.revisar = revisar;
+      est.revisar = revisar; est.excluidos = excluidos;
       return C.calcular({ filas: est.base, mes: est.mes, estado: f.estado, tc: Number.isNaN(tc) ? null : tc, ajusteUsd: Number.isNaN(aj) ? 0 : aj, coefs: est.coefs, personas });
     }
     function pintarCalcTabla() {
@@ -82,7 +88,8 @@
       $('cp-res').innerHTML = `<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>Base:</b> USD ${usd(r.baseUsd)}${r.tc ? ' × $ ' + usd(r.tc) + ' = $ ' + ars(r.baseArs) : ' · <i>falta el tipo de cambio</i>'}${est.form.estado === 'impago' ? ' · <b>mes impago: no se liquida</b>' : ''}<br>
         <b>Copar de operarios:</b> $ ${ars(r.total)} · <b>redondeado a miles:</b> $ ${ars(r.totalRedondeado)} · <b>Liquidado en Tango:</b> ${est.liq.size ? '$ ' + ars(liqTotal) + ' · <b>diferencia:</b> $ ' + ars(r.total - liqTotal) : '<i>no hay liquidación importada de este mes</i>'}
         ${!Object.keys(est.coefs).length ? '<br><span style="color:#a15c00">⚠ Cargá los coeficientes en la pestaña Coeficientes.</span>' : ''}${!r.baseUsd ? '<br><span style="color:#a15c00">⚠ No hay facturación proyectada para este mes (pestaña Proyección de facturación).</span>' : ''}</div></div>`
-        + (est.revisar && est.revisar.length ? '<div class="est mal" style="margin-top:10px"><b>Revisar (' + est.revisar.length + '):</b> estos operarios no entran en el cálculo hasta que se corrija su categoría de efectivo en Categorías o se cargue el coeficiente en la pestaña Coeficientes.<br>' + est.revisar.map(x => esc(x.legajo + ' · ' + x.nombre + ': ' + x.motivo)).join('<br>') + '</div>' : '');
+        + (est.revisar && est.revisar.length ? '<div class="est mal" style="margin-top:10px"><b>Revisar (' + est.revisar.length + '):</b> estos operarios no entran en el cálculo hasta que se corrija su categoría de efectivo en Categorías o se cargue el coeficiente en la pestaña Coeficientes.<br>' + est.revisar.map(x => esc(x.legajo + ' · ' + x.nombre + ': ' + x.motivo) + (puedeEditar ? ' <button type="button" class="btn-mini" data-noap="' + x.legajo + '" title="No le corresponde copar de operarios (baja, mensualizado…): deja de avisarse">No aplica</button>' : '')).join('<br>') + '</div>' : '')
+        + (est.excluidos && est.excluidos.length ? '<details style="margin-top:8px"><summary class="nota" style="cursor:pointer">' + est.excluidos.length + ' legajo(s) marcados como «no aplica» (no se avisan)</summary><p class="nota">' + est.excluidos.map(x => esc(x.legajo + ' · ' + x.nombre) + (puedeEditar ? ' <button type="button" class="btn-mini" data-vuelve="' + x.legajo + '">Volver a avisar</button>' : '')).join('<br>') + '</p></details>' : '');
       const filas = r.filas.map(x => ({ ...x, persona: nom.get(x.legajo) || '(sin padrón)', liq: est.liq.has(x.legajo) ? est.liq.get(x.legajo) : null }));
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo }, { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona) + '">' + esc(corto(f.persona)) + '</span>', valor: f => f.persona },
         { k: 'cat', titulo: 'Categoría de copar', cls: 'izq', min: 150, texto: f => f.categoria }, { k: 'coef', titulo: 'Coef.', tipo: 'n', min: 64, texto: f => (f.coef * 100).toLocaleString('es-AR', { maximumFractionDigits: 4 }) + ' %', valor: f => f.coef },
@@ -248,6 +255,12 @@
     $main.onclick = async ev => {
       const t = ev.target.closest('[data-ct],button'); if (!t || !$main.contains(t)) return;
       if (t.dataset.ct) { est.tab = t.dataset.ct; msg(''); return pintar(); }
+      if ((t.dataset.noap || t.dataset.vuelve) && puedeEditar) {
+        const leg = Number(t.dataset.noap || t.dataset.vuelve), r = t.dataset.noap ? await sb.from('rrhh_copar_no_aplica').upsert({ legajo: leg, motivo: 'baja o mensualizado' }, { onConflict: 'legajo' }) : await sb.from('rrhh_copar_no_aplica').delete().eq('legajo', leg);
+        if (r.error) { msg('No se pudo guardar: ' + r.error.message + ' (¿corriste sql/rrhh_68_copar_no_aplica.sql?)', 'er'); return; }
+        if (t.dataset.noap) est.noAplica.set(leg, 'baja o mensualizado'); else est.noAplica.delete(leg);
+        return pintarCalcTabla();
+      }
       if (t.id === 'cp-xlsx') { const f = est.grid ? est.grid.filtradas() : [], aoa = [['Legajo', 'Persona', 'Categoría de copar', 'Coeficiente', 'Copar', 'Redondeado a miles', 'Liquidado en Tango', 'Diferencia']].concat(f.map(x => [x.legajo, x.persona, x.categoria, x.coef, Math.round(x.importe * 100) / 100, x.redondeado, x.liq == null ? '' : x.liq, x.liq == null ? '' : Math.round((x.importe - x.liq) * 100) / 100])); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Copar operarios'); XLSX.writeFile(wb, 'copar_operarios_' + est.mes + '.xlsx'); return; }
       if (t.id === 'cp-tcp') return proponerTc(); if (t.id === 'cp-guardar') return guardarMes(false); if (t.id === 'cp-cerrar') return guardarMes(true); if (t.id === 'cp-importar') return importarBase(); if (t.id === 'cf-add') return agregarCoef(); if (t.id === 'ba-add') return agregarRenglon();
     };
