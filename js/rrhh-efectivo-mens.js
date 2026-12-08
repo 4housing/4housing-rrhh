@@ -28,6 +28,12 @@
     for (const f of escCat || []) if (f.grupo === 'administrativo' && String(f.categoria).trim() === cat && f.periodo <= periodo && (!mejor || f.periodo > mejor.periodo)) mejor = f;
     return mejor;
   }
+  /** Copar del mes de cada persona según su categoría (escala administrativa vigente) → Map(legajo → copar). Sin escala: no figura (0). */
+  function coparMes(emp, escCat, periodo) {
+    const m = new Map();
+    for (const e of emp || []) { const f = vigente(escCat, e.categoria, periodo); if (f) m.set(Number(e.legajo), num(f.copar)); }
+    return m;
+  }
   /** Redondeo hacia arriba al millar siguiente. Un subtotal que ya es múltiplo de mil no cambia. */
   const redondear = x => { const v = r2(x); return v <= 0 ? v : Math.ceil(v / 1000 - 1e-9) * 1000; };
   /** Importe de una extra: base × factor × cantidad (horas o días), a centavos. */
@@ -75,5 +81,5 @@
   }
   /** Texto corto de las cantidades de una persona (ej. «1,5 hs extra · 2 sáb»). */
   const detalleCant = c => TIPOS_EF.filter(t => c[t] > 0).map(t => String(c[t]).replace('.', ',') + ' ' + ETQ[t]).join(' · ');
-  return { NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, redondear, importeExtra, calcular, detalleCant };
+  return { NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, coparMes, redondear, importeExtra, calcular, detalleCant };
 });

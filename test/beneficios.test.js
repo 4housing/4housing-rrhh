@@ -43,3 +43,19 @@ test('impactoDe, aporte y paraGuardar tras editar', () => {
   assert.deepEqual(g.usos.filter(u => u.beneficio_id === 1).map(u => [u.legajo, u.bonificado, u.importe]), [[901, true, null], [902, true, null]]);
   assert.deepEqual(g.usos.filter(u => u.beneficio_id === 2).map(u => [u.legajo, u.importe, u.bonificado]), [[902, 45000.5, false]]);
 });
+
+test('SAC (modo sac): 50% del copar del mes de quien está tildado; sin importe cargado; no se guarda importe', () => {
+  const B2 = require('../js/rrhh-beneficios.js');
+  const ben = [{ id: 9, nombre: 'SAC', signo: 1, modo: 'sac', activo: true, orden: 1 }];
+  const r = B2.armar({ periodo: '2026-12', beneficios: ben, valores: [{ beneficio_id: 9, periodo: '2026-12', valor: 0 }],
+    usos: [{ beneficio_id: 9, periodo: '2026-12', legajo: 1, importe: null, bonificado: false }, { beneficio_id: 9, periodo: '2026-12', legajo: 3, importe: null, bonificado: false }],
+    emp: [{ legajo: 1, nombre: 'Uno', activo: true }, { legajo: 2, nombre: 'Dos', activo: true }, { legajo: 3, nombre: 'Tres', activo: true }], copar: new Map([[1, 500001], [2, 400000]]) });
+  assert.equal(r.beneficios[0].modo, 'sac');
+  assert.deepEqual(r.filas.map(f => [f.legajo, f.impacto]), [[1, 250000.5], [2, 0], [3, 0]]);   // 2 no está tildado; 3 sin copar → 0
+  assert.equal(r.totales.porBeneficio[9], 250000.5);
+  assert.deepEqual(r.avisos, []);
+  const g = B2.paraGuardar(r, '2026-12');
+  assert.deepEqual(g.valores, [{ beneficio_id: 9, periodo: '2026-12', valor: 0 }]);
+  assert.deepEqual(g.usos.map(u => [u.legajo, u.importe, u.bonificado]), [[1, null, false], [3, null, false]]);
+  assert.equal(B2.SAC_PCT, 0.5);
+});

@@ -55,3 +55,11 @@ test('vacaciones trabajadas: bruto de recibo ÷ 25 por día (sin el copar)', () 
   const f = r.filas.find(x => x.legajo === 1);
   assert.equal(f.cant.vacaciones, 2); assert.equal(f.extras, 120000); assert.equal(f.bruto, 1500000);
 });
+
+test('coparMes: copar de la escala vigente por categoría; sin escala no figura', () => {
+  const E2 = require('../js/rrhh-efectivo-mens.js');
+  const esc = [{ grupo: 'administrativo', categoria: 'X', periodo: '2026-11', sueldo_recibo: 100, copar: 500 }, { grupo: 'administrativo', categoria: 'X', periodo: '2026-12', sueldo_recibo: 100, copar: 600 }];
+  const m = E2.coparMes([{ legajo: 1, categoria: 'X' }, { legajo: 2, categoria: 'Y' }], esc, '2026-12');
+  assert.equal(m.get(1), 600); assert.equal(m.has(2), false);
+  assert.equal(E2.coparMes([{ legajo: 1, categoria: 'X' }], esc, '2026-11').get(1), 500);
+});
