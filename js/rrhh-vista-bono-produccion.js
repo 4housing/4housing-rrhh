@@ -91,7 +91,14 @@
         const nombre = new Map(B.emp.map(e => [Number(e.legajo), e.nombre])), medio = new Set(B.emp.filter(e => e.medio_jornal).map(e => Number(e.legajo)));
         const catDe = new Map(B.emp.map(e => { const hay = c => c && B.esc.some(f => String(f.categoria).trim() === c), rec = String(e.categoria_recibo || '').trim(), ef = String(e.categoria_efectivo || '').trim(); return [Number(e.legajo), hay(rec) ? rec : hay(ef) ? ef : (e.categoria_escala || e.categoria_recibo || '')]; }));
         const en = OP.entradas({ mes, set, nov, partes, feriados, carga });
+        let plani = new Map(); est.planiMsg = '';
+        try {
+          const rp = await sb.rpc('rrhh_planificacion_mes', { p_periodo: mes });
+          if (rp.error) est.planiMsg = 'No pude leer la planificación (' + rp.error.message + '): los proyectos no se sugieren solos.';
+          else { const det = (rp.data && rp.data.detalle) || []; plani = OP.desdePlani({ entradas: en.entradas, detalle: det, lista: (est.proy && est.proy.lista) || [] }); est.planiMsg = det.length ? '' : 'La planificación no tiene días cargados en este mes.'; }
+        } catch (e) { est.planiMsg = 'No pude leer la planificación: ' + e.message; }
         const dest = new Map(sel.filter(x => String(x.fecha).slice(0, 7) === mes).map(x => [OP.key(x.fecha, x.legajo, x.tipo), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
+        for (const [k, d] of plani) if (!dest.has(k)) dest.set(k, d); // lo elegido a mano manda; si no, el proyecto de la planificación
         est.ope = OP.filas({ entradas: en.entradas, valorHora: l => { const v = EFO.vigente(B.esc, catDe.get(Number(l)), mes); return v ? Number(v.valor_hora) : null; }, medio, nombre: l => nombre.get(Number(l)) || '', destinos: dest });
         est.opeOrigen = en;
       } catch (e) { est.ope = []; est.opeError = e.message; }
@@ -124,7 +131,7 @@
         + (est.copError ? '<br><span style="color:#a15c00">Copar operarios no disponible (' + esc(est.copError) + '): ¿corriste sql/rrhh_70_copar_imputacion.sql?</span>' : '')
         + (est.opeError ? '<br><span style="color:#a15c00">Jornalizados no disponible (' + esc(est.opeError) + '): ¿corriste sql/rrhh_71_extras_operarios_proyecto.sql?</span>' : '')
         + (sinN ? '<br><span style="color:#8a6a00">⚠ ' + sinN + ' sin proyecto (' + mon(sinImp) + '): clasificalas más abajo.</span>' : '')
-        + (rj.total.n && est.opeOrigen ? '<br><span style="color:#6b6b6b">Jornalizados: días ' + esc(est.opeOrigen.origenDias) + ' · horas extra: ' + esc(est.opeOrigen.origenHoras) + '.</span>' : '')
+        + (est.planiMsg ? '<br><span style="color:#8a6a00">' + esc(est.planiMsg) + '</span>' : '') + (rj.total.n && est.opeOrigen ? '<br><span style="color:#6b6b6b">Jornalizados: días ' + esc(est.opeOrigen.origenDias) + ' · horas extra: ' + esc(est.opeOrigen.origenHoras) + '.</span>' : '')
         + (r.pendientes ? '<br><span style="color:#8a6a00">' + r.pendientes + ' pendiente(s) de autorización: no se imputan hasta que se autoricen.</span>' : '') + '</div></div>';
       $('bp-linea').innerHTML = '<b>' + nTot + '</b> novedad(es) · <b>' + mon(r.total.importe + rj.total.importe) + '</b>' + (sinN ? ' · <span style="color:#8a6a00">⚠ ' + sinN + ' sin clasificar (' + mon(sinImp) + ')</span>' : ' · <span style="color:#3d5a1f">✓ todo clasificado</span>') + (r.pendientes ? ' · <span style="color:#8a6a00">' + r.pendientes + ' pend. de autorizar</span>' : '');
       $('bp-pend').innerHTML = '<p class="nota" style="margin:0 0 6px">' + (sinN ? '<span style="color:#8a6a00">⚠ Pendiente de clasificar: <b>' + sinN + '</b> novedad(es) por ' + mon(sinImp) + ' (filtrá la columna «Proyecto» por «Sin clasificar» o tildá «solo las sin clasificar»).</span>' : '<span style="color:#3d5a1f">✓ Todo clasificado. Abajo se ve el detalle de cada novedad.</span>') + '</p>';
@@ -152,7 +159,7 @@
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
         { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(impDe(f)), valor: f => impDe(f) || 0 },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => (f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada') },
-        { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) : '<span style="color:#8a6a00">Sin clasificar</span>') });
+        { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) + (f.origen ? ' <span title="Sugerido por la planificación (proyecto en el que figura esa persona ese día)' + (f.varios ? '; ese día figura en más de un proyecto: se tomó el de más horas' : '') + '. Se puede cambiar clasificándolo a mano." style="cursor:help">' + (f.varios ? '⚠' : '🗓') + '</span>' : '') : '<span style="color:#8a6a00">Sin clasificar</span>') });
       anchoTitulos(cols); cols.forEach(c => { c.fijo = true; });
       est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v3', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
         pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (impDe(f) || 0), 0)) : '')) });

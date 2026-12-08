@@ -30,3 +30,30 @@ test('filas: importe como Efectivo operarios (sábado ×9×1,5, feriado ×9×2, 
   assert.equal(f[4].importe, null);           // sin valor hora no se valoriza
   assert.ok(f.every(x => x.estado === 'autorizada' && x.jornal && x.id.startsWith('ope|')));
 });
+
+test('desdePlani: proyecto del día según la planificación, ignora ausentes y no habilitados', () => {
+  const lista = [{ codigo: 'IF4417', nombre: 'IF4417 VICUÑA' }, { codigo: 'PL0096', nombre: 'PL0096 ANDY' }];
+  const entradas = [{ legajo: 7, fecha: '2030-01-05', tipo: 'sabado', cantidad: 1 }, { legajo: 7, fecha: '2030-01-06', tipo: 'sabado', cantidad: 1 }, { legajo: 8, fecha: '2030-01-05', tipo: 'extra50oc', cantidad: 2 }, { legajo: 9, fecha: '2030-01-05', tipo: 'sabado', cantidad: 1 }];
+  const detalle = [
+    { fecha: '2030-01-05', legajo: 7, proyecto_codigo: null, proyecto_nombre: '4417 VICUÑA', horas_normales: 8, horas_extra: 0 },
+    { fecha: '2030-01-05', legajo: 7, proyecto_nombre: 'PL0096 ANDY', horas_normales: 2, horas_extra: 0 },
+    { fecha: '2030-01-06', legajo: 7, proyecto_nombre: 'PL0096 ANDY', horas_normales: 8, ausente: true },
+    { fecha: '2030-01-05', legajo: 8, proyecto_nombre: 'PL0096 ANDY', horas_normales: 8, horas_extra: 1 },
+    { fecha: '2030-01-05', legajo: 8, proyecto_nombre: 'IF4417 VICUÑA', horas_normales: 0, horas_extra: 3 },
+    { fecha: '2030-01-05', legajo: 9, proyecto_nombre: 'OTRO SIN HABILITAR', horas_normales: 8 }];
+  const m = O.desdePlani({ entradas, detalle, lista });
+  assert.equal(m.get(O.key('2030-01-05', 7, 'sabado')).codigo, 'IF4417');
+  assert.equal(m.get(O.key('2030-01-05', 7, 'sabado')).varios, true);
+  assert.equal(m.has(O.key('2030-01-06', 7, 'sabado')), false);
+  assert.equal(m.get(O.key('2030-01-05', 8, 'extra50oc')).codigo, 'IF4417');
+  assert.equal(m.has(O.key('2030-01-05', 9, 'sabado')), false);
+});
+
+test('emparejar: deduce por el código alfanumérico aunque el nombre no coincida', () => {
+  const lista = [{ codigo: 'IF4417', nombre: 'IF4417 VICUÑA' }, { codigo: 'PL0096', nombre: 'PL0096 ANDY' }, { codigo: 'PL0090', nombre: 'PL0090 MARIQUEL' }];
+  assert.equal(O.emparejar(lista, { nombre: 'Vicuña obra 4417' }).codigo, 'IF4417');
+  assert.equal(O.emparejar(lista, { nombre: 'IF-4417 Vicuna' }).codigo, 'IF4417');
+  assert.equal(O.emparejar(lista, { nombre: 'ANDY pl96x', codigo: 'PL0096' }).codigo, 'PL0096');
+  assert.equal(O.emparejar(lista, { nombre: 'PL 0090 otro' }).codigo, 'PL0090');
+  assert.equal(O.emparejar(lista, { nombre: 'Proyecto 9999' }), null);
+});
