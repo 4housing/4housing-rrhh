@@ -107,7 +107,7 @@
       msg('Cargando…');
       try {
         const r = await sb.rpc('rrhh_extra_listar', { p_dias: 400 }); if (r.error) throw new Error(r.error.message + ' (hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación», y haber corrido sql/rrhh_54, 62 y 64)');
-        est.filas = (r.data || []).filter(f => I.TIPOS.includes(f.tipo) && f.estado !== 'anulada');
+        est.filas = (r.data || []).filter(f => I.TIPOS.includes(f.tipo) && f.tipo !== 'vacaciones' && f.estado !== 'anulada'); // las vacaciones trabajadas no se imputan a proyectos
         let emp; try { emp = await pg(sb, 'rrhh_empleados', 'legajo,categoria_escala,categoria_recibo,tipo_pago', ['legajo']); } catch (e) { emp = await pg(sb, 'rrhh_empleados', 'legajo,categoria_escala,categoria_recibo', ['legajo']); }
         const esc2 = await pg(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
         est.val = { cat: new Map(emp.map(e => [Number(e.legajo), e.categoria_escala || e.categoria_recibo || ''])), esc: esc2, jorn: new Set(emp.filter(e => e.tipo_pago === 'jornalizado').map(e => Number(e.legajo))) };
@@ -138,10 +138,10 @@
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 100, texto: x => mon(f(x)), valor: f });
       const cc = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 74, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
       const ci = [{ k: 'proy', titulo: 'Proyecto', cls: 'izq', sticky: true, min: 240, texto: f => (f.clave ? f.clave + ' · ' + f.nombre : 'Sin clasificar'), valor: f => f.clave || '~' },
-        { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), cc('v', 'Vacaciones', 'vacaciones'), num('impm', 'Mensualizados', f => f.importe, 112), num('impj', 'Jornalizados', f => f.importeJ, 104), num('impc', 'Copar operarios', f => f.copar, 112), num('imp', 'Total', f => f.importe + f.importeJ + f.copar, 112)];
+        { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), num('impm', 'Mensualizados', f => f.importe, 112), num('impj', 'Jornalizados', f => f.importeJ, 104), num('impc', 'Copar operarios', f => f.copar, 112), num('imp', 'Total', f => f.importe + f.importeJ + f.copar, 112)];
       anchoTitulos(ci); ci.forEach(c => { c.fijo = true; });
       const m2 = { h: 'extra50oc', s: 'sabado', fe: 'feriado', v: 'vacaciones' };
-      est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v4', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas ni copar imputado en ' + mmy(est.mes) + '.',
+      est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v5', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas ni copar imputado en ' + mmy(est.mes) + '.',
         pie: x => ci.map(c => (c.k === 'proy' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((s, f) => s + f.n, 0)) : m2[c.k] ? cnt(x.reduce((s, f) => s + f.cant[m2[c.k]], 0)) : c.k === 'impm' ? mon(x.reduce((s, f) => s + f.importe, 0)) : c.k === 'imp' ? mon(x.reduce((s, f) => s + f.importe + f.importeJ + f.copar, 0)) : c.k === 'impc' ? mon(x.reduce((s, f) => s + f.copar, 0)) : c.k === 'impj' ? mon(x.reduce((s, f) => s + f.importeJ, 0)) : '')) });
       est.gImp.render(filas);
       pintarCla();
@@ -209,7 +209,7 @@
     });
     $('bp-xlsx').addEventListener('click', () => {
       const rows = delMes(), r = I.porProyecto(rows, importe), rj = I.porProyecto(est.ope || [], f => f.importe);
-      const a1 = [['Proyecto', 'Nombre', 'Novedades', 'Hrs Extra', 'Sáb.', 'Fer.', 'Vacaciones', 'Mensualizados', 'Jornalizados', 'Copar operarios', 'Total']].concat(filasImp(r, rj, coparMes()).map(f => [f.clave, f.nombre, f.n, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.cant.vacaciones, f.importe, f.importeJ, f.copar, f.importe + f.importeJ + f.copar]));
+      const a1 = [['Proyecto', 'Nombre', 'Novedades', 'Hrs Extra', 'Sáb.', 'Fer.', 'Mensualizados', 'Jornalizados', 'Copar operarios', 'Total']].concat(filasImp(r, rj, coparMes()).map(f => [f.clave, f.nombre, f.n, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.importe, f.importeJ, f.copar, f.importe + f.importeJ + f.copar]));
       const a2 = [['Fecha', 'Legajo', 'Persona', 'Personal', 'Concepto', 'Cantidad', 'Importe', 'Estado', 'Proyecto', 'Nombre del proyecto', 'Origen del proyecto', 'En la plani']].concat(rows.concat(est.ope || []).map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, f.jornal ? 'Jornalizado' : 'Mensualizado', ETQ[f.tipo], Number(f.cantidad), f.jornal ? f.importe : importe(f), f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada', f.proyecto || '', f.proyecto_nombre || '', f.origen ? 'Sugerido por la planificación' : (f.proyecto ? 'A mano' : ''), f.plani || '']));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por proyecto'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Novedades'); XLSX.writeFile(wb, 'extras_por_proyecto_' + est.mes + '.xlsx');
     });
