@@ -30,7 +30,7 @@
       + '<button type="button" class="btn" data-sub="resumen">Resumen del mes</button><button type="button" class="btn sec" data-sub="novedades">Novedades (carga)</button><span class="sp"></span><button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="ex-msg" style="margin:8px 0"></div>'
       + '<div id="ex-p-resumen"><div id="ex-res"></div>'
-      + '<h3 style="margin:10px 0 6px;font-size:14px">Por persona</h3><div id="ex-pers" class="es-centro"></div>'
+      + '<h3 style="margin:10px 0 6px;font-size:14px">Por persona</h3><div id="ex-pers" class="es-centro lq-compu"></div>'
       + '<h3 style="margin:16px 0 6px;font-size:14px">Por día</h3><div id="ex-dia" class="es-centro"></div>'
       + '<p class="nota" style="margin-top:8px"><b>Importe</b> = base × factor × cantidad: hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día · vacaciones trabajadas = bruto de recibo ÷ 25 por día (sin el copar; deducida de 3 liquidaciones de Tango, verificala con RRHH). '
       + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar. Los importes se ven con permiso «Costos». Esto es lo que suma la columna Extras de la Liquidación.</p></div>'
@@ -103,11 +103,26 @@
       const cn2 = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 66, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 44, texto: p => String(p.legajo), valor: p => p.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 120, texto: p => corto(p.nombre) || '(sin padrón)', html: p => '<span title="' + esc(p.legajo + ' · ' + (p.nombre || '')) + '">' + esc(corto(p.nombre) || '(sin padrón)') + '</span>' },
-        ...(val ? [num('base', 'Base', p => p.base, 104)] : []), cn2('h', 'Horas\nextra', 'extra50oc'), cn2('s', 'Sába-\ndos', 'sabado'), cn2('fe', 'Feria-\ndos', 'feriado'), cn2('va', 'Vaca-\nciones', 'vacaciones'),
-        ...(val ? [num('ih', '$ Horas\nextra', p => p.imp.extra50oc), num('is', '$ Sába-\ndos', p => p.imp.sabado), num('if', '$ Feria-\ndos', p => p.imp.feriado), num('iv', '$ Vaca-\nciones', p => p.imp.vacaciones), num('tot', 'Total\nextras', p => p.total, 112)] : [])];
+        ...(val ? [num('base', 'Base', p => p.base, 104)] : []),
+        cn2('h', 'Hrs Extra', 'extra50oc'), ...(val ? [num('ih', '$ Hrs Extra', p => p.imp.extra50oc)] : []),
+        cn2('s', 'Sáb.', 'sabado'), ...(val ? [num('is', '$ Sáb.', p => p.imp.sabado)] : []),
+        cn2('fe', 'Fer.', 'feriado'), ...(val ? [num('if', '$ Fer.', p => p.imp.feriado)] : []),
+        cn2('va', 'Vacaciones', 'vacaciones'), ...(val ? [num('iv', '$ Vacaciones', p => p.imp.vacaciones), num('tot', 'Total\nextras', p => p.total, 112)] : [])];
       cols.forEach(c => { c.fijo = true; });
+      // títulos en una sola línea (salvo «Total extras») y columnas con el ancho de su texto más largo, a 11 px
+      const cv = document.createElement('canvas').getContext('2d'), fam = getComputedStyle(document.body).fontFamily || 'sans-serif';
+      const ancho = (t, peso) => { cv.font = peso + ' 11px ' + fam; return cv.measureText(t).width; };
+      const IMAPA0 = { ih: 'extra50oc', is: 'sabado', if: 'feriado', iv: 'vacaciones' };
+      for (const c of cols) {
+        if (c.k === 'leg' || c.k === 'persona') continue;
+        let w = Math.max(...String(c.titulo).split('\n').map(l => ancho(l, 700) + 40));
+        w = Math.max(w, ...pers.map(p => ancho(c.texto(p), 400) + 14));
+        const sumaT = IMAPA0[c.k] ? pers.reduce((a, p) => a + p.imp[IMAPA0[c.k]], 0) : c.k === 'tot' ? totalGral : null;
+        if (sumaT != null) w = Math.max(w, ancho(mon(sumaT), 700) + 14);
+        c.min = Math.max(c.min || 0, Math.ceil(w) + 6);
+      }
       const MAPA = { h: 'extra50oc', s: 'sabado', fe: 'feriado', va: 'vacaciones' }, IMAPA = { ih: 'extra50oc', is: 'sabado', if: 'feriado', iv: 'vacaciones' };
-      est.gPers = Tabla.crear({ el: $('ex-pers'), id: 'extras-pers-v2', columnas: cols, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+      est.gPers = Tabla.crear({ el: $('ex-pers'), id: 'extras-pers-v3', columnas: cols, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
         pie: r => cols.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' pers.' : MAPA[c.k] ? cnt(r.reduce((s, p) => s + p.cant[MAPA[c.k]], 0)) : IMAPA[c.k] ? mon(r.reduce((s, p) => s + p.imp[IMAPA[c.k]], 0)) : c.k === 'tot' ? mon(r.reduce((s, p) => s + p.total, 0)) : '') });
       est.gPers.render(pers);
       // por día: una fila por fecha y concepto
@@ -189,7 +204,7 @@
     }
     $('ex-xlsx').addEventListener('click', () => {
       const rows = filasMes(), pers = porPersona(rows);
-      const a1 = [['Legajo', 'Persona', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Vacaciones', '$ Hs extra', '$ Sábados', '$ Feriados', '$ Vacaciones', 'Total extras']].concat(pers.map(p => [p.legajo, p.nombre, p.base, p.cant.extra50oc, p.cant.sabado, p.cant.feriado, p.cant.vacaciones, p.imp.extra50oc, p.imp.sabado, p.imp.feriado, p.imp.vacaciones, p.total]));
+      const a1 = [['Legajo', 'Persona', 'Base', 'Hrs Extra', '$ Hrs Extra', 'Sáb.', '$ Sáb.', 'Fer.', '$ Fer.', 'Vacaciones', '$ Vacaciones', 'Total extras']].concat(pers.map(p => [p.legajo, p.nombre, p.base, p.cant.extra50oc, p.imp.extra50oc, p.cant.sabado, p.imp.sabado, p.cant.feriado, p.imp.feriado, p.cant.vacaciones, p.imp.vacaciones, p.total]));
       const a2 = [['Fecha', 'Legajo', 'Persona', 'Concepto', 'Cantidad', 'Importe', 'Comentario', 'Cargó']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.comentario || '', f.cargado_por || '']));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por persona'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Novedades'); XLSX.writeFile(wb, 'extras_efectivo_' + est.mes + '.xlsx');
     });
