@@ -49,13 +49,14 @@
         const [base, meses, coef, emp] = await Promise.all([pg(sb, 'rrhh_copar_base', '*', ['mes', 'proyecto', 'concepto']), pg(sb, 'rrhh_copar_mes', '*', ['mes']), pg(sb, 'rrhh_copar_coef', '*', ['categoria']), pg(sb, 'rrhh_empleados', '*', ['legajo'])]);
         let na = new Set(); try { const r = await sb.from('rrhh_copar_no_aplica').select('legajo'); if (!r.error) na = new Set((r.data || []).map(x => Number(x.legajo))); } catch (e) { /* sin sql 68 */ }
         let imp = []; try { const r = await sb.from('rrhh_copar_imputacion').select('mes,proyecto,concepto,proyecto_codigo,proyecto_nombre'); if (r.error) est.copError = r.error.message; else imp = r.data || []; } catch (e) { est.copError = e.message; }
+        let sinMes = []; try { const r = await sb.from('rrhh_copar_sin_mes').select('mes,legajo'); if (!r.error) sinMes = r.data || []; } catch (e) { /* sin sql 72 */ }
         const cats = PE ? await PE.cargarCategorias(sb) : { catalogo: [], mix: [] };
-        est.cop = { base, meses: new Map(meses.map(m => [m.mes, m])), coefs: Object.fromEntries(coef.map(c => [c.categoria, Number(c.coef)])), emp, na, imp, cats, descCat: new Map(cats.catalogo.map(c => [String(c.codigo).toUpperCase(), c.descripcion])) };
+        est.cop = { sinMes, base, meses: new Map(meses.map(m => [m.mes, m])), coefs: Object.fromEntries(coef.map(c => [c.categoria, Number(c.coef)])), emp, na, imp, cats, descCat: new Map(cats.catalogo.map(c => [String(c.codigo).toUpperCase(), c.descripcion])) };
       } catch (e) { est.cop = null; est.copError = e.message; }
     }
     function coparMes() {
       const c = est.cop; if (!c || !CI) return null;
-      const m = c.meses.get(est.mes) || {}, cop = CI.coparDelMes({ mes: est.mes, base: c.base, estado: m.estado || 'liquida', tc: m.tc == null ? null : Number(m.tc), ajusteUsd: Number(m.ajuste_usd) || 0, coefs: c.coefs, emp: c.emp, descCat: c.descCat, noAplica: c.na, esNqn: e => !!PE && PE.grupoDe(e, c.cats) === 'operario_nqn' });
+      const m = c.meses.get(est.mes) || {}, cop = CI.coparDelMes({ mes: est.mes, base: c.base, estado: m.estado || 'liquida', tc: m.tc == null ? null : Number(m.tc), ajusteUsd: Number(m.ajuste_usd) || 0, coefs: c.coefs, emp: c.emp, descCat: c.descCat, noAplica: new Set([...c.na, ...c.sinMes.filter(x => x.mes === est.mes).map(x => Number(x.legajo))]), esNqn: e => !!PE && PE.grupoDe(e, c.cats) === 'operario_nqn' });
       const lineas = CI.lineasMes(c.base, est.mes, Number(m.ajuste_usd) || 0), manual = new Map(c.imp.filter(x => x.mes === est.mes).map(x => [CI.key(x.proyecto, x.concepto), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
       return { cop, imp: CI.imputar({ lineas, destinos: CI.destinos(lineas, lista(), manual), copar: cop.total }) };
     }
@@ -88,7 +89,7 @@
         const B = est.opeBase, ini = d, fin = h, esNqn = e => !!PE && PE.grupoDe(e, B.cats) === 'operario_nqn';
         const set = new Set(B.emp.filter(e => e.tipo_pago === 'jornalizado' && !baseDe(e.legajo, mes) && !esNqn(e) && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin))).map(e => Number(e.legajo)));
         const nombre = new Map(B.emp.map(e => [Number(e.legajo), e.nombre])), medio = new Set(B.emp.filter(e => e.medio_jornal).map(e => Number(e.legajo)));
-        const catDe = new Map(B.emp.map(e => { const ef = String(e.categoria_efectivo || '').trim(), hay = ef && B.esc.some(f => String(f.categoria).trim() === ef); return [Number(e.legajo), hay ? ef : (e.categoria_escala || e.categoria_recibo || '')]; }));
+        const catDe = new Map(B.emp.map(e => { const hay = c => c && B.esc.some(f => String(f.categoria).trim() === c), rec = String(e.categoria_recibo || '').trim(), ef = String(e.categoria_efectivo || '').trim(); return [Number(e.legajo), hay(rec) ? rec : hay(ef) ? ef : (e.categoria_escala || e.categoria_recibo || '')]; }));
         const en = OP.entradas({ mes, set, nov, partes, feriados, carga });
         const dest = new Map(sel.filter(x => String(x.fecha).slice(0, 7) === mes).map(x => [OP.key(x.fecha, x.legajo, x.tipo), { codigo: x.proyecto_codigo, nombre: x.proyecto_nombre || x.proyecto_codigo }]));
         est.ope = OP.filas({ entradas: en.entradas, valorHora: l => { const v = EFO.vigente(B.esc, catDe.get(Number(l)), mes); return v ? Number(v.valor_hora) : null; }, medio, nombre: l => nombre.get(Number(l)) || '', destinos: dest });
