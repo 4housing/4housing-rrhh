@@ -43,7 +43,7 @@
       + '<div class="est" id="lo-msg" style="margin:8px 0"></div><div id="lo-res"></div><div id="lo-tabla" class="es-centro lq-compu"></div>'
       + '<p class="nota"><b>A pagar</b> = copar de operarios (el mes guardado en la solapa Coparticipación) + sábados + domingos y feriados + horas extra 50 % + beneficios + bono de proyecto + adelantos de copar, redondeado <b>hacia arriba al millar siguiente</b> (a verificar contra Tango). '
       + 'Valor hora = escala de operarios de la categoría. <b>Sábado</b> = valor hora × 9 × 1,5 por día · <b>domingo y feriado</b> = valor hora × 9 × 2 por día · <b>feriado de medio jornal</b> = valor hora × 5 × 2 · <b>hora extra 50 %</b> = valor hora × 1,5 por hora. '
-      + 'Los días se cuentan enteros; las horas extra son una novedad aparte. Montaje y postventa todavía no se valorizan. Los adelantos se registran en Préstamos › Adelantos de Copar. Solo para ver por pantalla.</p>';
+      + 'Los días se cuentan enteros; las horas extra son una novedad aparte. Montaje y postventa todavía no se valorizan. Los adelantos se registran en Préstamos › Adelantos de Copar. «Tango» = lo que liquidó Tango en efectivo (conceptos desde 55000) a cada persona; si el resumen importado suma más de una liquidación del mes (ej.: «Feriado 9 y 11» además de «Operativos»), la diferencia incluye lo ya pagado en las otras. Solo para ver por pantalla.</p>';
     const msg = (t, c) => { const e = $('lo-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     const rango = m => { const [y, mm] = m.split('-').map(Number); return [m + '-01', m + '-' + pad(new Date(y, mm, 0).getDate())]; };
     const cerrado = m => !!(est.cierres && est.cierres.has(m));
@@ -106,10 +106,10 @@
         if (bens.length && B) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos, emp, copar }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const dd = {}; for (const b of r.beneficios) if (f.marcas[b.id]) dd[b.id] = B.aporte(b, f); if (Object.keys(dd).length) benefDet.set(Number(f.legajo), dd); } }
         if (faltan.length) avisos.push('Beneficios sin guardar en ' + mmy(est.mes) + ': ' + faltan.map(b => b.nombre).join(', ') + ' (no se cuentan).');
         const bonos = est.pagosBono ? Be.mapaMes(est.pagosBono, est.mes) : new Map(), adel = est.adelantos ? Ade.mapaMes(est.adelantos, est.mes) : new Map();
+        // «Tango»: lo liquidado en efectivo (4H_OC, conceptos desde 55000) a cada jornalero. Se muestra si el mes tiene liquidación importada (se mira por las filas, no por el registro del lote).
         let tango = null;
-        if (est.lotes.some(l => l.periodo === est.mes && l.empresa === '4H_OC' && l.tipo === 'resumen')) {
-          tango = new Map(); for (const f of await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC' })) if (Number(f.nro_concepto) >= 55000 && set.has(Number(f.legajo))) tango.set(Number(f.legajo), (tango.get(Number(f.legajo)) || 0) + Number(f.importe || 0));
-        }
+        { const tf = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC' })).filter(f => Number(f.nro_concepto) >= 55000 && set.has(Number(f.legajo)));
+          if (tf.length) { tango = new Map(); for (const f of tf) tango.set(Number(f.legajo), (tango.get(Number(f.legajo)) || 0) + Number(f.importe || 0)); } }
         const soloSet = mp => { for (const l of [...mp.keys()]) if (!set.has(Number(l))) mp.delete(l); return mp; };
         est.res = O.calcular({ periodo: est.mes, emp: emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, categoria: catValor(e, est.esc), activo: e.activo })), esc: est.esc, copar, dias, horas, medio: new Set(emp.filter(e => e.medio_jornal).map(e => Number(e.legajo))), benef, benefDet, bonos: soloSet(bonos), adelantos: soloSet(adel), tango });
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
