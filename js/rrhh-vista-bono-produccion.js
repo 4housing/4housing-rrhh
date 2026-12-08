@@ -15,6 +15,11 @@
   const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   const diaC = iso => { const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number), f = new Date(y, m - 1, d); return DIAS[f.getDay()] + ' ' + pad(d) + '/' + pad(m); };
   const ETQ = { extra50oc: 'Hora extra 50%', sabado: 'Sábado', feriado: 'Feriado', vacaciones: 'Vacaciones trabajadas' };
+  // ancho mínimo para que el título entre en UNA línea (texto en negrita a 11 px + flecha de orden) y los valores numéricos van centrados
+  function anchoTitulos(cols) {
+    const cv = document.createElement('canvas').getContext('2d'); cv.font = '700 11px ' + (getComputedStyle(document.body).fontFamily || 'sans-serif');
+    for (const c of cols) { if (!c.titulo) continue; c.min = Math.max(c.min || 0, Math.ceil(cv.measureText(String(c.titulo).replace(/\n/g, ' ')).width) + 34); if (c.tipo === 'n') c.cls = ((c.cls || '') + ' cen').trim(); }
+  }
   async function pg(sb, tabla, cols, ord, fil) { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; }
 
   async function montar(ctx) {
@@ -66,7 +71,7 @@
       const cc = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 74, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
       const ci = [{ k: 'proy', titulo: 'Proyecto', cls: 'izq', sticky: true, min: 240, texto: f => (f.clave ? f.clave + ' · ' + f.nombre : 'Sin clasificar'), valor: f => f.clave || '~' },
         { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), cc('v', 'Vacaciones', 'vacaciones'), num('impm', 'Mensualizados', f => f.importe, 112), num('impj', 'Jornalizados', () => 0, 104), num('imp', 'Total', f => f.importe, 112)];
-      ci.forEach(c => { c.fijo = true; });
+      anchoTitulos(ci); ci.forEach(c => { c.fijo = true; });
       const m2 = { h: 'extra50oc', s: 'sabado', fe: 'feriado', v: 'vacaciones' };
       est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v2', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas en ' + mmy(est.mes) + '.',
         pie: x => ci.map(c => (c.k === 'proy' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((s, f) => s + f.n, 0)) : m2[c.k] ? cnt(x.reduce((s, f) => s + f.cant[m2[c.k]], 0)) : c.k === 'imp' || c.k === 'impm' ? mon(x.reduce((s, f) => s + f.importe, 0)) : c.k === 'impj' ? mon(0) : '')) });
@@ -86,7 +91,7 @@
         { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(importe(f)), valor: f => importe(f) || 0 },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => (f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada') },
         { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) : '<span style="color:#8a6a00">Sin clasificar</span>') });
-      cols.forEach(c => { c.fijo = true; });
+      anchoTitulos(cols); cols.forEach(c => { c.fijo = true; });
       est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v2', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
         pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (importe(f) || 0), 0)) : '')) });
       est.gCla.render(rows); nsel();
