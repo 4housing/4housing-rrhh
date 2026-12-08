@@ -262,6 +262,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-bonoproy.js"></script>
 <script src="js/rrhh-bono-extra.js"></script>
 <script src="js/rrhh-vista-bono-extra.js"></script>
+<script src="js/rrhh-vista-bono-produccion.js"></script>
 <script src="js/rrhh-vista-bonos-hub.js"></script>
 <script src="js/rrhh-escalas-grilla.js"></script>
 <script src="js/rrhh-escalas-excel.js"></script><script src="js/rrhh-paritaria-uom.js"></script>
@@ -285,6 +286,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-autorizar.js"></script>
 <script src="js/rrhh-extras.js"></script>
 <script src="js/rrhh-vista-extras.js"></script>
+<script src="js/rrhh-imputacion-extras.js"></script>
 <script src="js/rrhh-efectivo-mens.js"></script>
 <script src="js/rrhh-vista-efectivo-mens.js"></script>
 <script src="js/rrhh-prestamos.js"></script>
@@ -393,7 +395,7 @@ const VISTAS = {
   escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Paritaria: RRHHParitariaUOM, Tabla: RRHHTabla, titulo }),
   escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
-  efectivomens: () => RRHHVistaEfectivoMens.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCoparAdmin, Ext: RRHHExtras, Ben: RRHHBeneficios, Efm: RRHHEfectivoMens, Be: RRHHBonoExtra }),
+  efectivomens: () => RRHHVistaEfectivoMens.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCoparAdmin, Ext: RRHHExtras, Ben: RRHHBeneficios, Efm: RRHHEfectivoMens, Be: RRHHBonoExtra, Proyectos: RRHHProyectos }),
   legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
   categorias: () => RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat: RRHHCategorias, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
   vacaciones: () => RRHHVistaVacaciones.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),

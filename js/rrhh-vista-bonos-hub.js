@@ -2,7 +2,8 @@
    RRHH · «Bonos de proyecto» con 4 solapas: Bonos de Producción · Bonos de Montaje · Bonos de Postventa · Bonos Extra.
    · Montaje: el precálculo del bono y el costo de un montaje que ya existía (RRHHVistaBonoProy, sin cambios).
    · Extra: bonos excepcionales por proyecto pagados por hitos (RRHHVistaBonoExtra).
-   · Producción y Postventa: todavía sin armar (se completan cuando se definan).
+   · Producción: a qué proyecto se imputan las extras de los mensualizados (RRHHVistaBonoProduccion).
+   · Postventa: todavía sin armar (se completa cuando se defina).
    Se monta con RRHHVistaBonosHub.montar(ctx) con el mismo ctx que RRHHVistaBonoProy más Be: RRHHBonoExtra.
    ========================================================================== */
 (function (root) {
@@ -22,7 +23,7 @@
       const c = { ...ctx, $main: nuevo, titulo: () => {} };
       if (tab === 'montaje') root.RRHHVistaBonoProy.montar({ ...c, modo: 'bonos' });
       else if (tab === 'extra') root.RRHHVistaBonoExtra.montar(c);
-      else if (tab === 'produccion') nuevo.innerHTML = pendiente('Bonos de Producción', 'Porcentaje sobre ventas. Todavía sin armar: se completa cuando se defina cómo se calcula y de dónde sale. Lo liquidado hasta ahora está en «Bonos (histórico)».');
+      else if (tab === 'produccion') root.RRHHVistaBonoProduccion.montar(c);
       else nuevo.innerHTML = pendiente('Bonos de Postventa', 'Adicional por ir a trabajar a un postventa. Todavía sin armar: se completa cuando se defina cómo se calcula y de dónde sale. Lo liquidado hasta ahora está en «Bonos (histórico)».');
     }
     document.getElementById('bh-tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-bh]'); if (b) abrir(b.dataset.bh); });
