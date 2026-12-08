@@ -63,3 +63,11 @@ test('coparMes: copar de la escala vigente por categoría; sin escala no figura'
   assert.equal(m.get(1), 600); assert.equal(m.has(2), false);
   assert.equal(E2.coparMes([{ legajo: 1, categoria: 'X' }], esc, '2026-11').get(1), 500);
 });
+
+test('extras pendientes de autorización no suman; las autorizadas y pasadas sí', () => {
+  const E2 = require('../js/rrhh-efectivo-mens.js');
+  const esc = [{ grupo: 'administrativo', categoria: 'X', periodo: '2026-11', sueldo_recibo: 830000, copar: 500000 }];
+  const mk = estado => E2.calcular({ periodo: '2026-11', emp: [{ legajo: 1, nombre: 'Uno', categoria: 'X' }], escCat: esc, extras: [{ legajo: 1, fecha: '2026-11-07', tipo: 'sabado', cantidad: 1, estado }] }).filas[0].extras;
+  assert.equal(mk('pendiente'), 0); assert.equal(mk('anulada'), 0);
+  assert.ok(mk('autorizada') > 0); assert.equal(mk('pasada'), mk('autorizada'));
+});

@@ -17,6 +17,7 @@
   const mon = n => (n == null || !isFinite(n) ? '' : '$ ' + ars(n));                                                                                      // moneda: $ 1.234,56
   const cnt = x => String(Math.round(x * 100) / 100).replace('.', ',');
   const TIPOS_VISTA = ['extra50oc', 'sabado', 'feriado', 'vacaciones'];       // la «Extra 50% (recibo)» ya no se maneja acá
+  const ESTADO_TXT = { pendiente: 'Pendiente', autorizada: 'Autorizada', pasada: 'Autorizada' };
   const ETQ = { extra50oc: 'Hora extra 50%', sabado: 'Sábado', feriado: 'Feriado', vacaciones: 'Vacaciones trabajadas' };
 
   async function montar(ctx) {
@@ -42,9 +43,9 @@
         + '<div class="barra" style="gap:8px;margin-top:8px"><label>Personas <input id="ex-bus" placeholder="buscar legajo o apellido" style="min-width:200px" autocomplete="off"></label>'
         + '<button type="button" class="btn sec" id="ex-todos">Marcar las que se ven</button><button type="button" class="btn sec" id="ex-nada">Limpiar</button><span id="ex-nsel" class="nota" style="margin:0"></span></div>'
         + '<div id="ex-chk" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 12px;max-height:210px;overflow:auto;border:1px solid var(--line,#d8d4c8);border-radius:6px;padding:6px 8px;margin:8px 0;background:#fff"></div>'
-        + '<button type="button" class="btn" id="ex-cargar">Cargar y autorizar</button>'
-        + '<p class="nota" style="margin:6px 0 0">Elegí la fecha, el concepto y las personas: se genera <b>un registro por persona</b>. Sábado y feriado: 1 día. «Vacaciones trabajadas» es un caso no habitual (se paga el día además de las vacaciones). Una misma persona, día y concepto no se puede cargar dos veces. El domingo todavía no está definido. Las que cargan los supervisores desde la app aparecen acá también.</p></div></div>' : '')
-      + '<h3 style="margin:12px 0 6px;font-size:14px">Novedades cargadas (un renglón por carga)</h3><div id="ex-tabla" class="es-centro"></div></div>';
+        + '<button type="button" class="btn" id="ex-cargar">Cargar</button>'
+        + '<p class="nota" style="margin:6px 0 0">Elegí la fecha, el concepto y las personas: se genera <b>un registro por persona</b>. Sábado y feriado: 1 día. «Vacaciones trabajadas» es un caso no habitual (se paga el día además de las vacaciones). <b>Toda carga queda «Pendiente» hasta que la autorice otra persona</b> (no quien la cargó; lo mismo vale para lo que cargan los supervisores desde la app) y recién ahí suma en la Liquidación. Una misma persona, día y concepto no se puede cargar dos veces. El domingo todavía no está definido. Las que cargan los supervisores desde la app aparecen acá también.</p></div></div>' : '')
+      + '<h3 style="margin:12px 0 6px;font-size:14px">Novedades cargadas (un renglón por carga)</h3><div id="ex-aut" class="barra" style="margin:0 0 6px"></div><div id="ex-tabla" class="es-centro"></div></div>';
     const msg = (t, c) => { const e = $('ex-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     async function pg(tabla, cols, ord, fil) { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; }
 
@@ -77,7 +78,7 @@
     const importe = f => { const b = baseDe(f.legajo, String(f.fecha).slice(0, 7)); return b ? E.importeExtra(f.tipo, b.base, f.cantidad, b.bruto) : null; };
 
     // los jornalizados (sin escala administrativa) no van acá: se liquidan con jornales
-    function filasMes() { return est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && !(est.val && est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => a.legajo - b.legajo || String(a.fecha).localeCompare(String(b.fecha))); }
+    function filasMes(conPendientes) { return est.filas.filter(f => String(f.fecha).slice(0, 7) === est.mes && (conPendientes || f.estado !== 'pendiente') && !(est.val && est.val.jorn.has(Number(f.legajo)) && !baseDe(f.legajo, est.mes))).sort((a, b) => a.legajo - b.legajo || String(a.fecha).localeCompare(String(b.fecha))); }
     function porPersona(rows) {
       const m = new Map();
       for (const f of rows) {
@@ -93,12 +94,12 @@
       if (est.sub === 'resumen') pintarResumen(); else pintarNovedades();
     }
     function pintarResumen() {
-      const rows = filasMes(), pers = porPersona(rows), val = !!est.val;
+      const rows = filasMes(), pers = porPersona(rows), val = !!est.val, pend = filasMes(true).filter(f => f.estado === 'pendiente').length;
       const tot = t => pers.reduce((s, p) => s + p.imp[t], 0), cn = t => pers.reduce((s, p) => s + p.cant[t], 0), totalGral = pers.reduce((s, p) => s + p.total, 0), sinEsc = pers.filter(p => p.sinEscala);
       $('ex-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + pers.length + ' persona(s) · ' + rows.length + ' carga(s)<br>'
         + TIPOS_VISTA.map(t => '<b>' + esc(ETQ[t]) + ':</b> ' + cnt(cn(t)) + (t === 'extra50oc' ? ' h' : ' día(s)') + (val ? ' · $ ' + ars(tot(t)) : '')).join(' &nbsp;|&nbsp; ')
         + (val ? '<br><b>Total extras de efectivo: $ ' + ars(totalGral) + '</b> (es lo que suma la columna Extras de la Liquidación)' : '<br><span style="color:#8a6a00">Sin permiso «Costos» o sin escala cargada: se ven las cantidades, no los importes.</span>')
-        + (sinEsc.length ? '<br><span style="color:#8a6a00">Sin escala salarial (importe $ 0): ' + sinEsc.map(p => esc(corto(p.nombre) || p.legajo)).join(', ') + '.</span>' : '') + '</div></div>';
+        + (pend ? '<br><span style="color:#8a6a00">' + pend + ' novedad(es) pendiente(s) de autorización: no se cuentan hasta que otra persona las autorice (solapa «Novedades»).</span>' : '') + (sinEsc.length ? '<br><span style="color:#8a6a00">Sin escala salarial (importe $ 0): ' + sinEsc.map(p => esc(corto(p.nombre) || p.legajo)).join(', ') + '.</span>' : '') + '</div></div>';
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 102, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 });
       const cn2 = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 66, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 44, texto: p => String(p.legajo), valor: p => p.legajo },
@@ -138,7 +139,7 @@
       est.gDia.render(dias);
     }
     function pintarNovedades() {
-      const rows = filasMes(), val = !!est.val;
+      const rows = filasMes(true), val = !!est.val;
       const cols2 = [];
       cols2.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(String(f.fecha).slice(0, 10)), valor: f => String(f.fecha) },
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
@@ -146,15 +147,34 @@
         { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 130, texto: f => ETQ[f.tipo] },
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
         ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 108, texto: f => (importe(f) == null ? '' : mon(importe(f))), valor: f => importe(f) || 0 }] : []),
+        { k: 'est', titulo: 'Estado', cls: 'izq', min: 84, texto: f => ESTADO_TXT[f.estado] || f.estado, html: f => '<span title="' + esc(f.estado === 'pendiente' ? 'Cargó ' + (f.cargado_por || '') + ' · falta que la autorice otra persona' : f.autorizada_por ? 'Autorizó ' + f.autorizada_por : '') + '" style="padding:1px 6px;border-radius:4px;font-weight:600;background:' + (f.estado === 'pendiente' ? '#fff1cc;color:#8a5a00' : '#e3efd9;color:#37432c') + '">' + esc(ESTADO_TXT[f.estado] || f.estado) + '</span>' },
         { k: 'com', titulo: 'Coment.', cls: 'izq', min: 56, texto: f => (f.comentario ? 'Sí' : ''), html: f => (f.comentario ? '<span title="' + esc(f.comentario) + '" style="cursor:help">💬</span>' : '') });
-      if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 64, anchoMin: 64, texto: () => '', html: f => '<button type="button" class="btn sec" style="padding:1px 8px;font-size:12px;line-height:1.3;min-height:0;height:auto" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
+      if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 150, anchoMin: 150, texto: () => '', html: f => (f.estado === 'pendiente' ? (f.propia ? '<span class="nota" style="margin:0" title="La tiene que autorizar otra persona">la autoriza otra</span> ' : '<button type="button" class="btn" style="padding:1px 8px;font-size:12px;line-height:1.3;min-height:0;height:auto" data-autorizar="' + esc(f.id) + '" title="Autorizar esta carga">Autorizar</button> ') : '')
+        + '<button type="button" class="btn sec" style="padding:1px 8px;font-size:12px;line-height:1.3;min-height:0;height:auto" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
       cols2.forEach(c => { c.fijo = true; });
-      est.gDet = Tabla.crear({ el: $('ex-tabla'), id: 'extras-det-v2', columnas: cols2, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+      est.gDet = Tabla.crear({ el: $('ex-tabla'), id: 'extras-det-v3', columnas: cols2, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
         pie: r => cols2.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' carga(s)' : c.k === 'imp' ? mon(r.reduce((s, f) => s + (importe(f) || 0), 0)) : '') });
       est.gDet.render(rows);
+      pintarAut();
+    }
+    // autorizar de a muchas: las pendientes que se ven en la tabla (con los filtros puestos), salvo las que cargó la misma persona que está mirando
+    function pintarAut() {
+      const b = $('ex-aut'); if (!b) return;
+      const pend = filasMes(true).filter(f => f.estado === 'pendiente');
+      const mias = pend.filter(f => f.propia).length, aut = pend.length - mias;
+      b.innerHTML = puedeCargar && pend.length ? '<button type="button" class="btn" id="ex-autorizar-todas"' + (aut ? '' : ' disabled') + '>Autorizar las pendientes que se ven</button>'
+        + (mias ? '<span class="nota" style="margin:0 0 0 8px">' + mias + ' cargada(s) por vos: las autoriza otra persona.</span>' : '') : '';
     }
 
     $main.addEventListener('click', async ev => {
+      const au = ev.target.closest('[data-autorizar],#ex-autorizar-todas');
+      if (au) {
+        const ids = au.id === 'ex-autorizar-todas' ? est.gDet.filtradas().filter(f => f.estado === 'pendiente' && !f.propia).map(f => f.id) : [au.dataset.autorizar];
+        if (!ids.length) return; if (ids.length > 1 && !confirm('¿Autorizar ' + ids.length + ' novedad(es)? Pasan a sumar en la columna Extras de la Liquidación.')) return;
+        au.disabled = true; const r = await sb.rpc('rrhh_extra_autorizar', { p_ids: ids });
+        if (r.error) { au.disabled = false; msg('No se pudo autorizar: ' + r.error.message, 'mal'); return; }
+        await cargar(); msg('Autorizadas: ' + r.data + '.', 'ok'); return;
+      }
       const a = ev.target.closest('[data-anular]'); if (!a) return;
       const motivo = prompt('Motivo de la anulación (obligatorio):'); if (motivo == null) return;
       const r = await sb.rpc('rrhh_extra_anular', { p_id: a.dataset.anular, p_motivo: motivo });
@@ -174,7 +194,7 @@
     function pintarChk() {
       if (!puedeCargar) return;
       $('ex-chk').innerHTML = visibles().map(p => '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" data-l="' + p.legajo + '"' + (est.sel.has(Number(p.legajo)) ? ' checked' : '') + '> <span>' + esc(p.legajo + ' · ' + corto(p.nombre)) + '</span></label>').join('') || '<span class="nota">Sin coincidencias.</span>';
-      $('ex-nsel').textContent = est.sel.size + ' seleccionada(s)'; $('ex-cargar').textContent = 'Cargar y autorizar' + (est.sel.size ? ' (' + est.sel.size + ')' : '');
+      $('ex-nsel').textContent = est.sel.size + ' seleccionada(s)'; $('ex-cargar').textContent = 'Cargar' + (est.sel.size ? ' (' + est.sel.size + ')' : '');
     }
     document.querySelectorAll('[data-sub]').forEach(b => b.addEventListener('click', () => { est.sub = b.dataset.sub; pintar(); }));
     if (puedeCargar) {
@@ -199,13 +219,13 @@
         for (const l of ok) est.sel.delete(l);
         $('ex-fecha').value = ''; $('ex-com').value = ''; if (!X.TIPOS[base.tipo].cantidad) $('ex-cant').value = '';
         await cargar(); pintarChk();
-        msg((ok.length ? 'Cargadas y autorizadas: ' + ok.length + ' persona(s) · ' + diaC(base.fecha) + ' · ' + ETQ[base.tipo] + '.' : 'No se cargó ninguna.') + (mal.length ? ' No se pudieron cargar: ' + mal.join('; ') + '.' : ''), mal.length ? 'warn' : 'ok');
+        msg((ok.length ? 'Cargadas (pendientes de autorización): ' + ok.length + ' persona(s) · ' + diaC(base.fecha) + ' · ' + ETQ[base.tipo] + '.' : 'No se cargó ninguna.') + (mal.length ? ' No se pudieron cargar: ' + mal.join('; ') + '.' : ''), mal.length ? 'warn' : 'ok');
       });
     }
     $('ex-xlsx').addEventListener('click', () => {
-      const rows = filasMes(), pers = porPersona(rows);
+      const rows = filasMes(true), pers = porPersona(rows.filter(f => f.estado !== 'pendiente'));
       const a1 = [['Legajo', 'Persona', 'Base', 'Hrs Extra', '$ Hrs Extra', 'Sáb.', '$ Sáb.', 'Fer.', '$ Fer.', 'Vacaciones', '$ Vacaciones', 'Total extras']].concat(pers.map(p => [p.legajo, p.nombre, p.base, p.cant.extra50oc, p.imp.extra50oc, p.cant.sabado, p.imp.sabado, p.cant.feriado, p.imp.feriado, p.cant.vacaciones, p.imp.vacaciones, p.total]));
-      const a2 = [['Fecha', 'Legajo', 'Persona', 'Concepto', 'Cantidad', 'Importe', 'Comentario', 'Cargó']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.comentario || '', f.cargado_por || '']));
+      const a2 = [['Fecha', 'Legajo', 'Persona', 'Concepto', 'Cantidad', 'Importe', 'Comentario', 'Cargó', 'Estado', 'Autorizó']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.comentario || '', f.cargado_por || '', ESTADO_TXT[f.estado] || f.estado, f.autorizada_por || '']));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por persona'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Novedades'); XLSX.writeFile(wb, 'extras_efectivo_' + est.mes + '.xlsx');
     });
     await cargarPersonas(); await cargar();

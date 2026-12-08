@@ -49,7 +49,7 @@
     const periodo = o.periodo, avisos = [], filas = [], vistos = new Set();
     const ext = new Map();
     for (const x of o.extras || []) {
-      if (!TIPOS_EF.includes(x.tipo) || x.estado === 'anulada' || String(x.fecha || '').slice(0, 7) !== periodo) continue;
+      if (!TIPOS_EF.includes(x.tipo) || x.estado === 'anulada' || x.estado === 'pendiente' || String(x.fecha || '').slice(0, 7) !== periodo) continue;
       const l = Number(x.legajo), c = ext.get(l) || { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 }; c[x.tipo] = r2(c[x.tipo] + num(x.cantidad)); ext.set(l, c);
     }
     const bon = o.bonos || new Map(), ben = o.benef || new Map(), ade = o.adelantos || new Map(), tan = o.tango || null;
