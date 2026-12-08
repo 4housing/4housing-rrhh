@@ -294,6 +294,8 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-prestamos.js"></script>
 <script src="js/rrhh-prestamos-efvo.js"></script>
 <script src="js/rrhh-vista-prestamos-efvo.js"></script>
+<script src="js/rrhh-adelantos-copar.js"></script>
+<script src="js/rrhh-vista-adelantos-copar.js"></script>
 <script src="js/rrhh-vista-prestamos-hub.js"></script>
 <script src="js/rrhh-ausentismo.js"></script>
 <script src="js/rrhh-vista-ausentismo.js"></script>
@@ -396,7 +398,7 @@ const VISTAS = {
   escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Paritaria: RRHHParitariaUOM, Tabla: RRHHTabla, titulo }),
   escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
-  efectivomens: () => RRHHVistaEfectivoMens.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCoparAdmin, Ext: RRHHExtras, Ben: RRHHBeneficios, Efm: RRHHEfectivoMens, Be: RRHHBonoExtra, Proyectos: RRHHProyectos }),
+  efectivomens: () => RRHHVistaEfectivoMens.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCoparAdmin, Ext: RRHHExtras, Ben: RRHHBeneficios, Efm: RRHHEfectivoMens, Be: RRHHBonoExtra, Ade: RRHHAdelantosCopar, Proyectos: RRHHProyectos }),
   legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
   categorias: () => RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat: RRHHCategorias, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
   vacaciones: () => RRHHVistaVacaciones.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
@@ -405,7 +407,7 @@ const VISTAS = {
   asientos: () => RRHHVistaAsientos.montar({ sb, Proyectos: RRHHProyectos, $main, esc, PERM, XLSX, Asientos: RRHHAsientos, Tabla: RRHHTabla, titulo }),
   autorizar: () => RRHHVistaAutorizar.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo }),
   previsiones: () => RRHHVistaPrevisiones.montar({ sb, $main, esc, PERM, XLSX, Previsiones: RRHHPrevisiones, Tabla: RRHHTabla, titulo }),
-  prestamos: () => RRHHVistaPrestamosHub.montar({ sb, $main, esc, PERM, XLSX, Prestamos: RRHHPrestamos, Pre: RRHHPrestamosEfvo, Tabla: RRHHTabla, titulo }),
+  prestamos: () => RRHHVistaPrestamosHub.montar({ Ade: RRHHAdelantosCopar, sb, $main, esc, PERM, XLSX, Prestamos: RRHHPrestamos, Pre: RRHHPrestamosEfvo, Tabla: RRHHTabla, titulo }),
   ausentismo: () => RRHHVistaAusentismo.montar({ sb, $main, esc, PERM, XLSX, Ausentismo: RRHHAusentismo, Tabla: RRHHTabla, titulo }),
   controles: () => RRHHVistaControles.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, Control: RRHHControlNovedades, Calc: RRHHCalculo, F931Pdf: RRHHF931Pdf, cargarPdfJs, titulo }),
 };

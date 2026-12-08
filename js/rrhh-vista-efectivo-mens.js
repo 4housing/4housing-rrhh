@@ -27,7 +27,7 @@
 
   /* ---------------- solapa «Liquidación» ---------------- */
   async function liquidacion(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Tabla, Efm: E, Ben: B } = ctx, Be = ctx.Be || root.RRHHBonoExtra;
+    const { sb, $main, esc, PERM, XLSX, Tabla, Efm: E, Ben: B } = ctx, Be = ctx.Be || root.RRHHBonoExtra, Ade = ctx.Ade || root.RRHHAdelantosCopar;
     ctx.titulo('Efectivo mensualizados', 'Liquidación del efectivo del mes: copar, extras y beneficios (solo para ver por pantalla)');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la liquidación en efectivo hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
@@ -54,6 +54,9 @@
         est.pagosBono = null;
         if (Be) { try { est.pagosBono = Be.pagos({ bonos: await traerTodo(sb, 'rrhh_bono_extra', 'id,nombre,activo', ['id']), hitos: await traerTodo(sb, 'rrhh_bono_extra_hito', 'bono_id,nro,descripcion,referencia,periodo,porcentaje', ['bono_id', 'nro']),
           personas: await traerTodo(sb, 'rrhh_bono_extra_persona', 'bono_id,legajo,base', ['bono_id', 'legajo']), ajustes: await traerTodo(sb, 'rrhh_bono_extra_ajuste', 'bono_id,nro,legajo,importe', ['bono_id', 'nro', 'legajo']) }); } catch (e) { est.pagosBono = null; } }
+        // adelantos de copar (solapa Préstamos › Adelantos de Copar): + en el mes de pago, − en cada cuota; sin sql/rrhh_66 o sin permiso, la columna sale solo con lo manual de Beneficios
+        est.adelantos = null; est.adelError = '';
+        if (Ade) { const ar = await sb.from('rrhh_adelanto_copar').select('legajo,importe,mes_pago,cuotas,mes_desde').order('id'); if (ar.error) est.adelError = ar.error.message; else est.adelantos = ar.data || []; }
         const x = await sb.rpc('rrhh_extra_listar', { p_dias: 400 });
         if (x.error) { est.extras = []; est.extrasError = x.error.message; } else { est.extras = x.data || []; est.extrasError = ''; }
       } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql y sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
@@ -85,13 +88,15 @@
         for (const [l, v] of est.vig || []) if ((v.alta && String(v.alta).slice(0, 10) > fin) || (v.egreso && String(v.egreso).slice(0, 10) < ini)) { fueraVig.add(Number(l)); fuera.add(Number(l)); }
         const emp = est.emp.filter(e => !fuera.has(Number(e.legajo)));
         const bonos = est.pagosBono ? Be.mapaMes(est.pagosBono, est.mes) : null;
-        for (const m of [benef, benefDet, tango, bonos]) if (m) for (const l of [...m.keys()]) if (fuera.has(Number(l))) m.delete(l);
+        const adel = est.adelantos ? Ade.mapaMes(est.adelantos, est.mes) : null;
+        if (est.adelError && !/does not exist|schema cache|relation/i.test(est.adelError)) avisos.push('No pude leer los adelantos de copar (' + est.adelError + '): no se cuentan. Hace falta permiso Ver en «Liquidación».');
+        for (const m of [benef, benefDet, tango, bonos, adel]) if (m) for (const l of [...m.keys()]) if (fuera.has(Number(l))) m.delete(l);
         const extras = est.extras.filter(x => !fuera.has(Number(x.legajo)));
         const pendExtras = extras.filter(x => x.estado === 'pendiente' && String(x.fecha).slice(0, 7) === est.mes).length;
         if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
-        est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, benef, benefDet, bonos, tango });
+        est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, benef, benefDet, bonos, adelantos: adel, tango });
         est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
-        est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre }));
+        est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
         est.res.avisos = avisos.concat(est.res.avisos);
         if (est.res.fuera) est.res.avisos.push((est.res.fuera - est.res.fueraVig) + ' jornalizado(s) no se incluyen (se liquidan con jornales)' + (est.res.fueraVig ? ' y ' + est.res.fueraVig + ' persona(s) sin vigencia en el mes (alta posterior o egreso anterior).' : '.'));
       } catch (e) { msg('No pude calcular ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
@@ -104,22 +109,25 @@
         + '<b>Copar:</b> $ ' + ars(t.copar) + ' · <b>Extras:</b> $ ' + ars(t.extras) + ' · <b>Beneficios:</b> $ ' + ars(t.benef) + (t.bono ? ' · <b>Bono proyecto:</b> $ ' + ars(t.bono) : '') + (t.adelantos ? ' · <b>Adelantos:</b> $ ' + ars(t.adelantos) : '') + ' · <b>Redondeo:</b> $ ' + ars(t.redondeo)
         + '<br><b>Total a pagar en efectivo: $ ' + ars(t.total) + '</b>' + (hayTango ? ' · Tango liquidó: $ ' + ars(t.tango) + ' · Diferencia: $ ' + ars(t.total - t.tango) + ' (coinciden ' + cuenta('ok') + ', difieren ' + cuenta('dif') + ', sin escala ' + cuenta('sinescala') + ')' : '')
         + r.avisos.map(a => '<br><span style="color:#a15c00">⚠ ' + esc(a) + '</span>').join('') + '</div></div>';
+      const num0 = v => Number(v) || 0, esSac = b => b.modo === 'sac', esAdel = b => /^adelantos? de copar/i.test(String(b.nombre || '').trim()), adelBen = r.benCols.find(esAdel);
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 98, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 });
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 38, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 100, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón') + (f.categoria ? ' · ' + f.categoria : '')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre },
         { k: 'base', titulo: 'Base', tipo: 'n', min: 90, texto: f => mon(f.base), html: f => '<span title="Bruto de recibo $ ' + ars(f.sueldo / E.NETO) + ' (sueldo ' + mon(f.sueldo) + ' ÷ 0,83) + copar $ ' + ars(f.copar) + (f.escalaDesde && f.escalaDesde !== est.mes ? ' · escala de ' + mmy(f.escalaDesde) : '') + '">' + mon(f.base) + '</span>', valor: f => f.base },
         num('copar', 'Copar', f => f.copar, 90),
         { k: 'extras', titulo: 'Extras', tipo: 'n', min: 90, texto: f => mon(f.extras), html: f => '<span title="' + esc(E.detalleCant(f.cant)) + '" style="cursor:help">' + mon(f.extras || 0) + '</span>', valor: f => f.extras },
-        ...r.benCols.map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 80)),
+        // orden: beneficios comunes · Bono proyecto · SAC · Adelantos de Copar (manual de Beneficios + registro de la solapa Préstamos › Adelantos de Copar)
+        ...r.benCols.filter(b => !esSac(b) && !esAdel(b)).map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 80)),
         ...(r.totales.bono ? [num('bono', 'Bono\nproyecto', f => f.bono, 80)] : []),
-        ...(r.totales.adelantos ? [num('adelantos', 'Adelan-\ntos', f => f.adelantos, 80)] : []),
+        ...r.benCols.filter(esSac).map(b => num('b' + b.id, nomCortoBen(b.nombre), f => f.ben[b.id], 80)),
+        ...((r.benCols.some(esAdel) || r.totales.adelantos) ? [num('bad', 'Adelantos\nde Copar', f => (adelBen ? num0(f.ben[adelBen.id]) : 0) + num0(f.adelantos), 80)] : []),
         { k: 'total', titulo: 'A pagar', tipo: 'n', min: 90, texto: f => mon(f.total), html: f => '<b title="Subtotal $ ' + ars(f.subtotal) + ' + redondeo $ ' + ars(f.redondeo) + '">' + mon(f.total) + '</b>', valor: f => f.total }];
       if (hayTango) cols.push(num('tango', 'Tango', f => f.tango, 90), num('dif', 'Dife-\nrencia', f => f.dif, 90));
       if (hayTango) cols.push({ k: 'estado', titulo: 'Estado', cls: 'izq', min: 68, texto: f => ESTADOS[f.estado][0], html: f => { const c = ESTADOS[f.estado]; return '<span title="' + esc(c[3]) + '" style="background:' + c[1] + ';color:' + c[2] + ';padding:1px 6px;border-radius:4px;font-weight:600">' + esc(c[0]) + '</span>'; } });
       cols.forEach(c => { c.fijo = true; });
       // el ancho de cada columna de plata es el de su texto más largo (filas y total) a 11 px, así toda la tabla entra en la pantalla de una compu sin desplazar
       const cv = document.createElement('canvas').getContext('2d'), fam = getComputedStyle(document.body).fontFamily || 'sans-serif';
-      const tot = { copar: 'copar', extras: 'extras', adelantos: 'adelantos', total: 'total', tango: 'tango', dif: 'dif' };
+      const tot = { copar: 'copar', extras: 'extras', total: 'total', tango: 'tango', dif: 'dif' };
       for (const c of cols) {
         if (c.tipo !== 'n' || c.k === 'leg') continue;
         const sumaK = c.k[0] === 'b' && c.k !== 'base' ? rows => rows.reduce((a, f) => a + (c.valor(f) || 0), 0) : tot[c.k] ? rows => rows.reduce((a, f) => a + (f[tot[c.k]] || 0), 0) : null;
@@ -128,8 +136,8 @@
         c.min = Math.max(c.min, Math.ceil(w) + 12);
       }
       const sum = (rows, k) => mon(rows.reduce((s, f) => s + (f[k] || 0), 0));
-      est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-mens-v6', columnas: cols, esc, compacta: true, vacio: 'No hay mensualizados con escala ni movimientos en este mes.',
-        pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : ['copar', 'extras', 'adelantos', 'total', 'tango', 'dif'].includes(c.k) ? sum(rows, c.k) : c.k[0] === 'b' && c.k !== 'base' ? mon(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
+      est.grid = Tabla.crear({ el: $('lq-tabla'), id: 'efectivo-mens-v7', columnas: cols, esc, compacta: true, vacio: 'No hay mensualizados con escala ni movimientos en este mes.',
+        pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : ['copar', 'extras', 'total', 'tango', 'dif'].includes(c.k) ? sum(rows, c.k) : c.k[0] === 'b' && c.k !== 'base' ? mon(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
       est.grid.render(r.filas);
     }
     $('lq-mes').addEventListener('change', async ev => { est.mes = ev.target.value; await cargarMes(); });
