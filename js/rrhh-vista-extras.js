@@ -24,21 +24,26 @@
     if (!(PERM.ver.has('autorizar') || PERM.ver.has('liquidacion'))) { $main.innerHTML = '<div class="empty">Para ver las extras hace falta permiso de <b>Ver</b> en «Autorizar solicitudes» o en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puedeCargar = PERM.editar.has('autorizar'), $ = id => document.getElementById(id);
     const hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { filas: [], personas: [], mes: mesHoy, val: null, gPers: null, gDet: null };
-    $main.innerHTML = (puedeCargar ? '<div class="card"><div class="card-b"><div class="barra" style="flex-wrap:wrap;gap:8px">'
-        + '<label>Persona <input id="ex-per" list="ex-lista" placeholder="legajo o apellido" style="min-width:190px" autocomplete="off"></label><datalist id="ex-lista"></datalist>'
-        + '<label>Fecha <input type="date" id="ex-fecha"></label>'
-        + '<label>Tipo <select id="ex-tipo">' + TIPOS_VISTA.map(k => '<option value="' + k + '">' + esc(ETQ[k]) + '</option>').join('') + '</select></label>'
-        + '<label><span id="ex-uni">Horas</span> <input type="number" id="ex-cant" min="0.25" max="24" step="0.25" style="width:80px"></label>'
-        + '<label>Comentario <input id="ex-com" maxlength="200" placeholder="tarea, obra (opcional)" style="min-width:180px"></label>'
-        + '<button type="button" class="btn" id="ex-cargar">Cargar y autorizar</button></div>'
-        + '<p class="nota" style="margin:6px 0 0">Al cargarla queda autorizada y se valoriza abajo. Sábado y feriado: 1 día. «Vacaciones trabajadas» es un caso no habitual (se paga el día además de las vacaciones), lo carga RRHH o un supervisor. Un mismo legajo, día y tipo no se puede cargar dos veces. El domingo todavía no está definido.</p></div></div>' : '')
-      + '<div class="barra"><label>Mes <select id="ex-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
-      + '<div class="est" id="ex-msg" style="margin:8px 0"></div><div id="ex-res"></div>'
+    const est = { filas: [], personas: [], mes: mesHoy, val: null, gPers: null, gDia: null, gDet: null, sub: puedeCargar ? 'novedades' : 'resumen', sel: new Set(), bus: '' };
+    $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="ex-mes"></select></label>'
+      + '<button type="button" class="btn" data-sub="resumen">Resumen del mes</button><button type="button" class="btn sec" data-sub="novedades">Novedades (carga)</button><span class="sp"></span><button type="button" class="btn sec" id="ex-xlsx">Exportar a Excel</button></div>'
+      + '<div class="est" id="ex-msg" style="margin:8px 0"></div>'
+      + '<div id="ex-p-resumen"><div id="ex-res"></div>'
       + '<h3 style="margin:10px 0 6px;font-size:14px">Por persona</h3><div id="ex-pers" class="es-centro"></div>'
-      + '<h3 style="margin:16px 0 6px;font-size:14px">Detalle por día</h3><div id="ex-tabla" class="es-centro"></div>'
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Por día</h3><div id="ex-dia" class="es-centro"></div>'
       + '<p class="nota" style="margin-top:8px"><b>Importe</b> = base × factor × cantidad: hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día · vacaciones trabajadas = bruto de recibo ÷ 25 por día (sin el copar; deducida de 3 liquidaciones de Tango, verificala con RRHH). '
-      + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar. Los importes se ven con permiso «Costos». Para corregir una carga, anulala (con motivo) y volvela a cargar.</p>';
+      + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar. Los importes se ven con permiso «Costos». Esto es lo que suma la columna Extras de la Liquidación.</p></div>'
+      + '<div id="ex-p-novedades" style="display:none">' + (puedeCargar ? '<div class="card"><div class="card-b">'
+        + '<div class="barra" style="flex-wrap:wrap;gap:8px"><label>Fecha <input type="date" id="ex-fecha"></label>'
+        + '<label>Concepto <select id="ex-tipo">' + TIPOS_VISTA.map(k => '<option value="' + k + '">' + esc(ETQ[k]) + '</option>').join('') + '</select></label>'
+        + '<label><span id="ex-uni">Horas</span> <input type="number" id="ex-cant" min="0.25" max="24" step="0.25" style="width:80px"></label>'
+        + '<label>Comentario <input id="ex-com" maxlength="200" placeholder="tarea, obra (opcional)" style="min-width:180px"></label></div>'
+        + '<div class="barra" style="gap:8px;margin-top:8px"><label>Personas <input id="ex-bus" placeholder="buscar legajo o apellido" style="min-width:200px" autocomplete="off"></label>'
+        + '<button type="button" class="btn sec" id="ex-todos">Marcar las que se ven</button><button type="button" class="btn sec" id="ex-nada">Limpiar</button><span id="ex-nsel" class="nota" style="margin:0"></span></div>'
+        + '<div id="ex-chk" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:2px 12px;max-height:210px;overflow:auto;border:1px solid var(--line,#d8d4c8);border-radius:6px;padding:6px 8px;margin:8px 0;background:#fff"></div>'
+        + '<button type="button" class="btn" id="ex-cargar">Cargar y autorizar</button>'
+        + '<p class="nota" style="margin:6px 0 0">Elegí la fecha, el concepto y las personas: se genera <b>un registro por persona</b>. Sábado y feriado: 1 día. «Vacaciones trabajadas» es un caso no habitual (se paga el día además de las vacaciones). Una misma persona, día y concepto no se puede cargar dos veces. El domingo todavía no está definido. Las que cargan los supervisores desde la app aparecen acá también.</p></div></div>' : '')
+      + '<h3 style="margin:12px 0 6px;font-size:14px">Novedades cargadas (un renglón por carga)</h3><div id="ex-tabla" class="es-centro"></div></div>';
     const msg = (t, c) => { const e = $('ex-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     async function pg(tabla, cols, ord, fil) { const out = []; for (let d = 0; ; d += 1000) { let q = sb.from(tabla).select(cols); for (const [k, v] of Object.entries(fil || {})) q = q.eq(k, v); const { data, error } = await ord.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; }
 
@@ -48,7 +53,8 @@
       if (r.error) { msg('No pude leer las extras: ' + r.error.message + ' (¿ya se corrió sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
       est.filas = (r.data || []).filter(f => TIPOS_VISTA.includes(f.tipo) && f.estado !== 'anulada');
       await cargarValores();
-      const meses = [...new Set([...est.filas.map(f => String(f.fecha).slice(0, 7)), mesHoy])].sort().reverse();
+      const ult12 = Array.from({ length: 12 }, (_, k) => { const d = new Date(hoy.getFullYear(), hoy.getMonth() - k, 1); return d.getFullYear() + '-' + pad(d.getMonth() + 1); });
+      const meses = [...new Set([...est.filas.map(f => String(f.fecha).slice(0, 7)), ...ult12])].sort().reverse();
       if (!meses.includes(est.mes)) est.mes = meses[0];
       $('ex-mes').innerHTML = meses.map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
       msg(''); pintar();
@@ -81,6 +87,11 @@
       return [...m.values()].sort((a, b) => a.legajo - b.legajo).map(o => ({ ...o, total: Math.round(TIPOS_VISTA.reduce((s, t) => s + o.imp[t], 0) * 100) / 100 }));
     }
     function pintar() {
+      document.querySelectorAll('[data-sub]').forEach(b => b.classList.toggle('sec', b.dataset.sub !== est.sub));
+      $('ex-p-resumen').style.display = est.sub === 'resumen' ? '' : 'none'; $('ex-p-novedades').style.display = est.sub === 'novedades' ? '' : 'none';
+      if (est.sub === 'resumen') pintarResumen(); else pintarNovedades();
+    }
+    function pintarResumen() {
       const rows = filasMes(), pers = porPersona(rows), val = !!est.val;
       const tot = t => pers.reduce((s, p) => s + p.imp[t], 0), cn = t => pers.reduce((s, p) => s + p.cant[t], 0), totalGral = pers.reduce((s, p) => s + p.total, 0), sinEsc = pers.filter(p => p.sinEscala);
       $('ex-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + pers.length + ' persona(s) · ' + rows.length + ' carga(s)<br>'
@@ -98,6 +109,20 @@
       est.gPers = Tabla.crear({ el: $('ex-pers'), id: 'extras-pers-v1', columnas: cols, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
         pie: r => cols.map(c => c.k === 'persona' ? 'TOTAL · ' + r.length + ' pers.' : MAPA[c.k] ? cnt(r.reduce((s, p) => s + p.cant[MAPA[c.k]], 0)) : IMAPA[c.k] ? ars(r.reduce((s, p) => s + p.imp[IMAPA[c.k]], 0)) : c.k === 'tot' ? ars(r.reduce((s, p) => s + p.total, 0)) : '') });
       est.gPers.render(pers);
+      // por día: una fila por fecha y concepto
+      const dm = new Map();
+      for (const f of rows) { const k = String(f.fecha).slice(0, 10) + '|' + f.tipo, o = dm.get(k) || { fecha: String(f.fecha).slice(0, 10), tipo: f.tipo, pers: new Set(), cant: 0, imp: 0 }; o.pers.add(Number(f.legajo)); o.cant += Number(f.cantidad); o.imp += importe(f) || 0; dm.set(k, o); }
+      const dias = [...dm.values()].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.tipo.localeCompare(b.tipo));
+      const cd = [{ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 84, texto: d => diaC(d.fecha), valor: d => d.fecha }, { k: 'tipo', titulo: 'Concepto', cls: 'izq', min: 150, texto: d => ETQ[d.tipo] },
+        { k: 'np', titulo: 'Perso-\nnas', tipo: 'n', min: 62, texto: d => String(d.pers.size), valor: d => d.pers.size }, { k: 'cant', titulo: 'Cantidad', tipo: 'n', min: 78, texto: d => cnt(d.cant), valor: d => d.cant },
+        ...(val ? [{ k: 'imp', titulo: 'Importe', tipo: 'n', min: 92, texto: d => ars(d.imp), valor: d => d.imp }] : [])];
+      cd.forEach(c => { c.fijo = true; });
+      est.gDia = Tabla.crear({ el: $('ex-dia'), id: 'extras-dia-v1', columnas: cd, esc, compacta: true, vacio: 'No hay extras cargadas en ' + mmy(est.mes) + '.',
+        pie: r => cd.map(c => c.k === 'fecha' ? 'TOTAL · ' + r.length + ' día(s)' : c.k === 'imp' ? ars(r.reduce((s, d) => s + d.imp, 0)) : c.k === 'np' ? '' : c.k === 'cant' ? cnt(r.reduce((s, d) => s + d.cant, 0)) : '') });
+      est.gDia.render(dias);
+    }
+    function pintarNovedades() {
+      const rows = filasMes(), val = !!est.val;
       const cols2 = [];
       if (puedeCargar) cols2.push({ k: 'acc', titulo: '', fijo: true, min: 62, anchoMin: 62, sticky: true, texto: () => '', html: f => '<button type="button" class="btn sec" data-anular="' + esc(f.id) + '" title="Anular esta carga">Anular</button>' });
       cols2.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(String(f.fecha).slice(0, 10)), valor: f => String(f.fecha) },
@@ -124,30 +149,45 @@
     async function cargarPersonas() {
       if (!puedeCargar) return;
       const r = await sb.rpc('rrhh_extra_personas'); if (r.error) { msg('No pude leer las personas: ' + r.error.message, 'mal'); return; }
-      est.personas = r.data || []; $('ex-lista').innerHTML = est.personas.map(p => '<option value="' + esc(p.legajo + ' · ' + p.nombre) + '"></option>').join('');
+      est.personas = r.data || []; pintarChk();
     }
+    const visibles = () => { const q = est.bus.trim().toLowerCase(); return est.personas.filter(p => !q || (p.legajo + ' ' + p.nombre).toLowerCase().includes(q)); };
+    function pintarChk() {
+      if (!puedeCargar) return;
+      $('ex-chk').innerHTML = visibles().map(p => '<label style="display:flex;gap:6px;align-items:center;font-size:12.5px;cursor:pointer"><input type="checkbox" data-l="' + p.legajo + '"' + (est.sel.has(Number(p.legajo)) ? ' checked' : '') + '> <span>' + esc(p.legajo + ' · ' + corto(p.nombre)) + '</span></label>').join('') || '<span class="nota">Sin coincidencias.</span>';
+      $('ex-nsel').textContent = est.sel.size + ' seleccionada(s)'; $('ex-cargar').textContent = 'Cargar y autorizar' + (est.sel.size ? ' (' + est.sel.size + ')' : '');
+    }
+    document.querySelectorAll('[data-sub]').forEach(b => b.addEventListener('click', () => { est.sub = b.dataset.sub; pintar(); }));
     if (puedeCargar) {
       const ajustarTipo = () => { const t = X.TIPOS[$('ex-tipo').value]; $('ex-uni').textContent = t.unidad === 'DIA' ? 'Días' : 'Horas'; if (t.cantidad) $('ex-cant').value = t.cantidad; else if ($('ex-cant').value === '1' && t.unidad === 'HS') $('ex-cant').value = ''; };
       $('ex-tipo').addEventListener('change', ajustarTipo); ajustarTipo();
+      $('ex-bus').addEventListener('input', ev => { est.bus = ev.target.value; pintarChk(); });
+      $('ex-chk').addEventListener('change', ev => { const c = ev.target.closest('[data-l]'); if (!c) return; const l = Number(c.dataset.l); if (c.checked) est.sel.add(l); else est.sel.delete(l); pintarChk(); });
+      $('ex-todos').addEventListener('click', () => { visibles().forEach(p => est.sel.add(Number(p.legajo))); pintarChk(); });
+      $('ex-nada').addEventListener('click', () => { est.sel.clear(); pintarChk(); });
       $('ex-cargar').addEventListener('click', async () => {
-        const legajo = Number(String($('ex-per').value).split('·')[0].trim().replace(/\D/g, '')) || (est.personas.find(p => String(p.nombre).toLowerCase().includes($('ex-per').value.trim().toLowerCase())) || {}).legajo;
-        const f = { legajo, fecha: $('ex-fecha').value, tipo: $('ex-tipo').value, cantidad: $('ex-cant').value, comentario: $('ex-com').value.trim() };
-        const e = X.validar(f); if (e.length) { msg(e.join(' '), 'warn'); return; }
-        if (X.duplicada(est.filas, f)) { msg('Ya hay una carga de ese legajo para ese día y tipo. Si hay que corregirla, anulala primero.', 'warn'); return; }
-        const b = $('ex-cargar'); b.disabled = true; msg('Cargando…');
-        const r = await sb.rpc('rrhh_extra_cargar', { p_legajo: f.legajo, p_fecha: f.fecha, p_tipo: f.tipo, p_cantidad: Number(String(f.cantidad).replace(',', '.')), p_comentario: f.comentario || null });
-        b.disabled = false;
-        if (r.error) { msg('No se pudo cargar: ' + r.error.message + (f.tipo === 'vacaciones' ? ' (¿ya corriste sql/rrhh_60_extras_vacaciones_trabajadas.sql?)' : ''), 'mal'); return; }
-        est.mes = f.fecha.slice(0, 7);
-        $('ex-fecha').value = ''; $('ex-com').value = ''; if (!X.TIPOS[f.tipo].cantidad) $('ex-cant').value = '';
-        await cargar(); msg('Cargada y autorizada: legajo ' + f.legajo + ' · ' + diaC(f.fecha) + ' · ' + ETQ[f.tipo] + '.', 'ok');
+        const base = { fecha: $('ex-fecha').value, tipo: $('ex-tipo').value, cantidad: $('ex-cant').value, comentario: $('ex-com').value.trim() };
+        if (!est.sel.size) { msg('Marcá al menos una persona.', 'warn'); return; }
+        const e = X.validar({ ...base, legajo: [...est.sel][0] }); if (e.length) { msg(e.join(' '), 'warn'); return; }
+        const b = $('ex-cargar'); b.disabled = true; const ok = [], mal = [], nom = new Map(est.personas.map(p => [Number(p.legajo), p.nombre]));
+        for (const legajo of [...est.sel].sort((a, c) => a - c)) {
+          msg('Cargando ' + (ok.length + mal.length + 1) + ' de ' + est.sel.size + '…');
+          if (X.duplicada(est.filas, { ...base, legajo })) { mal.push(legajo + ' (ya estaba cargada)'); continue; }
+          const r = await sb.rpc('rrhh_extra_cargar', { p_legajo: legajo, p_fecha: base.fecha, p_tipo: base.tipo, p_cantidad: Number(String(base.cantidad).replace(',', '.')), p_comentario: base.comentario || null });
+          if (r.error) mal.push(legajo + ' (' + r.error.message + (base.tipo === 'vacaciones' ? ' ¿ya corriste sql/rrhh_60_extras_vacaciones_trabajadas.sql?' : '') + ')'); else ok.push(legajo);
+        }
+        b.disabled = false; est.mes = base.fecha.slice(0, 7);
+        for (const l of ok) est.sel.delete(l);
+        $('ex-fecha').value = ''; $('ex-com').value = ''; if (!X.TIPOS[base.tipo].cantidad) $('ex-cant').value = '';
+        await cargar(); pintarChk();
+        msg((ok.length ? 'Cargadas y autorizadas: ' + ok.length + ' persona(s) · ' + diaC(base.fecha) + ' · ' + ETQ[base.tipo] + '.' : 'No se cargó ninguna.') + (mal.length ? ' No se pudieron cargar: ' + mal.join('; ') + '.' : ''), mal.length ? 'warn' : 'ok');
       });
     }
     $('ex-xlsx').addEventListener('click', () => {
-      if (!est.gPers) return;
-      const a1 = [['Legajo', 'Persona', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Vacaciones', '$ Hs extra', '$ Sábados', '$ Feriados', '$ Vacaciones', 'Total extras']].concat(est.gPers.filtradas().map(p => [p.legajo, p.nombre, p.base, p.cant.extra50oc, p.cant.sabado, p.cant.feriado, p.cant.vacaciones, p.imp.extra50oc, p.imp.sabado, p.imp.feriado, p.imp.vacaciones, p.total]));
-      const a2 = [['Fecha', 'Legajo', 'Persona', 'Tipo', 'Cantidad', 'Importe', 'Comentario', 'Cargó']].concat(est.gDet.filtradas().map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.comentario || '', f.cargado_por || '']));
-      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por persona'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Detalle por día'); XLSX.writeFile(wb, 'extras_efectivo_' + est.mes + '.xlsx');
+      const rows = filasMes(), pers = porPersona(rows);
+      const a1 = [['Legajo', 'Persona', 'Base', 'Hs extra', 'Sábados', 'Feriados', 'Vacaciones', '$ Hs extra', '$ Sábados', '$ Feriados', '$ Vacaciones', 'Total extras']].concat(pers.map(p => [p.legajo, p.nombre, p.base, p.cant.extra50oc, p.cant.sabado, p.cant.feriado, p.cant.vacaciones, p.imp.extra50oc, p.imp.sabado, p.imp.feriado, p.imp.vacaciones, p.total]));
+      const a2 = [['Fecha', 'Legajo', 'Persona', 'Concepto', 'Cantidad', 'Importe', 'Comentario', 'Cargó']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.comentario || '', f.cargado_por || '']));
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por persona'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Novedades'); XLSX.writeFile(wb, 'extras_efectivo_' + est.mes + '.xlsx');
     });
     await cargarPersonas(); await cargar();
   }
