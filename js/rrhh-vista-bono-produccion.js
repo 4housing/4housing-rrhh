@@ -21,17 +21,17 @@
     const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, E = ctx.Efm || root.RRHHEfectivoMens, PR = ctx.Proyectos || root.RRHHProyectos, I = root.RRHHImputacionExtras, GG = I.GG;
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los bonos de producción hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const puede = PERM.editar.has('autorizar') || PERM.editar.has('costos'), $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, sel: new Set(), gImp: null, gCla: null, soloSin: true };
+    const est = { filas: [], mes: mesHoy, val: null, proy: { lista: [], error: null }, sel: new Set(), gImp: null, gCla: null, soloSin: false };
     $main.innerHTML = '<div class="barra" style="gap:8px"><label>Mes <select id="bp-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="bp-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="bp-msg" style="margin:8px 0"></div><div id="bp-res"></div>'
       + '<h3 style="margin:10px 0 6px;font-size:14px">Imputación por proyecto</h3><div id="bp-imp" class="es-centro lq-compu"></div>'
-      + '<h3 style="margin:16px 0 6px;font-size:14px">Clasificar novedades</h3>'
+      + '<h3 style="margin:16px 0 6px;font-size:14px">Detalle de novedades y clasificación</h3><div id="bp-pend"></div>'
       + (puede ? '<div class="card"><div class="card-b"><div class="barra" style="gap:8px;flex-wrap:wrap"><label>Proyecto <input id="bp-proy" list="bp-dl" placeholder="elegí el proyecto" autocomplete="off" style="min-width:230px"></label><span id="bp-dlw"></span>'
         + '<button type="button" class="btn" id="bp-asig-sel">Asignar a las tildadas</button><button type="button" class="btn sec" id="bp-asig-vis">Asignar a las que se ven</button><button type="button" class="btn sec" id="bp-quitar">Quitar proyecto a las tildadas</button></div>'
-        + '<div class="barra" style="gap:8px;margin-top:6px"><label style="font-weight:400"><input type="checkbox" id="bp-solosin" checked> Mostrar solo las sin clasificar</label><button type="button" class="btn sec" id="bp-tild-vis">Tildar las que se ven</button><button type="button" class="btn sec" id="bp-tild-nada">Destildar</button><span id="bp-nsel" class="nota" style="margin:0"></span></div></div></div>' : '')
+        + '<div class="barra" style="gap:8px;margin-top:6px"><label style="font-weight:400"><input type="checkbox" id="bp-solosin"> Mostrar solo las sin clasificar</label><button type="button" class="btn sec" id="bp-tild-vis">Tildar las que se ven</button><button type="button" class="btn sec" id="bp-tild-nada">Destildar</button><span id="bp-nsel" class="nota" style="margin:0"></span></div></div></div>' : '')
       + '<div id="bp-cla" class="es-centro lq-compu" style="margin-top:8px"></div>'
       + '<p class="nota" style="margin-top:8px">Las extras de los mensualizados se imputan al proyecto en el que se trabajó; si no corresponde a un proyecto, elegí «Gasto general (sin proyecto)». Solo se ofrecen los proyectos habilitados en la solapa «Proyectos habilitados». Solo cuentan las novedades <b>autorizadas</b> (las pendientes se avisan aparte). '
-      + 'Los importes son los de la solapa Extras (base × factor × cantidad) y se ven con permiso «Costos».</p>';
+      + 'Los importes son los de la solapa Extras (base × factor × cantidad) y se ven con permiso «Costos». <b>Jornalizados</b>: la columna está preparada pero hoy queda en cero, porque todavía no se imputan sus extras (se liquidan con jornales); cuando se sumen se van a ver al lado de los mensualizados.</p>';
     const msg = (t, c) => { const e = $('bp-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     const lista = () => I.listaHabilitada(est.proy.lista);
     const pintarDl = () => { const w = $('bp-dlw'); if (w && PR) w.innerHTML = PR.datalist('bp-dl', lista()); };
@@ -61,14 +61,15 @@
       $('bp-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + r.total.n + ' novedad(es) autorizada(s) · <b>Total extras: ' + mon(r.total.importe) + '</b>'
         + (r.sin.n ? '<br><span style="color:#8a6a00">⚠ ' + r.sin.n + ' sin proyecto (' + mon(r.sin.importe) + '): clasificalas más abajo.</span>' : '')
         + (r.pendientes ? '<br><span style="color:#8a6a00">' + r.pendientes + ' pendiente(s) de autorización: no se imputan hasta que se autoricen.</span>' : '') + '</div></div>';
+      $('bp-pend').innerHTML = '<p class="nota" style="margin:0 0 6px">' + (r.sin.n ? '<span style="color:#8a6a00">⚠ Pendiente de clasificar: <b>' + r.sin.n + '</b> novedad(es) por ' + mon(r.sin.importe) + ' (filtrá la columna «Proyecto» por «Sin clasificar» o tildá «solo las sin clasificar»).</span>' : '<span style="color:#3d5a1f">✓ Todo clasificado. Abajo se ve el detalle de cada novedad.</span>') + '</p>';
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 100, texto: x => mon(f(x)), valor: f });
       const cc = (k, tit, t) => ({ k, titulo: tit, tipo: 'n', min: 74, texto: x => cnt(x.cant[t]), valor: x => x.cant[t] });
       const ci = [{ k: 'proy', titulo: 'Proyecto', cls: 'izq', sticky: true, min: 240, texto: f => (f.clave ? f.clave + ' · ' + f.nombre : 'Sin clasificar'), valor: f => f.clave || '~' },
-        { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), cc('v', 'Vacaciones', 'vacaciones'), num('imp', 'Importe', f => f.importe, 120)];
+        { k: 'n', titulo: 'Novedades', tipo: 'n', min: 84, texto: f => String(f.n), valor: f => f.n }, cc('h', 'Hrs Extra', 'extra50oc'), cc('s', 'Sáb.', 'sabado'), cc('fe', 'Fer.', 'feriado'), cc('v', 'Vacaciones', 'vacaciones'), num('impm', 'Mensualizados', f => f.importe, 112), num('impj', 'Jornalizados', () => 0, 104), num('imp', 'Total', f => f.importe, 112)];
       ci.forEach(c => { c.fijo = true; });
       const m2 = { h: 'extra50oc', s: 'sabado', fe: 'feriado', v: 'vacaciones' };
-      est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v1', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas en ' + mmy(est.mes) + '.',
-        pie: x => ci.map(c => (c.k === 'proy' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((s, f) => s + f.n, 0)) : m2[c.k] ? cnt(x.reduce((s, f) => s + f.cant[m2[c.k]], 0)) : c.k === 'imp' ? mon(x.reduce((s, f) => s + f.importe, 0)) : '')) });
+      est.gImp = Tabla.crear({ el: $('bp-imp'), id: 'bono-prod-imp-v2', columnas: ci, esc, compacta: true, vacio: 'No hay novedades autorizadas en ' + mmy(est.mes) + '.',
+        pie: x => ci.map(c => (c.k === 'proy' ? 'TOTAL' : c.k === 'n' ? String(x.reduce((s, f) => s + f.n, 0)) : m2[c.k] ? cnt(x.reduce((s, f) => s + f.cant[m2[c.k]], 0)) : c.k === 'imp' || c.k === 'impm' ? mon(x.reduce((s, f) => s + f.importe, 0)) : c.k === 'impj' ? mon(0) : '')) });
       est.gImp.render(r.filas);
       pintarCla();
     }
@@ -79,13 +80,14 @@
       cols.push({ k: 'fecha', titulo: 'Fecha', cls: 'izq', min: 76, texto: f => diaC(f.fecha), valor: f => String(f.fecha) },
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', min: 44, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', min: 130, texto: f => corto(f.persona) || '(sin padrón)', html: f => '<span title="' + esc(f.persona || '') + '">' + esc(corto(f.persona) || '(sin padrón)') + '</span>' },
+        { k: 'pers', titulo: 'Personal', cls: 'izq', min: 92, texto: () => 'Mensualizado' },
         { k: 'tipo', titulo: 'Tipo', cls: 'izq', min: 140, texto: f => ETQ[f.tipo] },
         { k: 'cant', titulo: 'Cant.', tipo: 'n', min: 62, texto: f => cnt(Number(f.cantidad)) + (f.tipo === 'extra50oc' ? ' h' : ' d'), valor: f => Number(f.cantidad) },
         { k: 'imp', titulo: 'Importe', tipo: 'n', min: 112, texto: f => mon(importe(f)), valor: f => importe(f) || 0 },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => (f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada') },
         { k: 'proyecto', titulo: 'Proyecto', cls: 'izq', min: 240, texto: f => (f.proyecto ? f.proyecto + ' · ' + (f.proyecto_nombre || '') : 'Sin clasificar'), html: f => (f.proyecto ? esc(f.proyecto + ' · ' + (f.proyecto_nombre || '')) : '<span style="color:#8a6a00">Sin clasificar</span>') });
       cols.forEach(c => { c.fijo = true; });
-      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v1', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
+      est.gCla = Tabla.crear({ el: $('bp-cla'), id: 'bono-prod-cla-v2', columnas: cols, esc, compacta: true, vacio: est.soloSin ? 'No quedan novedades sin clasificar en ' + mmy(est.mes) + '.' : 'No hay novedades en ' + mmy(est.mes) + '.',
         pie: x => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + x.length : c.k === 'imp' ? mon(x.reduce((s, f) => s + (importe(f) || 0), 0)) : '')) });
       est.gCla.render(rows); nsel();
     }
@@ -113,7 +115,7 @@
     });
     $('bp-xlsx').addEventListener('click', () => {
       const rows = delMes(), r = I.porProyecto(rows, importe);
-      const a1 = [['Proyecto', 'Nombre', 'Novedades', 'Hrs Extra', 'Sáb.', 'Fer.', 'Vacaciones', 'Importe']].concat(r.filas.map(f => [f.clave, f.nombre, f.n, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.cant.vacaciones, f.importe]));
+      const a1 = [['Proyecto', 'Nombre', 'Novedades', 'Hrs Extra', 'Sáb.', 'Fer.', 'Vacaciones', 'Mensualizados', 'Jornalizados', 'Total']].concat(r.filas.map(f => [f.clave, f.nombre, f.n, f.cant.extra50oc, f.cant.sabado, f.cant.feriado, f.cant.vacaciones, f.importe, 0, f.importe]));
       const a2 = [['Fecha', 'Legajo', 'Persona', 'Concepto', 'Cantidad', 'Importe', 'Estado', 'Proyecto', 'Nombre del proyecto']].concat(rows.map(f => [String(f.fecha).slice(0, 10), f.legajo, f.persona, ETQ[f.tipo], Number(f.cantidad), importe(f), f.estado === 'pendiente' ? 'Pendiente' : 'Autorizada', f.proyecto || '', f.proyecto_nombre || '']));
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Por proyecto'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Novedades'); XLSX.writeFile(wb, 'extras_por_proyecto_' + est.mes + '.xlsx');
     });
