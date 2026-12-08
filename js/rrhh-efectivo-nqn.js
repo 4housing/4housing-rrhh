@@ -1,12 +1,15 @@
 /* ==========================================================================
    RRHH · «Efectivo Oper NQN»: efectivo de los jornalizados de Neuquén. Lógica pura, sin DOM (test/efectivo-nqn.test.js).
-   VERSIÓN DE PARTIDA (a verificar con Tango): hoy NO muestra una liquidación propia, sino que contrasta
-     · lo que LIQUIDÓ Tango en 4H_OC (concepto 55011 «Copar. Neuquén»: cantidad = días, importe; y los demás conceptos de efectivo, ≥ 55000) con
-     · días × jornal efectivo de la escala de Neuquén del mes (Escalas › Escala Neuquén).
-   La diferencia dice si la regla «días × jornal» alcanza o falta algo (extras, sábados, ajustes).
-   armar({ personas:[{ legajo, nombre }], jornal:número|null, filas:[{ legajo, nro_concepto, importe, cantidad, valor }] })
-     → { filas:[{ legajo, nombre, dias, valorTango, liq55011, otros, otrosDet, total, calculado, dif, estado }], hayLiquidacion }
-   estado: 'ok' (coincide ±1 $) · 'dif' · 'sinliq' (Tango no liquidó nada de efectivo a esa persona) · 'sinescala' (el mes no tiene jornal en la escala)
+   Regla (deducida de la liquidación de noviembre 2026 de 4H_OC y verificada a mano contra lo liquidado a 4 personas; sigue marcada «a verificar»):
+     · Días      = novedades HSNQN (4H_OC) del mes × jornal por día                       → concepto 55011 «Copar. Neuquén»
+     · Jornal    = el propio de la persona (rrhh_nqn_persona.jornal_dia) si lo tiene; si no, el de la escala de Neuquén del mes (Escalas › Escala Neuquén)
+     · Hora extra 50 % = horas HRSEX1 × (jornal ÷ 8, redondeado a centavos) × 1,5         → concepto 55014
+     · Sábado    = días SABADO × importe fijo por sábado de la persona (rrhh_nqn_persona.sabado_importe) → concepto 55017 «Sábado NQN» (hipótesis: se multiplica por la cantidad de sábados)
+     · A pagar   = suma, redondeada HACIA ARRIBA al millar siguiente (el «Redondeo» 99999 de Tango).
+   Otros conceptos de efectivo que liquide Tango (ej.: «Gratificación por Liq. Final») no se calculan: se muestran como «Otros Tango».
+   armar({ personas:[{ legajo, nombre }], jornal:número|null (escala), filas:[{ legajo, nro_concepto, importe, cantidad, valor }] (4H_OC del mes), nov:[{ legajo, cod_novedad, cantidad }], fijos: Map(legajo → { jornal_dia, sabado_importe }) })
+     → { filas:[{ legajo, nombre, jornal, dias, horas, sabados, cDias, cHe, cSab, sub, aPagar, t55011, t55014, t55017, tOtros, tOtrosDet, tRedondeo, tTotal, dif, estado }], hayLiquidacion }
+   estado: 'ok' (días, horas extra y sábados coinciden con Tango ±1 $) · 'dif' · 'sinliq' (Tango no liquidó efectivo a la persona) · 'sinescala' (no hay jornal) · 'faltasab' (hay sábados y no se cargó el importe por sábado)
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHEfectivoNqn = factory();
@@ -14,20 +17,28 @@
   'use strict';
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
-  const CONCEPTO = 55011;
+  const up = s => String(s == null ? '' : s).trim().toUpperCase();
+  const arribaMil = n => (n > 0 ? Math.ceil(r2(n) / 1000 - 1e-9) * 1000 : 0);
   function armar(o) {
-    const jornal = o.jornal == null ? null : num(o.jornal), por = new Map();
+    const esc = o.jornal == null ? null : num(o.jornal), fijos = o.fijos instanceof Map ? o.fijos : new Map(), por = new Map(), nov = new Map();
     for (const f of o.filas || []) { const n = Number(f.nro_concepto); if (n < 55000) continue; const l = Number(f.legajo); if (!por.has(l)) por.set(l, []); por.get(l).push(f); }
+    for (const n of o.nov || []) { const k = Number(n.legajo) + '|' + up(n.cod_novedad); nov.set(k, r2((nov.get(k) || 0) + num(n.cantidad))); }
     const filas = (o.personas || []).map(p => {
-      const fs = por.get(Number(p.legajo)) || [], base = fs.filter(f => Number(f.nro_concepto) === CONCEPTO), otras = fs.filter(f => Number(f.nro_concepto) !== CONCEPTO);
-      const dias = r2(base.reduce((s, f) => s + num(f.cantidad), 0)), liq55011 = r2(base.reduce((s, f) => s + num(f.importe), 0)), otros = r2(otras.reduce((s, f) => s + num(f.importe), 0));
-      const valorTango = base.length ? num(base[0].valor) || null : null, calculado = jornal != null && dias > 0 ? r2(dias * jornal) : null;
-      const m = new Map(); otras.forEach(f => m.set(Number(f.nro_concepto), r2((m.get(Number(f.nro_concepto)) || 0) + num(f.importe))));
-      const dif = calculado == null ? null : r2(calculado - liq55011);
-      const estado = !fs.length ? 'sinliq' : jornal == null ? 'sinescala' : dif != null && Math.abs(dif) <= 1 ? 'ok' : 'dif';
-      return { legajo: Number(p.legajo), nombre: p.nombre || '', dias, valorTango, liq55011, otros, otrosDet: [...m].map(([k, v]) => k + ': ' + v).join(' · '), total: r2(liq55011 + otros), calculado, dif, estado };
+      const lg = Number(p.legajo), fs = por.get(lg) || [], fj = fijos.get(lg) || {}, jornal = fj.jornal_dia != null ? num(fj.jornal_dia) : esc;
+      const dias = nov.get(lg + '|HSNQN') || 0, horas = nov.get(lg + '|HRSEX1') || 0, sabados = nov.get(lg + '|SABADO') || 0, sabImp = fj.sabado_importe == null ? null : num(fj.sabado_importe);
+      const hora = jornal == null ? null : r2(jornal / 8);
+      const cDias = jornal == null ? 0 : r2(dias * jornal), cHe = hora == null ? 0 : r2(hora * 1.5 * horas), cSab = sabados > 0 && sabImp != null ? r2(sabados * sabImp) : 0;
+      const sub = r2(cDias + cHe + cSab), aPagar = arribaMil(sub);
+      const suma = nro => r2(fs.filter(f => Number(f.nro_concepto) === nro).reduce((s, f) => s + num(f.importe), 0));
+      const t55011 = suma(55011), t55014 = suma(55014), t55017 = suma(55017), tRedondeo = suma(99999);
+      const otras = fs.filter(f => ![55011, 55014, 55017, 99999].includes(Number(f.nro_concepto))), m = new Map();
+      otras.forEach(f => m.set(Number(f.nro_concepto), r2((m.get(Number(f.nro_concepto)) || 0) + num(f.importe))));
+      const tOtros = r2(otras.reduce((s, f) => s + num(f.importe), 0)), tTotal = r2(t55011 + t55014 + t55017 + tOtros + tRedondeo);
+      const ok = Math.abs(cDias - t55011) <= 1 && Math.abs(cHe - t55014) <= 1 && Math.abs(cSab - t55017) <= 1;
+      const estado = !fs.length ? 'sinliq' : jornal == null ? 'sinescala' : sabados > 0 && sabImp == null ? 'faltasab' : ok ? 'ok' : 'dif';
+      return { legajo: lg, nombre: p.nombre || '', jornal, dias, horas, sabados, cDias, cHe, cSab, sub, aPagar, t55011, t55014, t55017, tOtros, tOtrosDet: [...m].map(([k, v]) => k + ': ' + v).join(' · '), tRedondeo, tTotal, dif: fs.length ? r2(aPagar - tTotal) : null, estado };
     }).sort((a, b) => a.legajo - b.legajo);
     return { filas, hayLiquidacion: filas.some(f => f.estado !== 'sinliq') };
   }
-  return { CONCEPTO, armar };
+  return { armar, arribaMil };
 });

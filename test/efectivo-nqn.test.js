@@ -1,14 +1,30 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const N = require('../js/rrhh-efectivo-nqn.js');
-test('armar: contrasta lo liquidado (55011) con días × jornal de la escala', () => {
-  const r = N.armar({ jornal: 1000, personas: [{ legajo: 1, nombre: 'A' }, { legajo: 2, nombre: 'B' }, { legajo: 3, nombre: 'C' }], filas: [
-    { legajo: 1, nro_concepto: 55011, importe: 22000, cantidad: 22, valor: 1000 }, { legajo: 1, nro_concepto: 55014, importe: 500 }, { legajo: 1, nro_concepto: 1000, importe: 99999 },
-    { legajo: 2, nro_concepto: 55011, importe: 20000, cantidad: 22, valor: 909.09 }] });
-  const a = r.filas[0], b = r.filas[1], c = r.filas[2];
-  assert.equal(a.dias, 22); assert.equal(a.calculado, 22000); assert.equal(a.dif, 0); assert.equal(a.estado, 'ok'); assert.equal(a.otros, 500); assert.equal(a.total, 22500); assert.match(a.otrosDet, /55014: 500/);
-  assert.equal(b.dif, 2000); assert.equal(b.estado, 'dif'); assert.equal(c.estado, 'sinliq'); assert.equal(r.hayLiquidacion, true);
+// Datos sintéticos (no son los de nadie).
+const personas = [{ legajo: 1, nombre: 'A' }, { legajo: 2, nombre: 'B' }, { legajo: 3, nombre: 'C' }, { legajo: 4, nombre: 'D' }];
+test('días, horas extra y sábados con la escala, jornal propio e importe fijo; A pagar al millar siguiente', () => {
+  const nov = [{ legajo: 1, cod_novedad: 'HSNQN', cantidad: 10 }, { legajo: 2, cod_novedad: 'HSNQN', cantidad: 10 }, { legajo: 2, cod_novedad: 'HRSEX1', cantidad: 2 }, { legajo: 2, cod_novedad: 'SABADO', cantidad: 1 },
+    { legajo: 3, cod_novedad: 'HSNQN', cantidad: 5 }, { legajo: 3, cod_novedad: 'SABADO', cantidad: 1 }];
+  const fijos = new Map([[2, { sabado_importe: 500 }], [3, { jornal_dia: 800 }]]);
+  const filas = [
+    { legajo: 1, nro_concepto: 55011, importe: 10000, cantidad: 10 }, { legajo: 1, nro_concepto: 99999, importe: 0 },
+    { legajo: 2, nro_concepto: 55011, importe: 10000, cantidad: 10 }, { legajo: 2, nro_concepto: 55014, importe: 375 }, { legajo: 2, nro_concepto: 55017, importe: 500 }, { legajo: 2, nro_concepto: 55500, importe: 3000 },
+    { legajo: 3, nro_concepto: 55011, importe: 4000, cantidad: 5 }];
+  const r = N.armar({ personas, jornal: 1000, nov, fijos, filas }), [a, b, c, d] = r.filas;
+  assert.equal(a.cDias, 10000); assert.equal(a.aPagar, 10000); assert.equal(a.estado, 'ok');
+  assert.equal(b.cHe, 375);   // hora 125 × 1,5 × 2
+  assert.equal(b.cSab, 500); assert.equal(b.sub, 10875); assert.equal(b.aPagar, 11000); assert.equal(b.tOtros, 3000); assert.equal(b.estado, 'ok'); assert.match(b.tOtrosDet, /55500: 3000/);
+  assert.equal(c.jornal, 800); assert.equal(c.cDias, 4000); assert.equal(c.estado, 'faltasab');   // hay sábado y no se cargó su importe
+  assert.equal(d.estado, 'sinliq'); assert.equal(r.hayLiquidacion, true);
 });
-test('armar: sin escala del mes no calcula', () => {
-  const r = N.armar({ jornal: null, personas: [{ legajo: 1 }], filas: [{ legajo: 1, nro_concepto: 55011, importe: 10, cantidad: 1 }] });
-  assert.equal(r.filas[0].estado, 'sinescala'); assert.equal(r.filas[0].calculado, null);
+test('arribaMil: siempre hacia arriba al millar siguiente', () => {
+  assert.equal(N.arribaMil(738192.07), 739000); assert.equal(N.arribaMil(1000), 1000); assert.equal(N.arribaMil(1000.01), 2000); assert.equal(N.arribaMil(0), 0);
+});
+test('sin jornal (ni escala ni propio) no calcula', () => {
+  const r = N.armar({ personas: [{ legajo: 1 }], jornal: null, nov: [{ legajo: 1, cod_novedad: 'HSNQN', cantidad: 3 }], filas: [{ legajo: 1, nro_concepto: 55011, importe: 10, cantidad: 3 }] });
+  assert.equal(r.filas[0].estado, 'sinescala'); assert.equal(r.filas[0].cDias, 0);
+});
+test('día con jornal que difiere de lo liquidado → «dif»', () => {
+  const r = N.armar({ personas: [{ legajo: 1 }], jornal: 1000, nov: [{ legajo: 1, cod_novedad: 'HSNQN', cantidad: 10 }], filas: [{ legajo: 1, nro_concepto: 55011, importe: 6000, cantidad: 10 }] });
+  assert.equal(r.filas[0].estado, 'dif'); assert.equal(r.filas[0].dif, 4000);
 });
