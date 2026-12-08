@@ -31,10 +31,11 @@
     ctx.titulo('Efectivo mensualizados', 'Liquidación del efectivo del mes: copar, extras y beneficios (solo para ver por pantalla)');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la liquidación en efectivo hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { emp: [], escCat: [], lotes: [], ben: null, extras: [], extrasError: '', mes: mesHoy, res: null, grid: null };
-    $main.innerHTML = '<div class="barra"><label>Mes <select id="lq-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="lq-xlsx">Exportar a Excel</button></div>'
+    const est = { emp: [], escCat: [], lotes: [], ben: null, extras: [], extrasError: '', mes: mesHoy, res: null, grid: null, cierres: null };
+    const puedeCerrar = PERM.editar.has('liquidacion');
+    $main.innerHTML = '<div class="barra"><label>Mes <select id="lq-mes"></select></label><span id="lq-cierre" style="display:inline-flex;gap:8px;align-items:center"></span><span class="sp"></span><button type="button" class="btn sec" id="lq-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="lq-msg" style="margin:8px 0"></div><div id="lq-res"></div><div id="lq-tabla" class="es-centro lq-compu"></div>'
-      + '<p class="nota"><b>A pagar</b> = copar de la escala + extras, sábados y feriados + bono de proyecto (solapa Bonos Extra, según el mes de cada hito) + beneficios (Combo Hogar y adelantos de copar restan; cochera, viáticos, OSDE, monotributo y adicionales suman), redondeado <b>hacia arriba al millar siguiente</b>. '
+      + '<p class="nota"><b>A pagar</b> = copar de la escala + extras, sábados y feriados + bono de proyecto (solapa Bonos Extra, según el mes de cada hito) + beneficios (Combo Hogar resta; los adelantos de copar suman en el mes en que se pagan y restan en cada cuota; cochera, viáticos, OSDE, monotributo y adicionales suman), redondeado <b>hacia arriba al millar siguiente</b>. '
       + '<b>Base</b> = bruto del recibo (sueldo de la escala ÷ 0,83) + copar de la escala (sin presentismo ni antigüedad). Hora extra 50% = base × 0,0075 por hora · sábado = base × 0,06 por día · feriado = base × 0,08 por día '
       + '(derivado de liquidaciones de Tango de octubre; si <b>Tango</b> liquidó ese mes se muestra al lado para comparar). Cuenta solo lo cargado como extra de <b>efectivo</b> (no la «Extra 50% (recibo)», que va a Delta) y solo los beneficios del mes <b>guardados</b>. Solo para ver por pantalla.</p>';
     const msg = (t, c) => { const e = $('lq-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
@@ -54,6 +55,8 @@
         est.pagosBono = null;
         if (Be) { try { est.pagosBono = Be.pagos({ bonos: await traerTodo(sb, 'rrhh_bono_extra', 'id,nombre,activo', ['id']), hitos: await traerTodo(sb, 'rrhh_bono_extra_hito', 'bono_id,nro,descripcion,referencia,periodo,porcentaje', ['bono_id', 'nro']),
           personas: await traerTodo(sb, 'rrhh_bono_extra_persona', 'bono_id,legajo,base', ['bono_id', 'legajo']), ajustes: await traerTodo(sb, 'rrhh_bono_extra_ajuste', 'bono_id,nro,legajo,importe', ['bono_id', 'nro', 'legajo']) }); } catch (e) { est.pagosBono = null; } }
+        // meses cerrados (sql/rrhh_67_cierre_liquidacion.sql); sin ese SQL no hay botón de cierre
+        est.cierres = null; try { const c = await sb.from('rrhh_liquidacion_cierre').select('periodo,cerrado_en'); if (!c.error) est.cierres = new Map((c.data || []).map(x => [x.periodo, x.cerrado_en])); } catch (e) { est.cierres = null; }
         // adelantos de copar (solapa Préstamos › Adelantos de Copar): + en el mes de pago, − en cada cuota; sin sql/rrhh_66 o sin permiso, la columna sale solo con lo manual de Beneficios
         est.adelantos = null; est.adelError = '';
         if (Ade) { const ar = await sb.from('rrhh_adelanto_copar').select('legajo,importe,mes_pago,cuotas,mes_desde').order('id'); if (ar.error) est.adelError = ar.error.message; else est.adelantos = ar.data || []; }
@@ -62,9 +65,27 @@
       } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql y sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
       const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && l.tipo === 'resumen').map(l => l.periodo).sort();
       est.mes = (conOC.length ? conOC[conOC.length - 1] : meses().find(m => m <= mesHoy)) || mesHoy;
-      $('lq-mes').innerHTML = meses().map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
+      pintarMeses();
       await cargarMes();
     }
+    const cerrado = m => !!(est.cierres && est.cierres.has(m));
+    function pintarMeses() { $('lq-mes').innerHTML = meses().map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + (cerrado(m) ? ' 🔒' : '') + '</option>').join(''); }
+    function pintarCierre() {
+      const w = $('lq-cierre'); if (!w) return;
+      if (!est.cierres) { w.innerHTML = ''; return; }
+      if (cerrado(est.mes)) w.innerHTML = '<span style="background:#e8f0e0;color:#3d5a1f;padding:2px 8px;border-radius:4px;font-weight:600" title="Extras, beneficios, bonos extra y adelantos de este mes no se pueden modificar">🔒 Cerrada el ' + new Date(est.cierres.get(est.mes)).toLocaleDateString('es-AR') + '</span>' + (puedeCerrar ? '<button type="button" class="btn sec" id="lq-reabrir" title="Solo dirección puede reabrirla">Reabrir</button>' : '');
+      else w.innerHTML = '<span style="color:#6b6b6b">Abierta</span>' + (puedeCerrar ? '<button type="button" class="btn" id="lq-cerrar">Cerrar liquidación</button>' : '');
+    }
+    async function cambiarCierre(cerrar) {
+      const m = est.mes;
+      if (cerrar && !confirm('¿Cerrar la liquidación de ' + mmy(m) + '?\n\nDespués no se pueden cargar ni modificar extras, beneficios, bonos extra ni adelantos de copar de ese mes. Solo dirección puede reabrirla.')) return;
+      if (!cerrar && !confirm('¿Reabrir la liquidación de ' + mmy(m) + '? Queda registrado quién la reabrió.')) return;
+      const r = await sb.rpc(cerrar ? 'rrhh_liquidacion_cerrar' : 'rrhh_liquidacion_reabrir', { p_periodo: m });
+      if (r.error) { msg(r.error.message, 'mal'); return; }
+      const c = await sb.from('rrhh_liquidacion_cierre').select('periodo,cerrado_en'); if (!c.error) est.cierres = new Map((c.data || []).map(x => [x.periodo, x.cerrado_en]));
+      pintarMeses(); pintarCierre(); msg(cerrar ? 'Liquidación de ' + mmy(m) + ' cerrada.' : 'Liquidación de ' + mmy(m) + ' reabierta.', 'ok');
+    }
+    $main.addEventListener('click', ev => { const id = (ev.target.closest('button') || {}).id; if (id === 'lq-cerrar') cambiarCierre(true); else if (id === 'lq-reabrir') cambiarCierre(false); });
     async function cargarMes() {
       msg('Calculando ' + mmy(est.mes) + '…');
       const avisos = [];
@@ -100,7 +121,7 @@
         est.res.avisos = avisos.concat(est.res.avisos);
         if (est.res.fuera) est.res.avisos.push((est.res.fuera - est.res.fueraVig) + ' jornalizado(s) no se incluyen (se liquidan con jornales)' + (est.res.fueraVig ? ' y ' + est.res.fueraVig + ' persona(s) sin vigencia en el mes (alta posterior o egreso anterior).' : '.'));
       } catch (e) { msg('No pude calcular ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
-      pintar();
+      pintar(); pintarCierre();
     }
     function pintar() {
       const r = est.res, t = r.totales, hayTango = r.filas.some(f => f.tango != null), cuenta = k => r.filas.filter(f => f.estado === k).length;
