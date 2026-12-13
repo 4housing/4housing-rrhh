@@ -50,3 +50,11 @@ test('calcular: con fecha de egreso se incluye hasta ese mes y después no apare
   const r = C.calcular({ periodo: '2026-11', emp, escCat: ESC, pagadoOC: new Map([[913, 50000]]), pagadoHist: null });
   assert.deepStrictEqual(r.filas.map(f => f.legajo), [912, 913]);
 });
+
+test('pagadoDeLiquidacion: el 55303 «Adicional Socios» cuenta como pagado (así cobra Dirección) y la fila queda «Coincide»', () => {
+  const m = C.pagadoDeLiquidacion([{ legajo: 903, nro_concepto: 55303, importe: 2500000 }, { legajo: 903, nro_concepto: 55041, importe: -5 }]);
+  assert.equal(m.get(903), 2500000);
+  const r = C.calcular({ periodo: '2026-11', emp: [{ legajo: 903, nombre: 'Socio, Inventado', activo: true, categoria: 'SOCIOS' }],
+    escCat: [{ grupo: 'administrativo', categoria: 'SOCIOS', periodo: '2026-11', copar: 2500000 }], pagadoOC: m, pagadoHist: null });
+  assert.equal(r.filas[0].estado, 'ok'); assert.equal(r.totales.dif, 0);
+});

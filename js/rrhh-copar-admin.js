@@ -2,7 +2,7 @@
    RRHH · «$ Copar Admin»: la coparticipación (efectivo) de los administrativos según la ESCALA SALARIAL de su categoría, contra lo que se pagó.
    Lógica pura, sin DOM (se prueba en test/copar-admin.test.js).
    · Calculado = columna «copar» de la escala del grupo «administrativo» (rrhh_escala_categoria) para la categoría de la persona: el valor del mes o el último anterior.
-   · Pagado   = concepto 55000 «Coparticipación Adm.» de la liquidación de 4H OC en Tango (rrhh_liquidacion_filas) o, en los meses en que el efectivo no se llevaba en Tango,
+   · Pagado   = concepto 55000 «Coparticipación Adm.» (y 55303 «Adicional Socios», con el que cobra Dirección) de la liquidación de 4H OC en Tango (rrhh_liquidacion_filas) o, en los meses en que el efectivo no se llevaba en Tango,
                 el efectivo histórico del grupo «adm» (rrhh_efectivo_hist). Si no hay ninguna de las dos fuentes para el mes, solo se muestra lo calculado.
    No se lee ningún dato personal más que el legajo, el nombre del padrón y la categoría.
    ========================================================================== */
@@ -11,6 +11,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   const CONCEPTO_COPAR_ADM = 55000;
+  const CONCEPTO_ADICIONAL_SOCIOS = 55303;                                   // «Adicional Socios»: así cobra Dirección en efectivo (no usa el 55000)
+  const CONCEPTOS_PAGADO = [CONCEPTO_COPAR_ADM, CONCEPTO_ADICIONAL_SOCIOS];
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round(n * 100) / 100;
   const TOLERANCIA = 1;   // pesos: por debajo de esto no se marca diferencia
@@ -22,10 +24,10 @@
     return mejor;
   }
 
-  /** Suma por legajo de las filas de la liquidación OC del concepto de coparticipación de administrativos. */
+  /** Suma por legajo de las filas de la liquidación OC de la coparticipación de administrativos (55000) y del adicional de socios (55303). */
   function pagadoDeLiquidacion(filas) {
     const m = new Map();
-    for (const f of filas || []) if (Number(f.nro_concepto) === CONCEPTO_COPAR_ADM) m.set(Number(f.legajo), r2((m.get(Number(f.legajo)) || 0) + num(f.importe)));
+    for (const f of filas || []) if (CONCEPTOS_PAGADO.includes(Number(f.nro_concepto))) m.set(Number(f.legajo), r2((m.get(Number(f.legajo)) || 0) + num(f.importe)));
     return m;
   }
   /** Suma por legajo del efectivo histórico del grupo «adm». */
@@ -76,5 +78,5 @@
   }
 
   const ESTADOS = { ok: 'Coincide', dif: 'Difiere', sinpago: 'Sin pago', sinescala: 'Sin escala', sinfuente: 'Sin pago para comparar' };
-  return { CONCEPTO_COPAR_ADM, TOLERANCIA, ESTADOS, vigente, pagadoDeLiquidacion, pagadoDeHistorico, calcular };
+  return { CONCEPTO_COPAR_ADM, CONCEPTO_ADICIONAL_SOCIOS, CONCEPTOS_PAGADO, TOLERANCIA, ESTADOS, vigente, pagadoDeLiquidacion, pagadoDeHistorico, calcular };
 });

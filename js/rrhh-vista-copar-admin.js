@@ -1,7 +1,7 @@
 /* ==========================================================================
    RRHH · pantalla «$ Copar Admin»: la coparticipación (efectivo) de los administrativos que sale de la ESCALA SALARIAL, contra lo que se pagó ese mes.
    Se monta con RRHHVistaCoparAdmin.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCoparAdmin, Tabla, titulo }). Sección «costos». No necesita SQL nuevo ni guarda nada:
-   lee rrhh_empleados, rrhh_escala_categoria (grupo administrativo), rrhh_lotes, rrhh_liquidacion_filas (4H OC, concepto 55000) y, en los meses sin liquidación OC, rrhh_efectivo_hist (grupo adm).
+   lee rrhh_empleados, rrhh_escala_categoria (grupo administrativo), rrhh_lotes, rrhh_liquidacion_filas (4H OC, conceptos 55000 y 55303) y, en los meses sin liquidación OC, rrhh_efectivo_hist (grupo adm).
    ========================================================================== */
 (function (root) {
   'use strict';
@@ -12,7 +12,7 @@
   async function traerTodo(sb, tabla, columnas, orden, filtros) {
     const out = [];
     for (let d = 0; ; d += 1000) {
-      let q = sb.from(tabla).select(columnas); for (const [k, v] of Object.entries(filtros || {})) q = q.eq(k, v);
+      let q = sb.from(tabla).select(columnas); for (const [k, v] of Object.entries(filtros || {})) q = Array.isArray(v) ? q.in(k, v) : q.eq(k, v);
       const { data, error } = await orden.reduce((x, c) => x.order(c), q).range(d, d + 999); if (error) throw new Error(tabla + ': ' + error.message);
       out.push(...(data || [])); if (!data || data.length < 1000) break;
     }
@@ -29,7 +29,7 @@
     $main.innerHTML = '<div class="barra"><label>Mes <select id="ca-mes"></select></label><span class="sp"></span><button type="button" class="btn sec" id="ca-xlsx">Exportar a Excel</button></div>'
       + '<div class="est" id="ca-msg" style="margin:8px 0"></div><div id="ca-res"></div><div id="ca-tabla" class="es-centro lq-compu"></div>'
       + '<p class="nota">Calculado = la columna «copar» de la escala salarial (grupo administrativo) para la categoría de cada persona: el valor del mes o, si todavía no hay, el del último mes anterior. '
-      + 'Pagado = concepto 55000 «Coparticipación Adm.» de la liquidación de 4H OC en Tango; en los meses en que el efectivo no se llevaba en Tango, el efectivo histórico de Administración. '
+      + 'Pagado = concepto 55000 «Coparticipación Adm.» y 55303 «Adicional Socios» (así cobra Dirección) de la liquidación de 4H OC en Tango; en los meses en que el efectivo no se llevaba en Tango, el efectivo histórico de Administración. '
       + 'Una diferencia de hasta $ 1 se considera redondeo. La categoría sale de la pestaña Categorías / Legajos (categoría de escala).</p>';
     const msg = (t, c) => { const e = $('ca-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
 
@@ -52,7 +52,7 @@
       try {
         const hayOC = est.lotes.some(l => l.periodo === est.mes && l.empresa === '4H_OC' && (l.tipo === 'liquidacion' || l.tipo === 'resumen'));
         let pagadoOC = null, pagadoHist = null;
-        if (hayOC) pagadoOC = C.pagadoDeLiquidacion(await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC', nro_concepto: C.CONCEPTO_COPAR_ADM }));
+        if (hayOC) pagadoOC = C.pagadoDeLiquidacion(await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC', nro_concepto: C.CONCEPTOS_PAGADO }));
         else { try { const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,grupo,importe', ['legajo'], { periodo: est.mes, grupo: 'adm' }); if (h.length) pagadoHist = C.pagadoDeHistorico(h); } catch (e) { /* sin rrhh_22: no hay histórico */ } }
         est.res = C.calcular({ periodo: est.mes, emp: est.emp, escCat: est.escCat, pagadoOC, pagadoHist });
       } catch (e) { msg('No pude cargar ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
