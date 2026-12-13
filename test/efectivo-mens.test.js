@@ -71,3 +71,14 @@ test('extras pendientes de autorización no suman; las autorizadas y pasadas sí
   assert.equal(mk('pendiente'), 0); assert.equal(mk('anulada'), 0);
   assert.ok(mk('autorizada') > 0); assert.equal(mk('pasada'), mk('autorizada'));
 });
+
+test('otros de Tango: comisiones y vacaciones se toman de lo liquidado; vacaciones no se duplican si hay novedades', () => {
+  const otros = E.otrosDeTango([{ legajo: 1, nro_concepto: 55050, importe: 700000.5 }, { legajo: 1, nro_concepto: 55051, importe: 500000 }, { legajo: 1, nro_concepto: 55000, importe: 999 }, { legajo: 2, nro_concepto: 55200, importe: 300000 }]);
+  assert.deepStrictEqual(otros.get(1), { 55050: 700000.5, 55051: 500000 });
+  const r = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [], otros, tango: null });
+  const f = r.filas.find(x => x.legajo === 1);
+  assert.equal(f.otros, 1200000.5); assert.equal(f.subtotal, f.copar + 1200000.5); assert.equal(f.total, E.redondear(f.subtotal));
+  const g = r.filas.find(x => x.legajo === 2); assert.equal(g.otros, 300000);
+  const r2_ = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [{ legajo: 2, fecha: '2026-11-05', tipo: 'vacaciones', cantidad: 1, estado: 'autorizada' }], otros, tango: null });
+  assert.equal(r2_.filas.find(x => x.legajo === 2).otros, 0);
+});
