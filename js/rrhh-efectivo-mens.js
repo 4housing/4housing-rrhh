@@ -18,6 +18,9 @@
   const ETQ = { extra50oc: 'hs extra', sabado: 'sáb', feriado: 'fer', vacaciones: 'vac' };
   const TIPOS_EF = ['extra50oc', 'sabado', 'feriado', 'vacaciones'];   // los conceptos de efectivo que se cargan en «Horas extra y feriados»
   const VAC_DIAS = 25;                                                   // vacaciones trabajadas: bruto de recibo ÷ 25 por día (como «Vacaciones Liquidadas M» de Tango; verificado con 1 caso, verificalo con RRHH)
+  // Conceptos que Tango liquida en efectivo y esta pantalla no calcula: se toman TAL CUAL LO LIQUIDÓ Tango cuando hay liquidación del mes («lo liquidado es lo que se pagó»).
+  // 55051 «Comisión Rental - Servicios» es también la comisión DTM (decisión de administración). Las vacaciones se toman de Tango solo si la persona no tiene vacaciones cargadas en las novedades (evita contarlas dos veces).
+  const OTROS_TANGO = { 55050: 'Comisión Rental - Alquiler', 55051: 'Comisión Rental - Servicios (DTM)', 55055: 'Comisión - Ventas', 55200: 'Vacaciones liquidadas' };
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -40,7 +43,7 @@
   const importeExtra = (tipo, base, cantidad, bruto) => (tipo === 'vacaciones' ? (num(bruto) > 0 ? r2(num(bruto) / VAC_DIAS * num(cantidad)) : 0) : (FACTOR[tipo] && base > 0 ? r2(base * FACTOR[tipo] * num(cantidad)) : 0));
 
   /**
-   * o: { periodo:'AAAA-MM', emp:[{legajo,nombre,activo,categoria}], escCat:[...], extras:[{legajo,fecha,tipo,cantidad,estado}],
+   * o: { periodo:'AAAA-MM', otros: Map(legajo → {nroConcepto: importe}) | null (comisiones y vacaciones tal cual las liquidó Tango; ver otrosDeTango), emp:[{legajo,nombre,activo,categoria}], escCat:[...], extras:[{legajo,fecha,tipo,cantidad,estado}],
    *      benef: Map(legajo → importe con signo, total de beneficios) | null, benefDet: Map(legajo → {idBeneficio: importe con signo}) | null (el detalle por beneficio, solo para mostrarlo), bonos: Map(legajo → bono de proyecto del mes) | null (lo calcula la solapa «Bonos de proyecto»), adelantos: Map(legajo → importe con signo) | null, tango: Map(legajo → total efectivo liquidado en Tango) | null }
    * → { filas:[{ legajo,nombre,categoria,escalaDesde,sueldo,copar,base,cant:{extra50oc,sabado,feriado},extras,benef,ben:{idBeneficio:importe},adelantos,subtotal,redondeo,total,tango,dif,estado }], totales, avisos }
    *   estado: 'ok' · 'dif' (distinto de Tango) · 'sinescala' (hay movimientos y no hay escala para su categoría) · 'sintango' (no hay liquidación de Tango del mes para comparar)
@@ -52,34 +55,43 @@
       if (!TIPOS_EF.includes(x.tipo) || x.estado === 'anulada' || x.estado === 'pendiente' || String(x.fecha || '').slice(0, 7) !== periodo) continue;
       const l = Number(x.legajo), c = ext.get(l) || { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 }; c[x.tipo] = r2(c[x.tipo] + num(x.cantidad)); ext.set(l, c);
     }
-    const bon = o.bonos || new Map(), ben = o.benef || new Map(), ade = o.adelantos || new Map(), tan = o.tango || null;
-    const mov = l => ext.has(l) || Math.abs(num(ben.get(l))) > 0.004 || Math.abs(num(bon.get(l))) > 0.004 || Math.abs(num(ade.get(l))) > 0.004 || (tan && Math.abs(num(tan.get(l))) > 0.004);
+    const otr = o.otros || new Map(), bon = o.bonos || new Map(), ben = o.benef || new Map(), ade = o.adelantos || new Map(), tan = o.tango || null;
+    const mov = l => ext.has(l) || Math.abs(num(ben.get(l))) > 0.004 || Math.abs(num(bon.get(l))) > 0.004 || Math.abs(num(ade.get(l))) > 0.004 || Math.abs(num(sumaOtros(otr.get(l)))) > 0.004 || (tan && Math.abs(num(tan.get(l))) > 0.004);
     const nombres = new Map(); for (const e of o.emp || []) nombres.set(Number(e.legajo), e);
     const legajos = new Set(); let sinEscalaConExtras = 0;
     for (const e of o.emp || []) { const l = Number(e.legajo), esc = vigente(o.escCat, e.categoria, periodo); if (esc || mov(l)) legajos.add(l); }
-    for (const l of [...ext.keys(), ...ben.keys(), ...bon.keys(), ...ade.keys(), ...(tan ? tan.keys() : [])]) if (mov(l)) legajos.add(Number(l));
+    for (const l of [...ext.keys(), ...otr.keys(), ...ben.keys(), ...bon.keys(), ...ade.keys(), ...(tan ? tan.keys() : [])]) if (mov(l)) legajos.add(Number(l));
     for (const l of [...legajos].sort((a, b) => a - b)) {
       const e = nombres.get(l) || { nombre: '', categoria: '', activo: true };
       const esc = vigente(o.escCat, e.categoria, periodo), sueldo = esc ? num(esc.sueldo_recibo) : 0, copar = esc ? num(esc.copar) : 0, bruto = r2(sueldo / NETO), base = r2(bruto + copar);
       if (e.activo === false && !mov(l)) continue;
       const cant = ext.get(l) || { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 };
       const extras = r2(TIPOS_EF.reduce((s, t) => s + importeExtra(t, base, cant[t], bruto), 0));
-      const benef = r2(num(ben.get(l))), bono = r2(num(bon.get(l))), adelantos = r2(num(ade.get(l))), subtotal = r2(copar + extras + benef + bono + adelantos), total = redondear(subtotal), redondeo = r2(total - subtotal);
+      const od = {}; for (const [k, v] of Object.entries(otr.get(l) || {})) if (!(Number(k) === 55200 && cant.vacaciones > 0) && Math.abs(num(v)) > 0.004) od[k] = r2(num(v));
+      const otros = r2(Object.values(od).reduce((a, b) => a + b, 0));
+      const benef = r2(num(ben.get(l))), bono = r2(num(bon.get(l))), adelantos = r2(num(ade.get(l))), subtotal = r2(copar + extras + otros + benef + bono + adelantos), total = redondear(subtotal), redondeo = r2(total - subtotal);
       const tango = tan ? (tan.has(l) ? r2(num(tan.get(l))) : 0) : null, dif = tango == null ? null : r2(total - tango);
       const tieneExtras = cant.extra50oc + cant.sabado + cant.feriado + cant.vacaciones > 0;
       let estado;
       if (!esc) { estado = 'sinescala'; if (tieneExtras) sinEscalaConExtras++; }
       else if (tango == null) estado = 'sintango'; else estado = Math.abs(dif) <= 0.5 ? 'ok' : 'dif';
-      filas.push({ legajo: l, nombre: e.nombre || '', categoria: e.categoria || '', escalaDesde: esc ? esc.periodo : null, sueldo, copar, bruto, base, cant, extras, benef, bono, ben: (o.benefDet && o.benefDet.get(l)) || {}, adelantos, subtotal, redondeo, total, tango, dif, estado });
+      filas.push({ legajo: l, nombre: e.nombre || '', categoria: e.categoria || '', escalaDesde: esc ? esc.periodo : null, sueldo, copar, bruto, base, cant, extras, otros, otrosDet: od, benef, bono, ben: (o.benefDet && o.benefDet.get(l)) || {}, adelantos, subtotal, redondeo, total, tango, dif, estado });
     }
-    const t = filas.reduce((s, f) => ({ copar: s.copar + f.copar, extras: s.extras + f.extras, benef: s.benef + f.benef, bono: s.bono + f.bono, adelantos: s.adelantos + f.adelantos, redondeo: s.redondeo + f.redondeo, total: s.total + f.total, tango: s.tango + (f.tango || 0) }), { copar: 0, extras: 0, benef: 0, bono: 0, adelantos: 0, redondeo: 0, total: 0, tango: 0 });
+    const t = filas.reduce((s, f) => ({ copar: s.copar + f.copar, extras: s.extras + f.extras, otros: s.otros + f.otros, benef: s.benef + f.benef, bono: s.bono + f.bono, adelantos: s.adelantos + f.adelantos, redondeo: s.redondeo + f.redondeo, total: s.total + f.total, tango: s.tango + (f.tango || 0) }), { copar: 0, extras: 0, otros: 0, benef: 0, bono: 0, adelantos: 0, redondeo: 0, total: 0, tango: 0 });
     const desf = filas.filter(f => f.escalaDesde && f.escalaDesde !== periodo).length;
     if (desf) avisos.push(desf + ' persona(s) con la escala de un mes anterior a ' + periodo + ' (todavía no hay escala de ese mes para su categoría).');
     if (sinEscalaConExtras) avisos.push(sinEscalaConExtras + ' persona(s) con extras y sin escala salarial: sus extras figuran en $ 0 hasta que tengan categoría de escala.');
     if (!tan) avisos.push('No hay liquidación de Tango de ' + periodo + ' para comparar: solo se muestra lo calculado acá.');
     return { filas, totales: Object.fromEntries(Object.entries(t).map(([k, v]) => [k, r2(v)])), avisos };
   }
+  function sumaOtros(m) { return m ? Object.values(m).reduce((a, b) => a + num(b), 0) : 0; }
+  /** De las filas de la liquidación de Tango (4H_OC) → Map(legajo → { nroConcepto: importe }) solo con los conceptos de OTROS_TANGO. */
+  function otrosDeTango(filas) {
+    const m = new Map();
+    for (const f of filas || []) { const n = Number(f.nro_concepto); if (!OTROS_TANGO[n]) continue; const l = Number(f.legajo), c = m.get(l) || {}; c[n] = r2((c[n] || 0) + num(f.importe)); m.set(l, c); }
+    return m;
+  }
   /** Texto corto de las cantidades de una persona (ej. «1,5 hs extra · 2 sáb»). */
   const detalleCant = c => TIPOS_EF.filter(t => c[t] > 0).map(t => String(c[t]).replace('.', ',') + ' ' + ETQ[t]).join(' · ');
-  return { NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, coparMes, redondear, importeExtra, calcular, detalleCant };
+  return { OTROS_TANGO, otrosDeTango, NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, coparMes, redondear, importeExtra, calcular, detalleCant };
 });
