@@ -24,3 +24,8 @@ test('con fotos de las solapas de efectivo: compara lo calculado por la app cont
   const nqn = r.controles.find(c => c.clave === 'app_nqn'); assert.equal(nqn.ok, false); assert.equal(nqn.pendiente, true); assert.equal(nqn.a, null);   // sin foto guardada: no se inventa
   assert.equal(r.grupos.find(g => g.clave === 'ope').efApp, 290);
 });
+test('excluir: los adelantos neutros (55041) no entran al efectivo Tango del grupo que los neutraliza', () => {
+  const f2 = filas.concat([{ empresa: '4H_OC', legajo: 2, nro_concepto: 55041, importe: -100 }]);
+  assert.equal(K.conciliar({ informeFilas, filas: f2, grupoDe, efHist: null }).grupos.find(g => g.clave === 'ope').efectivoTango, 200);
+  assert.equal(K.conciliar({ informeFilas, filas: f2, grupoDe, efHist: null, excluir: { ope: [55041] } }).grupos.find(g => g.clave === 'ope').efectivoTango, 300);
+});
