@@ -43,3 +43,10 @@ test('calcular: sin liquidación OC usa el efectivo histórico; sin ninguna fuen
   assert.equal(n.fuente, null); assert.deepEqual(n.filas.map(f => [f.legajo, f.copar, f.pagado, f.dif, f.estado]), [[901, 120000, null, null, 'sinfuente'], [902, 80000, null, null, 'sinfuente']]);
   assert.ok(n.avisos.some(a => /No hay pago/.test(a))); assert.equal(n.totales.copar, 200000);
 });
+
+test('calcular: con fecha de egreso se incluye hasta ese mes y después no aparece (salvo que se le haya pagado)', () => {
+  const emp = [{ legajo: 911, nombre: 'Prueba, A', activo: true, categoria: 'AAA', fechaEgreso: '2026-10-30' }, { legajo: 912, nombre: 'Prueba, B', activo: true, categoria: 'AAA', fechaEgreso: '2026-11-27' },
+    { legajo: 913, nombre: 'Prueba, C', activo: true, categoria: 'AAA', fechaEgreso: '2026-09-15' }];
+  const r = C.calcular({ periodo: '2026-11', emp, escCat: ESC, pagadoOC: new Map([[913, 50000]]), pagadoHist: null });
+  assert.deepStrictEqual(r.filas.map(f => f.legajo), [912, 913]);
+});
