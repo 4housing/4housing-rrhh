@@ -34,9 +34,15 @@
   function fijarTabla(main, top) {
     const wraps = [...main.querySelectorAll('.tblwrap:not(.chico)')], ultima = wraps[wraps.length - 1];
     if (!ultima) { main.querySelectorAll('.tabla-fija').forEach(c => { c.classList.remove('tabla-fija'); c.style.top = ''; }); return; }
-    const libre = root.innerHeight - top - 12;
     let cont = ultima.parentElement;   // el bloque que queda fijo: sube hasta uno que tenga algo después (notas), así tiene recorrido para quedarse fijo
     while (cont !== main && !cont.nextElementSibling && cont.parentElement && cont.parentElement !== main && !cont.parentElement.querySelector('.fija-arriba')) cont = cont.parentElement;
+    // Lo que viene DESPUÉS de la tabla (notas) empuja hacia arriba al bloque fijo cuando se llega al final de la página y le tapa los títulos detrás de las barras:
+    // se le descuenta esa altura (hasta un tope) a la tabla, así al llegar al final los títulos siguen a la vista.
+    let despues = 0;
+    for (let el = cont; el && el !== main; el = el.parentElement) for (let h = el.nextElementSibling; h; h = h.nextElementSibling) { const cs = root.getComputedStyle ? root.getComputedStyle(h) : null; despues += h.offsetHeight + (cs ? (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0) : 0); }
+    // y el aire que hay entre el final del bloque que contiene la tabla y el final de la página (relleno de la pantalla): también cuenta, porque al llegar abajo el bloque se apoya en el borde de su contenedor
+    let relleno = 0; try { const pr = cont.parentElement || main, de = root.document && root.document.documentElement; if (de) relleno = Math.max(0, de.scrollHeight - (pr.getBoundingClientRect().bottom + (root.scrollY || 0))); } catch (e) { relleno = 0; }
+    const libre = root.innerHeight - top - 12 - Math.min(despues, 200) - Math.min(relleno, 120) - 14;
     main.querySelectorAll('.tabla-fija').forEach(c => { if (c !== cont) { c.classList.remove('tabla-fija'); c.style.top = ''; } });
     if (libre < 240) { cont.classList.remove('tabla-fija'); cont.style.top = ''; ultima.style.maxHeight = ''; return; }
     cont.classList.add('tabla-fija'); cont.style.top = top + 'px'; ultima.style.maxHeight = libre + 'px';

@@ -59,25 +59,26 @@
       try {
         const filas = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', { periodo: est.periodo });
         const inf = Informe.construir({ filas, catalogo, empleados });
+        let fotos = null; try { const fr = await sb.from('rrhh_conciliacion_efectivo').select('grupo,total_app,total_tango,actualizado_en').eq('periodo', est.periodo); if (!fr.error) fotos = (fr.data || []).map(x => ({ grupo: x.grupo, totalApp: Number(x.total_app), totalTango: x.total_tango == null ? null : Number(x.total_tango), actualizadoEn: x.actualizado_en })); } catch (e) { fotos = null; }
         let efHist = null; try { const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,importe', { periodo: est.periodo }); if (h.length) efHist = h; } catch (e) { /* sin rrhh_22 */ }
         const r = await sb.from('rrhh_f931').select('*').eq('periodo', est.periodo); est.f931 = !r.error && r.data && r.data[0] ? r.data[0] : null;
-        est.filas = filas; est.inf = inf; est.efHist = efHist; est.hayOC = filas.some(f => f.empresa === '4H_OC');
+        est.filas = filas; est.inf = inf; est.efHist = efHist; est.fotos = fotos; est.hayOC = filas.some(f => f.empresa === '4H_OC');
       } catch (e) { $('cc-grupos').innerHTML = '<div class="empty">No pude cargar el mes: ' + esc(e.message) + '</div>'; return; }
       pintar();
     }
     const colN = (k, titulo, min, f) => ({ k, titulo, tipo: 'n', min: min || 92, fijo: true, texto: x => ars(f ? f(x) : x[k]), valor: x => (f ? f(x) : x[k]) || 0 });
     function pintar() {
-      est.res = K.conciliar({ informeFilas: est.inf.filas, filas: est.filas, grupoDe, efHist: est.efHist, tol: tol() });
+      est.res = K.conciliar({ informeFilas: est.inf.filas, filas: est.filas, grupoDe, efHist: est.efHist, fotos: est.fotos, tol: tol() });
       const r = est.res, filasG = r.grupos.concat([r.total]);
       $('cc-estado').innerHTML = (est.hayOC ? '' : '<div class="alertas"><div class="est av">Este mes no tiene liquidación OC de Tango cargada: el efectivo sale en 0 (ver el efectivo histórico, si está cargado).</div></div>');
       const cols = [{ k: 'etiqueta', titulo: 'Grupo', tipo: 'txt', cls: 'izq', sticky: true, fijo: true, min: 118, texto: f => f.etiqueta }, colN('personas', 'Pers.', 50), colN('costo4H', 'Recibo 4H\n(costo)', 100), colN('oc', 'Efectivo\ncosto OC', 100), colN('lineas', 'Aguin. y\nbajas', 84), colN('bono', 'Bono\nproyecto', 84), colN('cuesta', 'Cuesta\ntotal', 100),
-        colN('efectivoTango', 'Efectivo\nTango', 100), ...(r.total.efHist != null ? [colN('efHist', 'Efectivo\nhistórico', 100, f => f.efHist)] : [])];
+        colN('efectivoTango', 'Efectivo\nTango', 100), colN('efApp', 'Efectivo\napp', 100, f => f.efApp), ...(r.total.efHist != null ? [colN('efHist', 'Efectivo\nhistórico', 100, f => f.efHist)] : [])];
       const filasSinTotal = filasG.slice(0, -1);
       est.gridG = Tabla.crear({ el: $('cc-grupos'), id: 'conciliacion-grupos-v1', columnas: cols, esc, compacta: true, vacio: 'Sin datos en este mes.',
-        pie: rows => { const t = r.total; return cols.map(c => c.k === 'etiqueta' ? 'TOTAL' : c.k === 'personas' ? String(t.personas) : c.k === 'efHist' ? ars(t.efHist) : ars(t[c.k])); } });
+        pie: rows => { const t = r.total; return cols.map(c => c.k === 'etiqueta' ? 'TOTAL' : c.k === 'personas' ? String(t.personas) : c.k === 'efHist' ? ars(t.efHist) : c.k === 'efApp' ? ars(r.grupos.reduce((a, g) => a + (g.efApp || 0), 0)) : ars(t[c.k])); } });
       est.gridG.render(filasSinTotal);
       const colsC = [{ k: 'etiqueta', titulo: 'Control', tipo: 'txt', cls: 'izq', fijo: true, min: 330, texto: f => f.etiqueta, html: f => '<span title="' + esc(f.nota || '') + '">' + esc(f.etiqueta) + '</span>' }, colN('a', 'Uno', 100), colN('b', 'Otro', 100), colN('dif', 'Diferencia', 92),
-        { k: 'ok', titulo: 'Estado', tipo: 'txt', cls: 'izq', fijo: true, min: 84, texto: f => (f.ok ? 'Coincide' : 'Difiere'), html: f => (f.ok ? '<span class="est ok">✓ coincide</span>' : '<span class="est mal">✗ difiere</span>') }];
+        { k: 'ok', titulo: 'Estado', tipo: 'txt', cls: 'izq', fijo: true, min: 84, texto: f => (f.ok ? 'Coincide' : f.pendiente ? 'Sin dato' : 'Difiere'), html: f => (f.ok ? '<span class="est ok">✓ coincide</span>' : f.pendiente ? '<span class="est av">sin total guardado</span>' : '<span class="est mal">✗ difiere</span>') }];
       est.gridC = Tabla.crear({ el: $('cc-ctl'), id: 'conciliacion-ctl-v1', columnas: colsC, esc, compacta: true, vacio: 'Sin controles.' });
       est.gridC.render(r.controles);
       // F.931 contra el recibo (mismas líneas que la solapa anterior)
@@ -93,8 +94,8 @@
     }
     function exportar() {
       if (!est.res) return;
-      const r = est.res, aoa = [['Grupo', 'Personas', 'Recibo 4H (costo)', 'Efectivo costo OC', 'Aguinaldo y bajas', 'Bono proyecto', 'Cuesta total', 'Efectivo Tango', 'Efectivo histórico']];
-      for (const g of r.grupos.concat([r.total])) aoa.push([g.etiqueta, g.personas, g.costo4H, g.oc, g.lineas, g.bono, g.cuesta, g.efectivoTango, g.efHist == null ? '' : g.efHist]);
+      const r = est.res, aoa = [['Grupo', 'Personas', 'Recibo 4H (costo)', 'Efectivo costo OC', 'Aguinaldo y bajas', 'Bono proyecto', 'Cuesta total', 'Efectivo Tango', 'Efectivo app', 'Efectivo histórico']];
+      for (const g of r.grupos.concat([r.total])) aoa.push([g.etiqueta, g.personas, g.costo4H, g.oc, g.lineas, g.bono, g.cuesta, g.efectivoTango, g.efApp == null ? '' : g.efApp, g.efHist == null ? '' : g.efHist]);
       aoa.push([], ['Control', 'Uno', 'Otro', 'Diferencia', 'Estado']);
       for (const c of r.controles) aoa.push([c.etiqueta, c.a, c.b, c.dif, c.ok ? 'Coincide' : 'Difiere']);
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Conciliación'); XLSX.writeFile(wb, 'conciliacion_' + est.periodo + '.xlsx');

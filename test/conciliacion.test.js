@@ -17,3 +17,10 @@ test('persona sin grupo con efectivo: el control falla; histórico distinto de T
   assert.equal(r.controles.find(c => c.clave === 'ef_hist').ok, false);
   assert.equal(r.grupos.find(g => g.clave === '').efectivoTango, 50);
 });
+test('con fotos de las solapas de efectivo: compara lo calculado por la app contra el efectivo Tango del grupo', () => {
+  const r = K.conciliar({ informeFilas, filas, grupoDe, efHist: null, fotos: [{ grupo: 'mens', totalApp: 500, totalTango: 500 }, { grupo: 'ope', totalApp: 290, totalTango: 300 }] });
+  assert.equal(r.controles.find(c => c.clave === 'app_mens').ok, true);
+  assert.equal(r.controles.find(c => c.clave === 'app_ope').ok, false);
+  const nqn = r.controles.find(c => c.clave === 'app_nqn'); assert.equal(nqn.ok, false); assert.equal(nqn.pendiente, true); assert.equal(nqn.a, null);   // sin foto guardada: no se inventa
+  assert.equal(r.grupos.find(g => g.clave === 'ope').efApp, 290);
+});

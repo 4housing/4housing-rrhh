@@ -42,7 +42,7 @@
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
       } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); return; }
-      const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && l.tipo === 'resumen').map(l => l.periodo).sort();
+      const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && (l.tipo === 'liquidacion' || l.tipo === 'resumen')).map(l => l.periodo).sort();
       est.mes = conOC.length ? conOC[conOC.length - 1] : (meses().find(m => m <= mesHoy) || mesHoy);
       $('ca-mes').innerHTML = meses().map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join('');
       await cargarMes();
@@ -50,7 +50,7 @@
     async function cargarMes() {
       msg('Cargando ' + mmy(est.mes) + '…');
       try {
-        const hayOC = est.lotes.some(l => l.periodo === est.mes && l.empresa === '4H_OC' && l.tipo === 'resumen');
+        const hayOC = est.lotes.some(l => l.periodo === est.mes && l.empresa === '4H_OC' && (l.tipo === 'liquidacion' || l.tipo === 'resumen'));
         let pagadoOC = null, pagadoHist = null;
         if (hayOC) pagadoOC = C.pagadoDeLiquidacion(await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC', nro_concepto: C.CONCEPTO_COPAR_ADM }));
         else { try { const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,grupo,importe', ['legajo'], { periodo: est.mes, grupo: 'adm' }); if (h.length) pagadoHist = C.pagadoDeHistorico(h); } catch (e) { /* sin rrhh_22: no hay histórico */ } }
