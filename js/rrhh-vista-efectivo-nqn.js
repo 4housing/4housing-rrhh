@@ -57,6 +57,7 @@
     function recalcular() {
       const r = N.armar({ personas: est.nqn.map(e => ({ legajo: e.legajo, nombre: e.nombre })), jornal: est.jornal, filas: est.liq, nov: est.nov, fijos: est.fijos });
       est.filas = r.filas;
+      if (PERM.editar.has('costos') && root.RRHHConciliacion && r.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'nqn', personas: r.filas.length, totalApp: r.filas.reduce((a, f) => a + (Number(f.aPagar) || 0), 0), totalTango: r.hayLiquidacion ? r.filas.reduce((a, f) => a + (Number(f.tTotal) || 0), 0) : null });
       $('nq-info').innerHTML = (est.jornal == null ? '<span style="color:#a15c00">⚠ El mes no tiene jornal en Escalas › Escala Neuquén (las personas sin jornal propio no se calculan).</span>' : 'Jornal de la escala de ' + mmy(est.mes) + ': <b>$ ' + ars(est.jornal) + '</b> por día') + (r.hayLiquidacion ? '' : ' · <span style="color:#a15c00">no hay liquidación de efectivo (4H_OC) importada de este mes</span>');
       pintar(); pintarVals();
     }

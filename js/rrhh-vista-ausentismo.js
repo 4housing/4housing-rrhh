@@ -385,7 +385,7 @@
       try {
         const l = await sb.from('rrhh_lotes').select('periodo,tipo').eq('empresa', '4H').limit(1000);
         if (l.error) throw new Error(l.error.message);
-        const mesesNov = new Set((l.data || []).filter(x => x.tipo === 'novedades').map(x => x.periodo)), mesesLiq = new Set((l.data || []).filter(x => x.tipo === 'resumen').map(x => x.periodo));
+        const mesesNov = new Set((l.data || []).filter(x => x.tipo === 'novedades').map(x => x.periodo)), mesesLiq = new Set((l.data || []).filter(x => (x.tipo === 'liquidacion' || x.tipo === 'resumen')).map(x => x.periodo));
         const movs = mesesNov.size ? A.novedadesDeBase(await traerPaginas('rrhh_novedades', 'fecha,legajo,cod_novedad,cantidad', q => q.eq('empresa', '4H').in('periodo', [...mesesNov])), mesesNov) : [];
         // operarios: con horas de jornal (en la base o en el Excel) o jornalizados en el padrón; solo de ellos se trae el liquidado (el resto no se usa)
         const ops = new Set(movs.concat(est.movs).filter(m => m.codigo === A.COD_TRAB).map(m => m.legajo)); est.padron.forEach((e, lg) => { if (e.tipo_pago === 'jornalizado') ops.add(lg); });

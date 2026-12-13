@@ -67,7 +67,7 @@
         est.cierres = null; try { const c = await sb.from('rrhh_liquidacion_cierre').select('periodo,cerrado_en'); if (!c.error) est.cierres = new Map((c.data || []).map(x => [x.periodo, x.cerrado_en])); } catch (e) { est.cierres = null; }
         est.coparDatos = { base: await traerTodo(sb, 'rrhh_copar_base', '*', ['mes', 'proyecto', 'concepto']).catch(() => []), meses: await traerTodo(sb, 'rrhh_copar_mes', '*', ['mes']).catch(() => []), coef: await traerTodo(sb, 'rrhh_copar_coef', '*', ['categoria']).catch(() => []), cats: PE ? await PE.cargarCategorias(sb) : { catalogo: [], mix: [] } };
       } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); return; }
-      const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && l.tipo === 'resumen').map(l => l.periodo).sort();
+      const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && (l.tipo === 'liquidacion' || l.tipo === 'resumen')).map(l => l.periodo).sort();
       est.mes = conOC.length ? conOC[conOC.length - 1] : mesHoy; pintarMeses(); await cargarMes();
     }
     async function cargarMes() {
@@ -122,6 +122,7 @@
         est.res = O.calcular({ periodo: est.mes, emp: emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, categoria: catValor(e, est.esc), activo: e.activo })), esc: est.esc, copar, dias, horas, medio: new Set(emp.filter(e => e.medio_jornal).map(e => Number(e.legajo))), benef, benefDet, bonos: soloSet(bonos), adelantos: soloSet(adel), tango });
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
         est.res.avisos = avisos.concat(est.res.avisos);
+        if (PERM.editar.has('costos') && root.RRHHConciliacion && est.res.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'ope', personas: est.res.filas.length, totalApp: est.res.totales.total, totalTango: est.res.filas.some(f => f.tango != null) ? est.res.totales.tango : null });
         // dias/horas llegan como { sabado, feriado } y Map(horas) → el cálculo los lee con esos nombres
       } catch (e) { msg('No pude calcular ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
       pintar();

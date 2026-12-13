@@ -2,7 +2,7 @@
    RRHH · «Conciliación del mes»: que el costo cierre entre lo que se liquidó en el recibo (F.931) y el efectivo de cada grupo
    (mensualizados, operarios, Neuquén). Lógica pura, sin DOM (test/conciliacion.test.js). Solo usa legajos e importes.
    o: { informeFilas:[{legajo,costo4H,oc,aguinaldo,bajas,bono,cuestaTotal}], filas:[{empresa,legajo,nro_concepto,importe}] (liquidación del mes),
-        grupoDe: legajo → 'mens'|'ope'|'nqn'|'' , efHist:[{legajo,importe}] | null (efectivo histórico cargado del mes), tol }
+        grupoDe: legajo → 'mens'|'ope'|'nqn'|'' , fotos:[{grupo,totalApp,totalTango,actualizadoEn}] | null (lo guardado por las solapas de efectivo), efHist:[{legajo,importe}] | null (efectivo histórico cargado del mes), tol }
    → { grupos:[{clave,etiqueta,personas,costo4H,oc,lineas,bono,cuesta,efectivoTango,efHist}], total, controles:[{clave,etiqueta,a,b,dif,ok,nota}] }
    «Efectivo Tango» = lo que Tango liquidó en 4H_OC con concepto 55000–59999 y el redondeo 99999 (lo mismo contra lo que comparan las solapas de efectivo).
    ========================================================================== */
@@ -39,7 +39,18 @@
     const cuestaInf = r2((o.informeFilas || []).reduce((s, f) => s + num(f.cuestaTotal), 0));
     controles.push(ctl('cuesta', 'Costo total = recibo 4H + efectivo de los grupos (+ líneas propias y bono)', total.costo4H + total.oc + total.lineas + total.bono, cuestaInf, 'Suma de los grupos contra el total de «Costo por empleado».'));
     if (o.efHist) controles.push(ctl('ef_hist', 'Efectivo liquidado por Tango = efectivo histórico cargado', total.efectivoTango, total.efHist, 'Solo hay histórico en los meses importados desde las hojas Admin / Ope / Gcia.'));
-    return { grupos, total, controles, ok: controles.every(c => c.ok) };
+    const ETQ = { mens: 'mensualizados', ope: 'operarios', nqn: 'Neuquén' };
+    for (const g of grupos) {
+      const ft = (o.fotos || []).find(x => x.grupo === g.clave); if (!ETQ[g.clave]) continue;
+      g.efApp = ft ? r2(num(ft.totalApp)) : null; g.efAppFecha = ft ? ft.actualizadoEn || null : null;
+      if (ft) controles.push(ctl('app_' + g.clave, 'Efectivo ' + ETQ[g.clave] + ': calculado por la app = lo que liquidó Tango', g.efApp, g.efectivoTango, 'Total «a pagar» de la solapa (guardado al calcularla' + (ft.actualizadoEn ? ' el ' + String(ft.actualizadoEn).slice(0, 10) : '') + ') contra el efectivo Tango del grupo.'));
+      else if (g.personas) controles.push({ clave: 'app_' + g.clave, etiqueta: 'Efectivo ' + ETQ[g.clave] + ': calculado por la app = lo que liquidó Tango', a: null, b: g.efectivoTango, dif: null, ok: false, pendiente: true, nota: 'Todavía no hay total guardado: abrí la solapa de efectivo de ' + ETQ[g.clave] + ' de este mes (hace falta el SQL 79).' });
+    }
+    return { grupos, total, controles, ok: controles.every(c => c.ok || c.pendiente) };
   }
-  return { GRUPOS, conciliar };
+  /** Guarda (si se puede) el total del grupo calculado por una solapa de efectivo: { periodo, grupo:'mens'|'ope'|'nqn', personas, totalApp, totalTango|null }. Nunca rompe la pantalla: si falta la tabla (SQL 79) o el permiso, no hace nada. */
+  async function guardarFoto(sb, f) {
+    try { if (!sb || !f || !f.periodo) return false; const { error } = await sb.from('rrhh_conciliacion_efectivo').upsert({ periodo: f.periodo, grupo: f.grupo, personas: f.personas || 0, total_app: r2(num(f.totalApp)), total_tango: f.totalTango == null ? null : r2(num(f.totalTango)), actualizado_en: new Date().toISOString() }, { onConflict: 'periodo,grupo' }); return !error; } catch (e) { return false; }
+  }
+  return { GRUPOS, conciliar, guardarFoto };
 });

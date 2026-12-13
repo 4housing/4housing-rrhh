@@ -63,7 +63,7 @@
         const x = await sb.rpc('rrhh_extra_listar', { p_dias: 400 });
         if (x.error) { est.extras = []; est.extrasError = x.error.message; } else { est.extras = x.data || []; est.extrasError = ''; }
       } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql y sql/rrhh_54_extras_mensualizados.sql?)', 'mal'); return; }
-      const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && l.tipo === 'resumen').map(l => l.periodo).sort();
+      const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && (l.tipo === 'liquidacion' || l.tipo === 'resumen')).map(l => l.periodo).sort();
       est.mes = (conOC.length ? conOC[conOC.length - 1] : meses().find(m => m <= mesHoy)) || mesHoy;
       pintarMeses();
       await cargarMes();
@@ -91,7 +91,7 @@
       const avisos = [];
       try {
         let tango = null, otros = null;
-        if (est.lotes.some(l => l.periodo === est.mes && l.empresa === '4H_OC' && l.tipo === 'resumen')) {
+        if (est.lotes.some(l => l.periodo === est.mes && l.empresa === '4H_OC' && (l.tipo === 'liquidacion' || l.tipo === 'resumen'))) {
           tango = new Map();
           const filasT = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC' });
           otros = E.otrosDeTango(filasT);
@@ -118,6 +118,7 @@
         const pendExtras = extras.filter(x => x.estado === 'pendiente' && String(x.fecha).slice(0, 7) === est.mes).length;
         if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
         est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, otros, benef, benefDet, bonos, adelantos: adel, tango });
+        if (PERM.editar.has('costos') && root.RRHHConciliacion && est.res.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'mens', personas: est.res.filas.length, totalApp: est.res.totales.total, totalTango: est.res.filas.some(f => f.tango != null) ? est.res.totales.tango : null });
         est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
         const conOtros = est.res.filas.filter(f => Math.abs(f.otros) > 0.004);
