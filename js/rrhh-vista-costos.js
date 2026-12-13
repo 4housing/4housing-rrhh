@@ -23,17 +23,23 @@
 
   // Columnas de la tabla: [clave, título, grupo, formato]
   const COLS = [
-    ['legajo', 'Legajo', '', 'txt'], ['nombre', 'Empleado', '', 'txt'], ['departamento', 'Departamento', '', 'txt'],
-    ['neto4H', 'Neto', '4H · recibo', 'n'], ['cargas', 'Cargas', '4H · recibo', 'n'], ['costo4H', 'Costo 4H', '4H · recibo', 'n'],
-    ['oc', 'OC (costo)', '4H OC', 'n'],
-    ['aguinaldo', 'Aguinaldo', 'Líneas propias', 'n'], ['bajas', 'Bajas', 'Líneas propias', 'n'],
-    ['bono', 'Bono proyecto', 'Bono', 'n'],
-    ['cuestaSinBono', 'Cuesta sin bono', 'Cuánto cuesta', 'n'], ['cuestaTotal', 'Cuesta total', 'Cuánto cuesta', 'n'],
-    ['cobra', 'Cobra en el bolsillo', 'Cuánto cobra', 'n'],
-    ['costoExcel', 'Costo total Excel', 'Como el Excel', 'n'],
-    ['pctCcssCosto', '% CCSS', 'Cargas', 'p'], ['pctCcssNeto', '% s/neto', 'Cargas', 'p'], ['pctCcssCobrado', '% s/cobrado', 'Cargas', 'p'],
-    ['horasPagas', 'Horas pagas', 'Horas', 'h'], ['valorHoraTrabajada', '$/hora trabajada', 'Horas', 'n'],
+    ['legajo', 'Leg.', '', 'txt'], ['nombre', 'Persona', '', 'txt'], ['departamento', 'Depto.', '', 'txt'],
+    ['neto4H', 'Neto', '4H · recibo', 'n'], ['cargas', 'Cargas', '4H · recibo', 'n'], ['costo4H', 'Costo\n4H', '4H · recibo', 'n'],
+    ['oc', 'OC\n(costo)', '4H OC', 'n'],
+    ['aguinaldo', 'Agui-\nnaldo', 'Líneas propias', 'n'], ['bajas', 'Bajas', 'Líneas propias', 'n'],
+    ['bono', 'Bono\nproy.', 'Bono', 'n'],
+    ['cuestaSinBono', 'Cuesta\nsin bono', 'Cuánto cuesta', 'n'], ['cuestaTotal', 'Cuesta\ntotal', 'Cuánto cuesta', 'n'],
+    ['cobra', 'Cobra\nbolsillo', 'Cuánto cobra', 'n'],
+    ['costoExcel', 'Costo\nExcel', 'Como el Excel', 'n'],
+    ['pctCcssCosto', '% CCSS', 'Cargas', 'p'], ['pctCcssNeto', '% s/\nneto', 'Cargas', 'p'], ['pctCcssCobrado', '% s/\ncobrado', 'Cargas', 'p'],
+    ['horasPagas', 'Hs\npagas', 'Horas', 'h'], ['valorHoraTrabajada', '$/hora\ntrab.', 'Horas', 'n'],
   ];
+  const TIT_EXCEL = { legajo: 'Legajo', nombre: 'Empleado', departamento: 'Departamento' };           // en el Excel van los títulos completos
+  const tituloExcel = c => TIT_EXCEL[c[0]] || String(c[1]).replace(/-\n/g, '').replace(/\n/g, ' ');
+  // «Apellido, Car.» (apellido + 3 letras del nombre); el nombre completo queda en el cursor
+  const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
+  // «GERENCIA COMPRAS Y LOGISTICA» → «Compras y logist.»; el nombre completo queda en el cursor
+  const deptoCorto = d => { let t = String(d || '').replace(/^GERENCIA\s+/i, '').trim().toLowerCase(); if (!t) return ''; t = t.charAt(0).toUpperCase() + t.slice(1); return t.length > 15 ? t.slice(0, 14).trim() + '.' : t; };
 
   // Orden estable para paginar: no todas las tablas tienen columna «id» (rrhh_conceptos usa nro_concepto+empresa, rrhh_empleados usa legajo)
   const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'], rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_efectivo_hist: ['periodo', 'legajo', 'grupo'] };
@@ -128,15 +134,19 @@
     // Tabla estándar (ordenar, filtrar con selección múltiple, ajustar anchos): ver rrhh-tabla.js
     const columnas = COLS.map(([k, tit, grupo, tipo]) => {
       const c = { k, titulo: tit, grupo, tipo };
-      if (k === 'legajo') { c.sticky = true; c.cls = 'izq'; c.min = 70; }
-      else if (k === 'nombre') { c.sticky = true; c.cls = 'izq'; c.min = 190; c.texto = f => (f.nombre == null ? '(sin padrón)' : f.nombre); c.valor = c.texto; }
+      c.fijo = true; c.min = 70;
+      if (k === 'legajo') { c.sticky = true; c.cls = 'izq'; c.min = 46; }
+      else if (k === 'nombre') { c.sticky = true; c.cls = 'izq'; c.min = 118; c.texto = f => (f.nombre == null ? '(sin padrón)' : corto(f.nombre)); c.html = f => '<span title="' + esc(f.nombre == null ? 'sin padrón' : f.nombre) + '">' + esc(f.nombre == null ? '(sin padrón)' : corto(f.nombre)) + '</span>'; c.valor = f => (f.nombre == null ? '(sin padrón)' : f.nombre); }
+      else if (k === 'departamento') { c.cls = 'izq'; c.min = 96; c.texto = f => deptoCorto(f.departamento); c.html = f => '<span title="' + esc(f.departamento || '') + '">' + esc(deptoCorto(f.departamento)) + '</span>'; c.valor = f => f.departamento || ''; }
       else if (tipo === 'txt') c.cls = 'izq';
+      else if (tipo === 'p') c.min = 58;
+      else if (k === 'horasPagas') c.min = 56;
       if (tipo === 'p') c.texto = f => pct(f[k]);
       else if (tipo === 'n' || tipo === 'h') c.texto = f => num(f[k], false);
       return c;
     });
     const grid = Tabla.crear({
-      el: $('cs-tabla'), id: 'costos', columnas, esc, filaAttrs: f => 'data-legajo="' + f.legajo + '"',
+      el: $('cs-tabla'), id: 'costos-v2', compacta: true, columnas, esc, filaAttrs: f => 'data-legajo="' + f.legajo + '"',
       pie: rows => { const tot = Informe.totalizar(rows); return COLS.map(c => {
         if (c[0] === 'legajo') return '';
         if (c[0] === 'nombre') return 'TOTAL · ' + tot.personas + ' persona' + (tot.personas === 1 ? '' : 's');
@@ -180,7 +190,7 @@
 
     function exportar() {
       const rows = grid.filtradas(), tot = Informe.totalizar(rows);      // respeta los filtros y el orden de la tabla
-      const aoa = [COLS.map(c => (c[2] ? c[2] + ' · ' : '') + c[1])];
+      const aoa = [COLS.map(c => (c[2] ? c[2] + ' · ' : '') + tituloExcel(c))];
       rows.forEach(f => aoa.push(COLS.map(c => (f[c[0]] == null ? '' : f[c[0]]))));
       aoa.push(COLS.map((c, i) => (i === 1 ? 'TOTAL' : c[3] === 'txt' || c[0] === 'valorHoraTrabajada' ? '' : (tot[c[0]] == null ? '' : tot[c[0]]))));
       const wb = XLSX.utils.book_new();
