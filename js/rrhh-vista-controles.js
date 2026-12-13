@@ -113,7 +113,7 @@
       $('ct-tabla').innerHTML = '<div class="tblwrap chico"><table class="tbl"><thead><tr><th class="izq">Concepto</th><th>Liquidación</th><th>F.931</th><th>Diferencia</th><th>Estado</th></tr></thead><tbody>'
         + r.lineas.map(fila).join('') + filaEmp + '</tbody></table></div>'
         + (r.sinCatalogar.length ? '<div class="est mal">Hay conceptos sin catalogar (' + esc(r.sinCatalogar.join(', ')) + '): las sumas de la liquidación pueden estar incompletas.</div>' : '')
-        + '<p class="nota">Diferencia = liquidación − F.931. Las líneas informativas no bloquean el control. «Aportes» son las retenciones al empleado, no costo de la empresa.</p>';
+        + '<p class="nota">Diferencia = liquidación − F.931. Las líneas informativas no bloquean el control. «Aportes» son las retenciones al empleado, no costo de la empresa. «Remuneraciones topeadas» es una estimación: resta a los haberes lo que cada legajo supera el tope de jubilación (retención de jubilación ÷ 11 %); explica la diferencia de Remuneraciones si el F.931 trae la remuneración ya topeada.</p>';
       const v = $('ct-veredicto');
       if (faltan.length) { v.className = 'est av'; v.textContent = 'Falta cargar: ' + faltan.join(', '); }
       else if (r.ok) { v.className = 'est ok'; v.textContent = 'Sin diferencias (tolerancia $ ' + fmt(tolerancia()) + ')'; }
