@@ -281,6 +281,8 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-control-novedades.js"></script>
 <script src="js/rrhh-control-fichadas.js"></script>
 <script src="js/rrhh-vista-controles.js"></script>
+<script src="js/rrhh-conciliacion.js"></script>
+<script src="js/rrhh-vista-conciliacion.js"></script>
 <script src="js/rrhh-asientos.js"></script>
 <script src="js/rrhh-vista-asientos.js"></script>
 <script src="js/rrhh-fichadas.js"></script>
@@ -422,7 +424,7 @@ const VISTAS = {
   previsiones: () => RRHHVistaPrevisiones.montar({ sb, $main, esc, PERM, XLSX, Previsiones: RRHHPrevisiones, Tabla: RRHHTabla, titulo }),
   prestamos: () => RRHHVistaPrestamosHub.montar({ Ade: RRHHAdelantosCopar, sb, $main, esc, PERM, XLSX, Prestamos: RRHHPrestamos, Pre: RRHHPrestamosEfvo, Tabla: RRHHTabla, titulo }),
   ausentismo: () => RRHHVistaAusentismo.montar({ sb, $main, esc, PERM, XLSX, Ausentismo: RRHHAusentismo, Tabla: RRHHTabla, titulo }),
-  controles: () => RRHHVistaControles.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, Control: RRHHControlNovedades, Calc: RRHHCalculo, F931Pdf: RRHHF931Pdf, cargarPdfJs, titulo }),
+  controles: () => RRHHVistaConciliacion.conSolapas({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, Calc: RRHHCalculo, Informe: RRHHInformeCosto, Persona: RRHHPersona, Conc: RRHHConciliacion, titulo }, c => RRHHVistaControles.montar({ ...c, Control: RRHHControlNovedades, F931Pdf: RRHHF931Pdf, cargarPdfJs })),
 };
 
 // Lector de PDF (pdf.js): se carga solo cuando se sube un F.931, para no pesar en el resto de la app.
