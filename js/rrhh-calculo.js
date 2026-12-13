@@ -219,6 +219,9 @@
     // para ayudar a explicar la diferencia de contribuciones S.S. con el contador.
     { clave: 'aportes_ss', etiqueta: 'Aportes S.S. (retenciones: jubilación + Ley 19.032)', conceptos: [20000, 20010], signo: -1, informativo: true },
     { clave: 'aportes_os', etiqueta: 'Aportes O.S. (retención 3%)', conceptos: [20030], signo: -1, informativo: true },
+    // Referencia: el F.931 (Rem. 1) trae la remuneración imponible ya topeada. Se estima restando a los haberes de cada legajo lo que
+    // supera su base de jubilación (retención 20000 ÷ 11 %). Los legajos sin retención de jubilación (p. ej. socios) no se topean.
+    { clave: 'rem_topeada', ref: 'remuneracion_1', etiqueta: 'Remuneraciones topeadas (referencia)', topeada: true, informativo: true },
     { clave: 'contrib_ss_sin_anssal', ref: 'contrib_ss', etiqueta: 'Contribuciones S.S. sin ANSSAL (referencia)', conceptos: [80000, 80010, 80020, 80030], informativo: true },
   ];
 
@@ -233,7 +236,20 @@
     const filas = (filas4H || []).filter(f => f.empresa === '4H');
     const lineas = o.mapa.map(m => {
       let suma = 0;
-      for (const f of filas) {
+      if (m.topeada) {
+        const hab = new Map(), ret = new Map();
+        for (const f of filas) {
+          const c = cat.get(f.nro_concepto + '|4H');
+          if (c && c.grupo_sistema === 'Haberes') hab.set(f.legajo, (hab.get(f.legajo) || 0) + cents(f.importe));
+          if (Number(f.nro_concepto) === 20000) ret.set(f.legajo, (ret.get(f.legajo) || 0) - cents(f.importe));
+        }
+        for (const [leg, h] of hab) {
+          const r = ret.get(leg) || 0;
+          const base = r > 0 ? Math.round(r / 0.11) : null;
+          suma += (base != null && h - base > 100) ? base : h;      // solo se topea si el exceso es de más de $ 1 (redondeos)
+        }
+      }
+      else for (const f of filas) {
         if (m.grupo) {
           const c = cat.get(f.nro_concepto + '|4H');
           if (c && c.grupo_sistema === m.grupo) suma += cents(f.importe);
