@@ -210,7 +210,8 @@
    * ESTOY SUPONIENDO que ANSSAL (80040) va en el bloque de contribuciones S.S.
    */
   const MAPA_F931 = [
-    { clave: 'remuneracion_1', etiqueta: 'Remuneraciones (Haberes)', grupo: 'Haberes' },
+    // Se compara contra «Suma de Rem. 2» del F.931 (remuneración sin tope); si ese mes no la tiene cargada, contra «Rem. 1» (la imponible, con tope).
+    { clave: 'remuneracion_1', etiqueta: 'Remuneraciones (Haberes)', grupo: 'Haberes', ref2: 'remuneracion_2' },
     { clave: 'contrib_os', etiqueta: 'Contribuciones O.S.', conceptos: [80050] },
     { clave: 'scvo', etiqueta: 'Seguro de vida obligatorio', conceptos: [80200] },
     { clave: 'lrt', etiqueta: 'ART / LRT', conceptos: [80100] },
@@ -227,7 +228,7 @@
 
   /**
    * §7.5 y §7.6. filas: TODAS las filas 4H del mes (no solo operarios).
-   * f931: {remuneracion_1, contrib_ss, contrib_os, lrt, scvo, empleados}
+   * f931: {remuneracion_1, remuneracion_2 (opcional), contrib_ss, contrib_os, lrt, scvo, empleados}
    * tolerancia: en pesos, configurable. El default (1) es una suposición mía.
    */
   function controlF931(filas4H, catalogo, f931, opciones) {
@@ -256,9 +257,10 @@
         } else if (m.conceptos.includes(Number(f.nro_concepto))) suma += cents(f.importe);   // en la base el nro es texto
       }
       const liq = pesos(suma * (m.signo || 1));
-      const ref = Number(f931[m.ref || m.clave]);
+      const conRem2 = m.ref2 && f931[m.ref2] != null && Number.isFinite(Number(f931[m.ref2]));
+      const ref = Number(f931[conRem2 ? m.ref2 : (m.ref || m.clave)]);
       const dif = r2(liq - ref);
-      return { clave: m.clave, etiqueta: m.etiqueta, liquidacion: liq, f931: ref, diferencia: dif, informativo: !!m.informativo,
+      return { clave: m.clave, etiqueta: m.etiqueta, contra: m.ref2 ? (conRem2 ? 'Rem. 2' : 'Rem. 1') : undefined, liquidacion: liq, f931: ref, diferencia: dif, informativo: !!m.informativo,
                ok: Number.isFinite(ref) && Math.abs(dif) <= o.tolerancia };
     });
     const legs = new Set(filas.map(f => f.legajo)).size;

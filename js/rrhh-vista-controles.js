@@ -15,7 +15,7 @@
   const nombreMes = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? MESES[+m[2] - 1] + ' ' + m[1] : (p || ''); };
 
   const CAMPOS = [
-    ['rem1', 'Suma de Rem. 1'], ['contrib_ss', 'Contribuciones S.S.'], ['contrib_os', 'Contribuciones O.S.'], ['lrt', 'L.R.T. total'],
+    ['rem1', 'Suma de Rem. 1'], ['rem2', 'Suma de Rem. 2'], ['contrib_ss', 'Contribuciones S.S.'], ['contrib_os', 'Contribuciones O.S.'], ['lrt', 'L.R.T. total'],
     ['scvo', 'Seguro colectivo de vida (SCVO)'], ['aportes_ss', 'Aportes S.S.'], ['aportes_os', 'Aportes O.S.'], ['empleados', 'Empleados en nómina'],
   ];
 
@@ -96,7 +96,7 @@
 
     function f931ParaControl() {
       const v = est.valores;
-      return { remuneracion_1: v.rem1 == null ? NaN : v.rem1, contrib_ss: v.contrib_ss == null ? NaN : v.contrib_ss, contrib_os: v.contrib_os == null ? NaN : v.contrib_os,
+      return { remuneracion_1: v.rem1 == null ? NaN : v.rem1, remuneracion_2: v.rem2 == null ? NaN : v.rem2, contrib_ss: v.contrib_ss == null ? NaN : v.contrib_ss, contrib_os: v.contrib_os == null ? NaN : v.contrib_os,
                lrt: v.lrt == null ? NaN : v.lrt, scvo: v.scvo == null ? NaN : v.scvo, aportes_ss: v.aportes_ss == null ? NaN : v.aportes_ss,
                aportes_os: v.aportes_os == null ? NaN : v.aportes_os, empleados: v.empleados };
     }
@@ -104,7 +104,7 @@
     function pintarControl() {
       const faltan = CAMPOS.filter(([k]) => est.valores[k] == null).map(([, t]) => t);
       const r = Calc.controlF931(est.filas, catalogo, f931ParaControl(), { tolerancia: tolerancia() });
-      const fila = l => '<tr class="' + (l.informativo ? 'inf' : '') + '"><td class="izq">' + esc(l.etiqueta) + (l.informativo ? ' <i>(informativa)</i>' : '') + '</td><td>' + fmt(l.liquidacion) + '</td><td>' + fmt(l.f931)
+      const fila = l => '<tr class="' + (l.informativo ? 'inf' : '') + '"><td class="izq">' + esc(l.etiqueta) + (l.contra ? ' <i>(contra ' + l.contra + ')</i>' : '') + (l.informativo ? ' <i>(informativa)</i>' : '') + '</td><td>' + fmt(l.liquidacion) + '</td><td>' + fmt(l.f931)
         + '</td><td class="' + (Number.isFinite(l.f931) && !l.ok && !l.informativo ? 'neg' : '') + '">' + (Number.isFinite(l.f931) ? fmt(l.diferencia) : '—') + '</td><td>'
         + (!Number.isFinite(l.f931) ? '—' : l.ok ? '<span class="est ok">✓ coincide</span>' : l.informativo ? '<span class="est">diferencia</span>' : '<span class="est mal">✗ difiere</span>') + '</td></tr>';
       const e = r.empleados;
@@ -158,11 +158,16 @@
     async function guardar() {
       const $g = $('ct-guardado'); $g.className = 'est'; $g.textContent = 'Guardando…';
       const v = est.valores;
-      const falta = CAMPOS.filter(([k]) => v[k] == null).map(([, t]) => t);
+      const falta = CAMPOS.filter(([k]) => k !== 'rem2' && v[k] == null).map(([, t]) => t);      // Rem. 2 es opcional (meses anteriores no la tienen)
       if (falta.length) { $g.className = 'est mal'; $g.textContent = 'Faltan valores: ' + falta.join(', ') + '.'; return; }
       if (est.pdf && est.pdf.periodo && est.pdf.periodo !== est.periodo) { $g.className = 'est mal'; $g.textContent = 'El PDF leído es de otro período.'; return; }
       const fila = { periodo: est.periodo }; for (const [k] of CAMPOS) fila[k] = v[k];
-      const { error } = await sb.from('rrhh_f931').upsert(fila, { onConflict: 'periodo' });
+      let { error } = await sb.from('rrhh_f931').upsert(fila, { onConflict: 'periodo' });
+      if (error && /rem2/i.test(error.message || '')) {          // falta correr el SQL 77: se guarda sin Rem. 2 y se avisa
+        const sin = Object.assign({}, fila); delete sin.rem2;
+        ({ error } = await sb.from('rrhh_f931').upsert(sin, { onConflict: 'periodo' }));
+        if (!error) { est.guardado = fila; pintarEstado(); $g.className = 'est av'; $g.textContent = 'F.931 guardado SIN Rem. 2: falta correr el SQL 77 (rrhh_77_f931_rem2.sql).'; return; }
+      }
       if (error) { $g.className = 'est mal'; $g.textContent = 'No se guardó: ' + error.message; return; }
       est.guardado = fila; pintarEstado(); $g.className = 'est ok'; $g.textContent = '✓ F.931 guardado.';
     }
