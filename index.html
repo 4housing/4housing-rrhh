@@ -253,6 +253,8 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-costo-concepto.js"></script>
 <script src="js/rrhh-vista-costo-concepto.js"></script>
 <script src="js/rrhh-bonos.js"></script>
+<script src="js/rrhh-bonos-pedidos.js"></script>
+<script src="js/rrhh-vista-bonos-pedidos.js"></script>
 <script src="js/rrhh-vista-bonos.js"></script>
 <script src="js/rrhh-bono-proyecto.js"></script>
 <script src="js/rrhh-escalas-historicas.js"></script>
@@ -369,10 +371,10 @@ function vistaSinSector(perfil){
 // Mismo criterio que la base (rrhh_puede_ver / rrhh_puede_editar): dirección = todo; SIN lista guardada NO se ve nada
 // (son sueldos: el valor por defecto es negar). Solo visión (lector) nunca edita. La base es la que manda; esto solo evita
 // mostrar pantallas que después no se podrían usar.
-const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'autorizar'];
+const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'autorizar', 'bonos_carga', 'bonos_autoriza'];
 // Una vista puede abrirse con permiso Ver en cualquiera de las secciones de su lista (cada solapa de adentro vuelve a controlar el suyo)
 const puedeVerVista = v => { const s = VISTA_SECCION[v]; return Array.isArray(s) ? s.some(x => PERM.ver.has(x)) : PERM.ver.has(s); };
-const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: 'costos', bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', efectivomens: ['costos', 'autorizar', 'liquidacion'], efectivoope: 'costos', efectivonqn: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar', prestamos: 'liquidacion', ausentismo: 'liquidacion', previsiones: 'liquidacion' };
+const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: ['costos', 'bonos_carga', 'bonos_autoriza'], bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', efectivomens: ['costos', 'autorizar', 'liquidacion'], efectivoope: 'costos', efectivonqn: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar', prestamos: 'liquidacion', ausentismo: 'liquidacion', previsiones: 'liquidacion' };
 const PERM = { ver: new Set(), editar: new Set() };
 function permisosRrhh(perfil, fila){
   if (perfil.es_direccion) { RRHH_SECCIONES.forEach(x => { PERM.ver.add(x); PERM.editar.add(x); }); return; }
@@ -389,7 +391,7 @@ function vistaApp(perfil, cargo, fila){
   permisosRrhh(perfil, fila);
   document.querySelectorAll('#nav .navbtn').forEach(b => { b.hidden = !puedeVerVista(b.dataset.vista); });
   document.querySelectorAll('#nav .nav-group-lbl').forEach(l => { let n = l.nextElementSibling, hay = false; while (n && !n.classList.contains('nav-group-lbl')) { if (n.classList.contains('navbtn') && !n.hidden) hay = true; n = n.nextElementSibling; } l.hidden = !hay; });
-  const primera = ['importar', 'costos', 'controles', 'autorizar'].find(v => puedeVerVista(v));
+  const primera = ['importar', 'costos', 'controles', 'autorizar', 'bonos'].find(v => puedeVerVista(v));
   if (!primera) {
     pantallaAcceso('Tu usuario (<b>' + esc(perfil.nombre || perfil.email) + '</b>) tiene acceso a Recursos Humanos pero ninguna sección habilitada.<br><span style="font-size:12px;color:var(--muted)">Pedile a dirección que te tilde las secciones en la pantalla de Usuarios del portal.</span>',
       'Cerrar sesión', salir);
@@ -406,7 +408,7 @@ const VISTAS = {
   costoconcepto: () => RRHHVistaCostoConcepto.montar({ sb, $main, esc, PERM, XLSX, Concepto: RRHHCostoConcepto, Ingresos: RRHHIngresos, Tabla: RRHHTabla, titulo }),
   ingresos: () => RRHHVistaIngresos.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, Ingresos: RRHHIngresos, Tabla: RRHHTabla, titulo }),
   mesames: () => RRHHVistaMesAMes.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, MesAMes: RRHHMesAMes, Tabla: RRHHTabla, titulo }),
-  bonos: () => RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos: RRHHBonos, Calc: RRHHCalculo, Tabla: RRHHTabla, titulo }),
+  bonos: () => RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos: RRHHBonos, Calc: RRHHCalculo, Tabla: RRHHTabla, titulo, Pedidos: RRHHBonosPedidos, VistaPedidos: RRHHVistaBonosPedidos }),
   bonoproy: () => RRHHVistaBonosHub.montar({ sb, Proyectos: RRHHProyectos, modo: 'bonos', Be: RRHHBonoExtra, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
   escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Paritaria: RRHHParitariaUOM, Tabla: RRHHTabla, titulo }),
   escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),

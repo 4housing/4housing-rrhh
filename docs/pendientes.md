@@ -144,6 +144,8 @@ completo NO se versiona porque contiene valores de control de octubre.
 - Montaje = conceptos 55015, 55016, 55025. Posventa = 55020, 55029 (tratamiento `directo_proyecto`, igual que Montaje).
   Falta saber qué concepto(s) de la liquidación son el Bono Producción: mientras tanto lo no discriminado cae en «Otros (sin discriminar)».
 - «Costo por mes» permite incluir o no cada tipo de bono (Montaje / Posventa / Otros).
+- **Pedidos de Montaje/Postventa (2026-12):** el supervisor informa (legajo, desde–hasta, proyecto, días hábiles/sábados/domingos/feriados), RRHH completa departamento, BRUTO y SUELDO, autoriza y se genera la conformidad (BM-/BPV-) y el Excel de novedades para Tango. El importe lo calcula la base (`rrhh_bono_calcular`, parámetros en `rrhh_bono_parametros`). Probado en un Postgres local simulado y en Chromium con base simulada; **no probado contra el Supabase real**. A confirmar: de dónde sale BRUTO/SUELDO, fecha de la novedad en Tango (hoy `hasta`), numeración de conformidades.
+  Producción también va a cubrir los días trabajados de sábado, domingo y feriado y el bono por resultado (porcentaje de la venta en varios meses): falta definir cómo se completa cada uno.
 - Solapa **Bonos** (pendiente): histórico desde BONOS_2025-2026.xlsx y los archivos por proyecto (n° 43, 44…), más lo liquidado.
   A futuro, al importar conceptos de bono la app pregunta a qué proyecto corresponde: se propone uno con el total liquidado (editable),
   un **+** agrega otro proyecto con su importe, y la suma tiene que coincidir con lo liquidado. Requiere tablas nuevas (SQL aparte).
