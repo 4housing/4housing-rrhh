@@ -50,6 +50,7 @@
       const hay = pag != null && Math.abs(pag) >= 0.005;
       if (!esc && !hay) continue;                                           // ni escala administrativa ni pago: no es de esta pantalla
       if (e.activo === false && !hay) continue;                             // egresado sin pago ese mes: no se lista
+      if (e.fechaEgreso && String(e.fechaEgreso).slice(0, 7) < periodo && !hay) continue; // con fecha de egreso: se incluye hasta ese mes, después no aparece
       vistos.add(legajo);
       filas.push(armar(legajo, e.nombre, e.categoria || '', esc, pag, fuente, periodo));
     }

@@ -37,8 +37,8 @@
     async function cargar() {
       msg('Cargando…');
       try {
-        let emp; try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo', ['legajo']); } catch (e) { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala', ['legajo']); }
-        est.emp = emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, categoria: e.categoria_escala || e.categoria_recibo || '' }));
+        let emp; try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,fecha_egreso', ['legajo']); } catch (e0) { try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo', ['legajo']); } catch (e) { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala', ['legajo']); } }
+        est.emp = emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, fechaEgreso: e.fecha_egreso || null, categoria: e.categoria_escala || e.categoria_recibo || '' }));
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
       } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); return; }
