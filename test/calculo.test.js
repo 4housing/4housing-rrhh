@@ -297,3 +297,16 @@ test('§7.5 F.931: remuneraciones topeadas (referencia) explica el excedente sob
   assert.equal(por.rem_topeada.ok, true);
   assert.equal(por.rem_topeada.informativo, true);
 });
+
+test('§7.5 F.931: Remuneraciones se compara contra Rem. 2 si está cargada y, si no, contra Rem. 1', () => {
+  const cat5 = [cat(1, '4H', { grupo_sistema: 'Haberes', trata: 'costo' })];
+  const filas = [f('4H', 1, 1, 1000), f('4H', 2, 1, 800)];
+  const con = C.controlF931(filas, cat5, { remuneracion_1: 1500, remuneracion_2: 1800, empleados: 2 }, { tolerancia: 1 });
+  const l = con.lineas.find(x => x.clave === 'remuneracion_1');
+  assert.equal(l.f931, 1800); assert.equal(l.contra, 'Rem. 2'); assert.equal(l.ok, true);
+  const sin = C.controlF931(filas, cat5, { remuneracion_1: 1500, remuneracion_2: NaN, empleados: 2 }, { tolerancia: 1 });
+  const l2 = sin.lineas.find(x => x.clave === 'remuneracion_1');
+  assert.equal(l2.f931, 1500); assert.equal(l2.contra, 'Rem. 1'); assert.equal(l2.ok, false);
+  const viejo = C.controlF931(filas, cat5, { remuneracion_1: 1800, empleados: 2 }, { tolerancia: 1 });     // meses guardados antes del SQL 77
+  assert.equal(viejo.lineas.find(x => x.clave === 'remuneracion_1').contra, 'Rem. 1');
+});

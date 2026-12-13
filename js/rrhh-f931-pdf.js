@@ -63,6 +63,7 @@
       periodo,
       empleados: un(texto, /Empleados en n.mina:\s+(\d+)/),
       rem1: un(texto, new RegExp('Suma de Rem\\. 1:\\s+' + NUM)),
+      rem2: un(texto, new RegExp('Suma de Rem\\. 2:\\s+' + NUM)),     // opcional: no figura en «faltan»
       contrib_ss: contrib.length > 0 ? contrib[0] : null,        // el bloque I (Seguridad Social) está primero…
       contrib_os: contrib.length > 1 ? contrib[1] : null,        // …y el II (Obras Sociales) después, en la misma fila
       lrt: un(texto, new RegExp('L\\.R\\.T\\. total a pagar\\s+' + NUM)),
