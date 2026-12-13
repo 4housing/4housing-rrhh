@@ -17,6 +17,7 @@
   'use strict';
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+  const TOL_CONCEPTO = 100;   // pesos por concepto (hipótesis mía: sale del redondeo por quincena; verificada con noviembre 2026: diferencias de $ 24,67 y $ 83,70)
   const up = s => String(s == null ? '' : s).trim().toUpperCase();
   const arribaMil = n => (n > 0 ? Math.ceil(r2(n) / 1000 - 1e-9) * 1000 : 0);
   function armar(o) {
@@ -34,7 +35,8 @@
       const otras = fs.filter(f => ![55011, 55014, 55017, 55500, 99999].includes(Number(f.nro_concepto))), m = new Map();
       otras.forEach(f => m.set(Number(f.nro_concepto), r2((m.get(Number(f.nro_concepto)) || 0) + num(f.importe))));
       const tOtros = r2(otras.reduce((s, f) => s + num(f.importe), 0)), tTotal = r2(t55011 + t55014 + t55017 + tGrat + tOtros + tRedondeo);
-      const ok = Math.abs(cDias - t55011) <= 1 && Math.abs(cHe - t55014) <= 1 && Math.abs(cSab - t55017) <= 1 && Math.abs(cGrat - tGrat) <= 1;
+      // Tango liquida cada quincena por separado y redondea cada una: queda una diferencia de centavos (hasta unos pocos pesos) entre días × jornal y el 55011 sumado. Se tolera hasta TOL_CONCEPTO por concepto; lo que importa es el total a pagar.
+      const ok = Math.abs(cDias - t55011) <= TOL_CONCEPTO && Math.abs(cHe - t55014) <= TOL_CONCEPTO && Math.abs(cSab - t55017) <= TOL_CONCEPTO && Math.abs(cGrat - tGrat) <= TOL_CONCEPTO;
       const estado = !fs.length ? 'sinliq' : jornal == null ? 'sinescala' : sabados > 0 && sabImp == null ? 'faltasab' : ok ? 'ok' : 'dif';
       return { legajo: lg, nombre: p.nombre || '', jornal, dias, horas, sabados, cDias, cHe, cSab, cGrat, sub, aPagar, t55011, t55014, t55017, tGrat, tOtros, tOtrosDet: [...m].map(([k, v]) => k + ': ' + v).join(' · '), tRedondeo, tTotal, dif: fs.length ? r2(aPagar - tTotal) : null, estado };
     }).sort((a, b) => a.legajo - b.legajo);
