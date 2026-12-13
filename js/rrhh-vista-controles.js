@@ -15,7 +15,7 @@
   const nombreMes = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? MESES[+m[2] - 1] + ' ' + m[1] : (p || ''); };
 
   const CAMPOS = [
-    ['rem1', 'Suma de Rem. 1'], ['contrib_ss', 'Contribuciones S.S.'], ['contrib_os', 'Contribuciones O.S.'], ['lrt', 'L.R.T. total'],
+    ['rem1', 'Suma de Rem. 1'], ['rem2', 'Suma de Rem. 2'], ['contrib_ss', 'Contribuciones S.S.'], ['contrib_os', 'Contribuciones O.S.'], ['lrt', 'L.R.T. total'],
     ['scvo', 'Seguro colectivo de vida (SCVO)'], ['aportes_ss', 'Aportes S.S.'], ['aportes_os', 'Aportes O.S.'], ['empleados', 'Empleados en nómina'],
   ];
 
@@ -37,8 +37,8 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, Calc, F931Pdf, cargarPdfJs, titulo } = ctx;
-    titulo('Controles', 'F.931 de cada mes contra lo liquidado en el recibo');
+    const { sb, $main, esc, PERM, XLSX, Tabla, Control, Calc, F931Pdf, cargarPdfJs, titulo } = ctx;
+    titulo('Controles', 'Novedades de la app contra lo registrado en Tango, y F.931 contra lo liquidado');
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los controles hace falta permiso de <b>Ver</b> en «Liquidación».</div>'; return; }
     const puedeEditar = PERM.editar.has('liquidacion');
     $main.innerHTML = '<div class="empty">Cargando…</div>';
@@ -49,7 +49,7 @@
       periodos = rp.data || [];
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
-    if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar informes».</div>'; return; }
+    if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar de Tango».</div>'; return; }
 
     const est = { periodo: periodos[0].periodo, filas: [], guardado: null, pdf: null, valores: {} };
     $main.innerHTML = `
@@ -96,7 +96,7 @@
 
     function f931ParaControl() {
       const v = est.valores;
-      return { remuneracion_1: v.rem1 == null ? NaN : v.rem1, contrib_ss: v.contrib_ss == null ? NaN : v.contrib_ss, contrib_os: v.contrib_os == null ? NaN : v.contrib_os,
+      return { remuneracion_1: v.rem1 == null ? NaN : v.rem1, remuneracion_2: v.rem2 == null ? NaN : v.rem2, contrib_ss: v.contrib_ss == null ? NaN : v.contrib_ss, contrib_os: v.contrib_os == null ? NaN : v.contrib_os,
                lrt: v.lrt == null ? NaN : v.lrt, scvo: v.scvo == null ? NaN : v.scvo, aportes_ss: v.aportes_ss == null ? NaN : v.aportes_ss,
                aportes_os: v.aportes_os == null ? NaN : v.aportes_os, empleados: v.empleados };
     }
@@ -104,7 +104,7 @@
     function pintarControl() {
       const faltan = CAMPOS.filter(([k]) => est.valores[k] == null).map(([, t]) => t);
       const r = Calc.controlF931(est.filas, catalogo, f931ParaControl(), { tolerancia: tolerancia() });
-      const fila = l => '<tr class="' + (l.informativo ? 'inf' : '') + '"><td class="izq">' + esc(l.etiqueta) + (l.informativo ? ' <i>(informativa)</i>' : '') + '</td><td>' + fmt(l.liquidacion) + '</td><td>' + fmt(l.f931)
+      const fila = l => '<tr class="' + (l.informativo ? 'inf' : '') + '"><td class="izq">' + esc(l.etiqueta) + (l.contra ? ' <i>(contra ' + l.contra + ')</i>' : '') + (l.informativo ? ' <i>(informativa)</i>' : '') + '</td><td>' + fmt(l.liquidacion) + '</td><td>' + fmt(l.f931)
         + '</td><td class="' + (Number.isFinite(l.f931) && !l.ok && !l.informativo ? 'neg' : '') + '">' + (Number.isFinite(l.f931) ? fmt(l.diferencia) : '—') + '</td><td>'
         + (!Number.isFinite(l.f931) ? '—' : l.ok ? '<span class="est ok">✓ coincide</span>' : l.informativo ? '<span class="est">diferencia</span>' : '<span class="est mal">✗ difiere</span>') + '</td></tr>';
       const e = r.empleados;
@@ -113,7 +113,7 @@
       $('ct-tabla').innerHTML = '<div class="tblwrap chico"><table class="tbl"><thead><tr><th class="izq">Concepto</th><th>Liquidación</th><th>F.931</th><th>Diferencia</th><th>Estado</th></tr></thead><tbody>'
         + r.lineas.map(fila).join('') + filaEmp + '</tbody></table></div>'
         + (r.sinCatalogar.length ? '<div class="est mal">Hay conceptos sin catalogar (' + esc(r.sinCatalogar.join(', ')) + '): las sumas de la liquidación pueden estar incompletas.</div>' : '')
-        + '<p class="nota">Diferencia = liquidación − F.931. Las líneas informativas no bloquean el control. «Aportes» son las retenciones al empleado, no costo de la empresa.</p>';
+        + '<p class="nota">Diferencia = liquidación − F.931. Las líneas informativas no bloquean el control. «Aportes» son las retenciones al empleado, no costo de la empresa. «Remuneraciones topeadas» es una estimación: resta a los haberes lo que cada legajo supera el tope de jubilación (retención de jubilación ÷ 11 %); explica la diferencia de Remuneraciones si el F.931 trae la remuneración ya topeada.</p>';
       const v = $('ct-veredicto');
       if (faltan.length) { v.className = 'est av'; v.textContent = 'Falta cargar: ' + faltan.join(', '); }
       else if (r.ok) { v.className = 'est ok'; v.textContent = 'Sin diferencias (tolerancia $ ' + fmt(tolerancia()) + ')'; }
@@ -158,19 +158,64 @@
     async function guardar() {
       const $g = $('ct-guardado'); $g.className = 'est'; $g.textContent = 'Guardando…';
       const v = est.valores;
-      const falta = CAMPOS.filter(([k]) => v[k] == null).map(([, t]) => t);
+      const falta = CAMPOS.filter(([k]) => k !== 'rem2' && v[k] == null).map(([, t]) => t);      // Rem. 2 es opcional (meses anteriores no la tienen)
       if (falta.length) { $g.className = 'est mal'; $g.textContent = 'Faltan valores: ' + falta.join(', ') + '.'; return; }
       if (est.pdf && est.pdf.periodo && est.pdf.periodo !== est.periodo) { $g.className = 'est mal'; $g.textContent = 'El PDF leído es de otro período.'; return; }
       const fila = { periodo: est.periodo }; for (const [k] of CAMPOS) fila[k] = v[k];
-      const { error } = await sb.from('rrhh_f931').upsert(fila, { onConflict: 'periodo' });
+      let { error } = await sb.from('rrhh_f931').upsert(fila, { onConflict: 'periodo' });
+      if (error && /rem2/i.test(error.message || '')) {          // falta correr el SQL 77: se guarda sin Rem. 2 y se avisa
+        const sin = Object.assign({}, fila); delete sin.rem2;
+        ({ error } = await sb.from('rrhh_f931').upsert(sin, { onConflict: 'periodo' }));
+        if (!error) { est.guardado = fila; pintarEstado(); $g.className = 'est av'; $g.textContent = 'F.931 guardado SIN Rem. 2: falta correr el SQL 77 (rrhh_77_f931_rem2.sql).'; return; }
+      }
       if (error) { $g.className = 'est mal'; $g.textContent = 'No se guardó: ' + error.message; return; }
       est.guardado = fila; pintarEstado(); $g.className = 'est ok'; $g.textContent = '✓ F.931 guardado.';
     }
 
-    $('ct-periodo').addEventListener('change', ev => { est.periodo = ev.target.value; $('ct-pdf').value = ''; cargarPeriodo(); });
+    $('ct-periodo').addEventListener('change', ev => { est.periodo = ev.target.value; $('ct-pdf').value = ''; cargarPeriodo(); cargarNov(); });
     $('ct-tol').addEventListener('input', () => pintarControl());
     $('ct-pdf').addEventListener('change', alElegirPdf);
     await cargarPeriodo();
+
+    /* ---------------- novedades: lo que exportó la app vs lo que registró Tango ---------------- */
+    if (Control && Tabla) {
+      $main.insertAdjacentHTML('beforeend', '<div class="card" id="ct-nov-card"><div class="card-h"><h3>Novedades: app vs Tango</h3></div><div class="card-b"><div class="barra"><label>Empresa<select id="ct-nov-emp"><option value="4H">4H</option><option value="4H_OC">4H OC</option></select></label><label>Mostrar<select id="ct-nov-ver"><option value="dif">Solo diferencias</option><option value="todo">Todo</option></select></label><span class="sp"></span><button type="button" class="btn sec" id="ct-nov-xlsx">Exportar a Excel</button></div><div class="est" id="ct-nov-est" style="margin:8px 0"></div><div id="ct-nov-tabla"></div><p class="nota" style="margin-bottom:0">Compara las novedades que la app <b>exportó</b> para Delta con las «Novedades registradas» importadas de Tango, por empresa, legajo, día y código. <b>«Solo en Tango» no es un error</b>: Delta calcula las horas extra por su cuenta y pueden existir novedades cargadas a mano allá. Todavía no compara las horas extra aprobadas contra lo liquidado (falta definir qué conceptos corresponden).</p></div></div>');
+    }
+    const nv = { filas: [], grid: null };
+    const nombresNv = new Map();
+    async function cargarNov() {
+      if (!Control || !Tabla) return; const emp = $('ct-nov-emp').value, [y, m] = est.periodo.split('-').map(Number), d = est.periodo + '-01', h = est.periodo + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0');
+      $('ct-nov-tabla').innerHTML = '<div class="empty">Cargando…</div>';
+      try {
+        const sel = (t, c) => async () => { const out = []; for (let a = 0; ; a += 1000) { const { data, error } = await sb.from(t).select(c).eq('empresa', emp).gte('fecha', d).lte('fecha', h).range(a, a + 999); if (error) throw new Error(t + ': ' + error.message); out.push(...(data || [])); if (!data || data.length < 1000) break; } return out; };
+        const [app, tango] = await Promise.all([sel('rrhh_novedades_carga', 'empresa,legajo,fecha,codigo,cantidad,valor,exportado_en')().then(x => x.filter(r => r.exportado_en)), sel('rrhh_novedades', 'empresa,legajo,fecha,cod_novedad,cantidad,valor')()]);
+        if (!nombresNv.size) (await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre')).forEach(e => nombresNv.set(e.legajo, e.nombre));
+        const r = Control.comparar(app, tango); nv.filas = r.filas; nv.resumen = r.resumen; nv.nApp = app.length; nv.nTango = tango.length; pintarNov();
+      } catch (e) { $('ct-nov-tabla').innerHTML = '<div class="empty">No pude cargar: ' + esc(e.message) + '</div>'; }
+    }
+    function pintarNov() {
+      const r = nv.resumen, ver = $('ct-nov-ver').value, filas = nv.filas.filter(f => ver === 'todo' || f.estado === 'falta' || f.estado === 'cantidad');
+      $('ct-nov-est').className = 'est ' + (!nv.nApp ? 'av' : r.falta || r.cantidad ? 'av' : 'ok');
+      $('ct-nov-est').innerHTML = !nv.nApp ? 'La app no exportó novedades de este mes y empresa (se marcan al exportar en Novedades). En Tango hay ' + nv.nTango + ' renglones registrados.'
+        : '<b>' + r.ok + '</b> coinciden · <b>' + r.cantidad + '</b> con distinta cantidad o valor · <b>' + r.falta + '</b> faltan en Tango · <b>' + r.solo_tango + '</b> solo en Tango (' + nv.nApp + ' renglones exportados, ' + nv.nTango + ' registrados).';
+      const dmy = iso => iso.split('-').reverse().join('/'), num = x => (x == null ? '' : String(x).replace('.', ','));
+      const cols = [{ k: 'fecha', titulo: 'Fecha', cls: 'izq', sticky: true, min: 80, fijo: true, texto: f => dmy(f.fecha).slice(0, 5), valor: f => f.fecha },
+        { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', fijo: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
+        { k: 'persona', titulo: 'Persona', cls: 'izq', min: 120, fijo: true, texto: f => { const n = nombresNv.get(f.legajo) || '(sin padrón)', i = n.indexOf(','); return i < 0 ? n : n.slice(0, i) + ', ' + n.slice(i + 1).trim().slice(0, 3) + '.'; }, html: f => '<span title="' + esc(f.legajo + ' · ' + (nombresNv.get(f.legajo) || '')) + '">' + esc((() => { const n = nombresNv.get(f.legajo) || '(sin padrón)', i = n.indexOf(','); return i < 0 ? n : n.slice(0, i) + ', ' + n.slice(i + 1).trim().slice(0, 3) + '.'; })()) + '</span>', valor: f => nombresNv.get(f.legajo) || '' },
+        { k: 'codigo', titulo: 'Código', cls: 'izq', min: 96, fijo: true }, { k: 'estado', titulo: 'Estado', cls: 'izq', min: 150, fijo: true, texto: f => Control.ESTADOS[f.estado] },
+        { k: 'ac', titulo: 'Cant.\napp', tipo: 'n', min: 56, fijo: true, texto: f => num(f.appCantidad), valor: f => f.appCantidad || 0 }, { k: 'tc', titulo: 'Cant.\nTango', tipo: 'n', min: 62, fijo: true, texto: f => num(f.tangoCantidad), valor: f => f.tangoCantidad || 0 },
+        { k: 'av', titulo: 'Valor\napp', tipo: 'n', min: 66, fijo: true, texto: f => num(f.appValor), valor: f => f.appValor || 0 }, { k: 'tv', titulo: 'Valor\nTango', tipo: 'n', min: 70, fijo: true, texto: f => num(f.tangoValor), valor: f => f.tangoValor || 0 }];
+      nv.grid = Tabla.crear({ el: $('ct-nov-tabla'), id: 'control-novedades-v1', columnas: cols, esc, compacta: true, filaAttrs: f => (f.estado === 'falta' || f.estado === 'cantidad' ? 'style="background:#fbf6e6"' : ''), vacio: 'No hay renglones para mostrar con este filtro.' });
+      nv.grid.render(filas);
+    }
+    if (Control && Tabla) {
+      $('ct-nov-emp').addEventListener('change', cargarNov); $('ct-nov-ver').addEventListener('change', () => { if (nv.resumen) pintarNov(); });
+      $('ct-nov-xlsx').addEventListener('click', () => {
+        const f = nv.grid ? nv.grid.filtradas() : nv.filas, aoa = [['Empresa', 'Fecha', 'Legajo', 'Persona', 'Código', 'Estado', 'Cantidad app', 'Cantidad Tango', 'Valor app', 'Valor Tango']].concat(f.map(x => [x.empresa, x.fecha.split('-').reverse().join('/'), x.legajo, nombresNv.get(x.legajo) || '', x.codigo, Control.ESTADOS[x.estado], x.appCantidad, x.tangoCantidad, x.appValor, x.tangoValor]));
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'App vs Tango'); XLSX.writeFile(wb, 'control_novedades_' + est.periodo + '_' + $('ct-nov-emp').value + '.xlsx');
+      });
+      cargarNov();
+    }
   }
 
   root.RRHHVistaControles = { montar };

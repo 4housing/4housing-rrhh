@@ -6,7 +6,7 @@
    Permisos (la base manda; esto solo evita mostrar lo que no se podría usar):
      · bonos_carga (Editar)    → el supervisor crea, edita y envía SUS pedidos. No ve importes ni sueldos.
      · bonos_autoriza (Ver)    → RRHH ve todos los pedidos con importes. (Editar) → autoriza, rechaza y anula.
-   Los cambios de estado y los importes los escribe la base (sql/rrhh_06_bonos_pedidos.sql); acá solo se llaman las funciones.
+   Los cambios de estado y los importes los escribe la base (sql/rrhh_80_bonos_pedidos.sql); acá solo se llaman las funciones.
    ========================================================================== */
 (function (root) {
   'use strict';
@@ -280,7 +280,7 @@
     }
 
     try { await cargar(); pantallaLista(); }
-    catch (e) { el.innerHTML = '<div class="empty">No pude cargar los pedidos: ' + esc(e.message) + '. Si dice que la tabla no existe, falta correr <code>rrhh_06_bonos_pedidos.sql</code>.</div>'; }
+    catch (e) { el.innerHTML = '<div class="empty">No pude cargar los pedidos: ' + esc(e.message) + '. Si dice que la tabla no existe, falta correr <code>rrhh_80_bonos_pedidos.sql</code>.</div>'; }
   }
 
   root.RRHHVistaBonosPedidos = { montar };

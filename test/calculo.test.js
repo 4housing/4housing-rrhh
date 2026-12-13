@@ -279,3 +279,34 @@ test('bono de proyecto abierto por tipo según la descripción del concepto (mon
   assert.deepEqual(r.bonoTipo, { montaje: 100, posventa: 40, otro: 7 });
   assert.equal(r.bonoDirecto, 147);
 });
+
+test('§7.5 F.931: remuneraciones topeadas (referencia) explica el excedente sobre el tope de jubilación', () => {
+  const cat4 = [
+    cat(1, '4H', { grupo_sistema: 'Haberes', trata: 'costo' }),
+    cat(20000, '4H', { grupo_sistema: 'Retenciones', trata: 'retencion' }),
+  ];
+  // legajo 1: haberes 1000 con retención 11 % sobre un tope de 600 (66); legajo 2: sin exceso; legajo 3: sin retención de jubilación (no se topea)
+  const filas = [f('4H', 1, 1, 1000), f('4H', 1, 20000, -66), f('4H', 2, 1, 300), f('4H', 2, 20000, -33), f('4H', 3, 1, 500)];
+  const r = C.controlF931(filas, cat4, { remuneracion_1: 1400, empleados: 3 }, { tolerancia: 1 });
+  const por = Object.fromEntries(r.lineas.map(l => [l.clave, l]));
+  assert.equal(por.remuneracion_1.liquidacion, 1800);
+  assert.equal(por.remuneracion_1.diferencia, 400);
+  assert.equal(por.remuneracion_1.ok, false);
+  assert.equal(por.rem_topeada.liquidacion, 1400);       // 600 + 300 + 500
+  assert.equal(por.rem_topeada.diferencia, 0);
+  assert.equal(por.rem_topeada.ok, true);
+  assert.equal(por.rem_topeada.informativo, true);
+});
+
+test('§7.5 F.931: Remuneraciones se compara contra Rem. 2 si está cargada y, si no, contra Rem. 1', () => {
+  const cat5 = [cat(1, '4H', { grupo_sistema: 'Haberes', trata: 'costo' })];
+  const filas = [f('4H', 1, 1, 1000), f('4H', 2, 1, 800)];
+  const con = C.controlF931(filas, cat5, { remuneracion_1: 1500, remuneracion_2: 1800, empleados: 2 }, { tolerancia: 1 });
+  const l = con.lineas.find(x => x.clave === 'remuneracion_1');
+  assert.equal(l.f931, 1800); assert.equal(l.contra, 'Rem. 2'); assert.equal(l.ok, true);
+  const sin = C.controlF931(filas, cat5, { remuneracion_1: 1500, remuneracion_2: NaN, empleados: 2 }, { tolerancia: 1 });
+  const l2 = sin.lineas.find(x => x.clave === 'remuneracion_1');
+  assert.equal(l2.f931, 1500); assert.equal(l2.contra, 'Rem. 1'); assert.equal(l2.ok, false);
+  const viejo = C.controlF931(filas, cat5, { remuneracion_1: 1800, empleados: 2 }, { tolerancia: 1 });     // meses guardados antes del SQL 77
+  assert.equal(viejo.lineas.find(x => x.clave === 'remuneracion_1').contra, 'Rem. 1');
+});

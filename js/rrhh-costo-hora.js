@@ -13,7 +13,8 @@
    · por_pago_tipo      → 1500 antigüedad (4% sobre 1000 + 1010 + 1490): se reparte por el PAGO de trabajada,
                           feriado y vacaciones (sin extras ni ausencias).
    · fijo_mensual       → pagos fijos (compensación/gratificación no remunerativa, coparticipación, seguro sindical):
-                          van con las horas TRABAJADAS (variante i, decidida por administración).
+                          van con las horas TRABAJADAS NORMALES (variante i, decidida por administración). No van a
+                          las extras: son mensuales, no dependen de cuántas extras se hicieron.
    · cargas             → contribuciones patronales: proporcionales a lo REMUNERATIVO asignado a cada tipo de hora.
    · prorrateo 'directo' sin hora (Sábado Taller, extras OC) → NO entra al valor hora: se informa aparte, se imputa
                           por lo realmente liquidado (opción A).
@@ -21,6 +22,14 @@
    · Lo que no tiene horas donde repartirse (mensualizados, mes entero de ART, pagos fijos sin horas trabajadas)
      queda en «sinHoras»: es costo real sin valor hora.
    Siempre: Σ costo por tipo + sinHoras + directoFinDeSemana = costo total de la persona (control exacto en centavos).
+
+   «estandar» (hora estándar M.O.D., definida por Pablo el 6/12/2026; la usa rrhh-costo-mensual.js):
+     costo  = Σ costo por tipo SIN las extras (ni su pago ni su parte de cargas): trabajada normal, vacaciones,
+              feriado, ausencias pagas, con sus cargas y los pagos fijos.
+     horas  = horas trabajadas NORMALES (sin extras): es el divisor.
+     aguinaldo = 1/12 de lo remunerativo sin extras + sus cargas (a la tasa de cargas de la persona en el mes).
+     extras = { horas, costo }: lo que se sacó (el recargo se aplica por proyecto en Planificación).
+   La coparticipación OC queda afuera porque el que guarda le pasa al motor solo las filas de la empresa 4H.
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./rrhh-calculo.js'));
@@ -123,9 +132,9 @@
       if (!rC) sinHoras += C;
       else for (const [t, v] of Object.entries(rC)) { if (t === '__sinHoras') sinHoras += v; else asign[t] += v; }
     }
-    // Pagos fijos: con las horas trabajadas. Las extras solas (sin horas base, p.ej. mensualizados) no forman un valor hora.
+    // Pagos fijos: con las horas trabajadas normales (no con las extras). Sin horas base (p.ej. mensualizados) quedan «sin horas».
     const hBase = horas.trabajada || 0;
-    sumar(repartir(F, { trabajada: hBase, extra50: hBase > 0 ? (horas.extra50 || 0) : 0 }), F, false, hab);
+    sumar(repartir(F, { trabajada: hBase }), F, false, hab);
 
     // Centavos exactos: Σ por tipo + sinHoras + D = total
     const aRedondear = Object.fromEntries(tiposConHoras.map(t => [t, asign[t]]));
@@ -147,8 +156,19 @@
     const sinHorasBase = !(horas.trabajada > 0) && (horas.extra50 || 0) > 0;
     if (sinHorasBase && 'trabajada' in valorHora) valorHora.trabajada = null;
     const sumaTipos = Object.values(red).reduce((a, b) => a + b, 0);
+
+    // Hora estándar: todo lo asignado a tipos de hora menos las extras; aguinaldo sobre lo remunerativo sin extras + cargas.
+    const habTotal = TIPOS.reduce((a, t) => a + (hab[t] || 0), 0) + habSinHoras;
+    const remSinExtras = TIPOS.filter(t => t !== 'extra50').reduce((a, t) => a + (hab[t] || 0), 0);
+    const tasaCargas = habTotal > 0 ? C / habTotal : 0;
+    const estandar = {
+      horas: Math.round(hBase * 100) / 100,
+      costo: pesos(sumaTipos - (red.extra50 || 0)),
+      aguinaldo: Math.round(remSinExtras * (1 + tasaCargas) / 12) / 100,
+      extras: { horas: Math.round((horas.extra50 || 0) * 100) / 100, costo: pesos(red.extra50 || 0) },
+    };
     return {
-      horas: h, costo, valorHora, sinHorasBase,
+      horas: h, costo, valorHora, sinHorasBase, estandar,
       directoFinDeSemana: pesos(D), sinHoras: pesos(sinHorasFinal), total: pesos(total),
       lineasPropias: { aguinaldo: pesos(lineasPropias.aguinaldo), bajas: pesos(lineasPropias.bajas) },
       sinRegla: [...sinRegla].map(([k, v]) => ({ concepto: k, importe: pesos(v) })),

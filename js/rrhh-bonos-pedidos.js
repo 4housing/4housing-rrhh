@@ -3,7 +3,7 @@
    Flujo: el supervisor carga un pedido (proyecto, desde, hasta y días trabajados por legajo) → RRHH completa departamento, BRUTO y
    (Administración) SUELDO y autoriza → se genera la conformidad de pago y las novedades para importar en Tango.
    El importe se calcula con la fórmula de Tango (conceptos 55015/55020 Administración y 55025/55029 Operarios); la BASE
-   (rrhh_bono_calcular, sql/rrhh_06_bonos_pedidos.sql) es la que manda: esta copia sirve para la vista previa y para los tests.
+   (rrhh_bono_calcular, sql/rrhh_80_bonos_pedidos.sql) es la que manda: esta copia sirve para la vista previa y para los tests.
      ADM: valor base = sueldo × pct + bruto × factor × pct ; importe = valor base / días_ref × (hábiles + coef·sáb + coef·dom + coef·fer)
      OPE: valor base = bruto (valor hora) × factor × horas ; importe = valor base × (hábiles + coef·sáb + coef·dom + coef·fer)
    No usa nombres: solo legajos.

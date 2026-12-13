@@ -23,20 +23,26 @@
 
   // Columnas de la tabla: [clave, título, grupo, formato]
   const COLS = [
-    ['legajo', 'Legajo', '', 'txt'], ['nombre', 'Empleado', '', 'txt'], ['departamento', 'Departamento', '', 'txt'],
-    ['neto4H', 'Neto', '4H · recibo', 'n'], ['cargas', 'Cargas', '4H · recibo', 'n'], ['costo4H', 'Costo 4H', '4H · recibo', 'n'],
-    ['oc', 'OC (costo)', '4H OC', 'n'],
-    ['aguinaldo', 'Aguinaldo', 'Líneas propias', 'n'], ['bajas', 'Bajas', 'Líneas propias', 'n'],
-    ['bono', 'Bono proyecto', 'Bono', 'n'],
-    ['cuestaSinBono', 'Cuesta sin bono', 'Cuánto cuesta', 'n'], ['cuestaTotal', 'Cuesta total', 'Cuánto cuesta', 'n'],
-    ['cobra', 'Cobra en el bolsillo', 'Cuánto cobra', 'n'],
-    ['costoExcel', 'Costo total Excel', 'Como el Excel', 'n'],
-    ['pctCcssCosto', '% CCSS', 'Cargas', 'p'], ['pctCcssNeto', '% s/neto', 'Cargas', 'p'], ['pctCcssCobrado', '% s/cobrado', 'Cargas', 'p'],
-    ['horasPagas', 'Horas pagas', 'Horas', 'h'], ['valorHoraTrabajada', '$/hora trabajada', 'Horas', 'n'],
+    ['legajo', 'Leg.', '', 'txt'], ['nombre', 'Persona', '', 'txt'], ['departamento', 'Depto.', '', 'txt'],
+    ['neto4H', 'Neto', '4H · recibo', 'n'], ['cargas', 'Cargas', '4H · recibo', 'n'], ['costo4H', 'Costo\n4H', '4H · recibo', 'n'],
+    ['oc', 'OC\n(costo)', '4H OC', 'n'],
+    ['aguinaldo', 'Agui-\nnaldo', 'Líneas propias', 'n'], ['bajas', 'Bajas', 'Líneas propias', 'n'],
+    ['bono', 'Bono\nproy.', 'Bono', 'n'],
+    ['cuestaSinBono', 'Cuesta\nsin bono', 'Cuánto cuesta', 'n'], ['cuestaTotal', 'Cuesta\ntotal', 'Cuánto cuesta', 'n'],
+    ['cobra', 'Cobra\nbolsillo', 'Cuánto cobra', 'n'],
+    ['costoExcel', 'Costo\nExcel', 'Como el Excel', 'n'],
+    ['pctCcssCosto', '% CCSS', 'Cargas', 'p'], ['pctCcssNeto', '% s/\nneto', 'Cargas', 'p'], ['pctCcssCobrado', '% s/\ncobrado', 'Cargas', 'p'],
+    ['horasPagas', 'Hs\npagas', 'Horas', 'h'], ['valorHoraTrabajada', '$/hora\ntrab.', 'Horas', 'n'],
   ];
+  const TIT_EXCEL = { legajo: 'Legajo', nombre: 'Empleado', departamento: 'Departamento' };           // en el Excel van los títulos completos
+  const tituloExcel = c => TIT_EXCEL[c[0]] || String(c[1]).replace(/-\n/g, '').replace(/\n/g, ' ');
+  // «Apellido, Car.» (apellido + 3 letras del nombre); el nombre completo queda en el cursor
+  const corto = n => { const s = String(n || ''), i = s.indexOf(','); if (i < 0) return s; const nom = s.slice(i + 1).trim(); return s.slice(0, i) + ', ' + nom.slice(0, 3) + (nom.length > 3 ? '.' : ''); };
+  // «GERENCIA COMPRAS Y LOGISTICA» → «Compras y logist.»; el nombre completo queda en el cursor
+  const deptoCorto = d => { let t = String(d || '').replace(/^GERENCIA\s+/i, '').trim().toLowerCase(); if (!t) return ''; t = t.charAt(0).toUpperCase() + t.slice(1); return t.length > 15 ? t.slice(0, 14).trim() + '.' : t; };
 
   // Orden estable para paginar: no todas las tablas tienen columna «id» (rrhh_conceptos usa nro_concepto+empresa, rrhh_empleados usa legajo)
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'] };
+  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'], rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_efectivo_hist: ['periodo', 'legajo', 'grupo'] };
   const ordenar = (q, tabla) => (ORDEN[tabla] || ['id']).reduce((x, c) => x.order(c), q);
 
   async function traerTodo(sb, tabla, columnas, periodo) {
@@ -60,15 +66,17 @@
       return;
     }
     $main.innerHTML = '<div class="empty">Cargando…</div>';
-    let periodos, catalogo, empleados;
+    let periodos, catalogo, empleados, histMes = new Map(), efMes = new Map();   // bonos del histórico y efectivo histórico por mes (se suman cuando la liquidación de ese mes no los trae)
     try {
       const rp = await sb.from('rrhh_periodos').select('periodo,estado,oc_completo,novedades_completas').order('periodo', { ascending: false });
       if (rp.error) throw new Error('períodos: ' + rp.error.message);
       periodos = rp.data || [];
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
+      try { const [b, pb, bm] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,tipo,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'), traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto').catch(() => [])]); if (root.RRHHIngresos) histMes = root.RRHHIngresos.bonosPorMesYTipo(b, pb, bm); } catch (e) { /* sin histórico de bonos */ }
+      try { if (root.RRHHIngresos) efMes = root.RRHHIngresos.efectivoPorMes(await traerTodo(sb, 'rrhh_efectivo_hist', 'periodo,legajo,grupo,importe')); } catch (e) { /* sin rrhh_22 */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
-    if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar informes».</div>'; return; }
+    if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar de Tango».</div>'; return; }
 
     const cache = {};
     const est = { periodo: periodos[0].periodo, depto: '', texto: '', informe: null, filas: null };
@@ -79,6 +87,7 @@
         <label>Departamento<select id="cs-depto"><option value="">Todos</option></select></label>
         <label>Buscar<input type="search" id="cs-buscar" placeholder="Legajo o nombre" autocomplete="off"></label>
         <span class="sp"></span>
+        ${PERM.editar.has('liquidacion') && root.RRHHCostoMensual ? '<button class="btn" id="cs-guardar" type="button" title="Recalcula el costo de cada legajo de este mes y lo guarda (hora estándar M.O.D. para el Master de costos)">Guardar costo del mes</button>' : ''}
         <button class="btn" id="cs-export" type="button">Exportar a Excel</button>
       </div>
       <div id="cs-alertas"></div>
@@ -93,10 +102,13 @@
       if (!cache[est.periodo]) {
         try {
           const filas = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', est.periodo));
-          cache[est.periodo] = { filas, informe: Informe.construir({ filas, catalogo, empleados }) };
+          const Ing = root.RRHHIngresos, inf0 = Informe.construir({ filas, catalogo, empleados });
+          const e0 = Ing ? Ing.conEfectivoHistorico(inf0, efMes.get(est.periodo)) : { informe: inf0, agregado: 0 };
+          const b0 = Ing ? Ing.conBonosHistoricos(e0.informe, histMes.get(est.periodo)) : { informe: e0.informe, agregado: 0 };
+          cache[est.periodo] = { filas, informe: b0.informe, ef: e0.agregado ? e0 : null, bo: b0.agregado ? b0 : null };
         } catch (e) { $('cs-tabla').innerHTML = '<div class="empty">No pude cargar el mes: ' + esc(e.message) + '</div>'; return; }
       }
-      est.informe = cache[est.periodo].informe; est.filas = cache[est.periodo].filas;
+      est.informe = cache[est.periodo].informe; est.filas = cache[est.periodo].filas; est.ef = cache[est.periodo].ef; est.bo = cache[est.periodo].bo;
       const dep = $('cs-depto');
       dep.innerHTML = '<option value="">Todos</option>' + est.informe.departamentos.map(d => '<option value="' + esc(d) + '">' + esc(d) + '</option>').join('');
       est.depto = ''; pintarAlertas(); pintarTabla();
@@ -107,7 +119,9 @@
       if (a.sinCatalogar.length) msgs.push(['mal', 'Conceptos sin catalogar (frenan el cierre): ' + a.sinCatalogar.map(x => x.empresa + ':' + x.nro_concepto).join(', ') + '. Sus importes no están en el costo.']);
       if (a.sinTrata.length) msgs.push(['mal', 'Conceptos sin tratamiento definido (frenan el cierre): ' + a.sinTrata.map(x => x.empresa + ':' + x.nro_concepto).join(', ') + '. Sus importes no están en el costo.']);
       if (a.legajosSinPadron.length) msgs.push(['av', 'Legajos liquidados que no están en el padrón: ' + a.legajosSinPadron.join(', ') + '.']);
-      if (p && p.oc_completo === false) msgs.push(['av', 'Este mes está marcado con la liquidación OC INCOMPLETA: el costo puede estar subestimado y no es comparable con meses completos.']);
+      if (est.ef) msgs.push(['av', 'Este mes no tiene liquidación OC en Tango: se sumó el efectivo de las hojas Admin, Ope y Gcia (' + num(est.ef.agregado) + ' a ' + est.ef.personas + ' personas' + ').' + (est.ef.sinFila ? ' ' + est.ef.sinFila + ' sin fila este mes quedan afuera.' : '') + ' En el detalle de cada persona no se ve ese efectivo.']);
+      if (est.bo) msgs.push(['av', 'La liquidación de este mes no trae bonos de proyecto: se sumaron los del histórico, por el mes contable (' + num(est.bo.agregado) + ' a ' + est.bo.personas + ' personas' + (est.bo.sinFila ? '; ' + est.bo.sinFila + ' sin fila este mes quedan afuera' : '') + '). En el detalle de cada persona no se ven.']);
+      if (p && p.oc_completo === false && !est.ef) msgs.push(['av', 'Este mes está marcado con la liquidación OC INCOMPLETA: el costo puede estar subestimado y no es comparable con meses completos.']);
       $('cs-alertas').innerHTML = msgs.length ? '<div class="alertas">' + msgs.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('') + '</div>' : '';
     }
 
@@ -120,15 +134,19 @@
     // Tabla estándar (ordenar, filtrar con selección múltiple, ajustar anchos): ver rrhh-tabla.js
     const columnas = COLS.map(([k, tit, grupo, tipo]) => {
       const c = { k, titulo: tit, grupo, tipo };
-      if (k === 'legajo') { c.sticky = true; c.cls = 'izq'; c.min = 70; }
-      else if (k === 'nombre') { c.sticky = true; c.cls = 'izq'; c.min = 190; c.texto = f => (f.nombre == null ? '(sin padrón)' : f.nombre); c.valor = c.texto; }
+      c.fijo = true; c.min = 70;
+      if (k === 'legajo') { c.sticky = true; c.cls = 'izq'; c.min = 46; }
+      else if (k === 'nombre') { c.sticky = true; c.cls = 'izq'; c.min = 118; c.texto = f => (f.nombre == null ? '(sin padrón)' : corto(f.nombre)); c.html = f => '<span title="' + esc(f.nombre == null ? 'sin padrón' : f.nombre) + '">' + esc(f.nombre == null ? '(sin padrón)' : corto(f.nombre)) + '</span>'; c.valor = f => (f.nombre == null ? '(sin padrón)' : f.nombre); }
+      else if (k === 'departamento') { c.cls = 'izq'; c.min = 96; c.texto = f => deptoCorto(f.departamento); c.html = f => '<span title="' + esc(f.departamento || '') + '">' + esc(deptoCorto(f.departamento)) + '</span>'; c.valor = f => f.departamento || ''; }
       else if (tipo === 'txt') c.cls = 'izq';
+      else if (tipo === 'p') c.min = 58;
+      else if (k === 'horasPagas') c.min = 56;
       if (tipo === 'p') c.texto = f => pct(f[k]);
       else if (tipo === 'n' || tipo === 'h') c.texto = f => num(f[k], false);
       return c;
     });
     const grid = Tabla.crear({
-      el: $('cs-tabla'), id: 'costos', columnas, esc, filaAttrs: f => 'data-legajo="' + f.legajo + '"',
+      el: $('cs-tabla'), id: 'costos-v2', compacta: true, columnas, esc, filaAttrs: f => 'data-legajo="' + f.legajo + '"',
       pie: rows => { const tot = Informe.totalizar(rows); return COLS.map(c => {
         if (c[0] === 'legajo') return '';
         if (c[0] === 'nombre') return 'TOTAL · ' + tot.personas + ' persona' + (tot.personas === 1 ? '' : 's');
@@ -172,7 +190,7 @@
 
     function exportar() {
       const rows = grid.filtradas(), tot = Informe.totalizar(rows);      // respeta los filtros y el orden de la tabla
-      const aoa = [COLS.map(c => (c[2] ? c[2] + ' · ' : '') + c[1])];
+      const aoa = [COLS.map(c => (c[2] ? c[2] + ' · ' : '') + tituloExcel(c))];
       rows.forEach(f => aoa.push(COLS.map(c => (f[c[0]] == null ? '' : f[c[0]]))));
       aoa.push(COLS.map((c, i) => (i === 1 ? 'TOTAL' : c[3] === 'txt' || c[0] === 'valorHoraTrabajada' ? '' : (tot[c[0]] == null ? '' : tot[c[0]]))));
       const wb = XLSX.utils.book_new();
@@ -184,6 +202,13 @@
     $('cs-depto').addEventListener('change', ev => { est.depto = ev.target.value; pintarTabla(); });
     $('cs-buscar').addEventListener('input', ev => { est.texto = ev.target.value; pintarTabla(); });
     $('cs-export').addEventListener('click', exportar);
+    if ($('cs-guardar')) $('cs-guardar').addEventListener('click', async () => {
+      const b = $('cs-guardar'); b.disabled = true;
+      const aviso = (k, t) => $('cs-alertas').insertAdjacentHTML('afterbegin', '<div class="alertas"><div class="est ' + k + '">' + esc(t) + '</div></div>');
+      try { const g = await root.RRHHCostoMensual.guardar(sb, est.periodo, catalogo); aviso('ok', 'Costo de ' + nombreMes(est.periodo) + ' guardado: ' + g.legajos + ' legajos.'); }
+      catch (e) { aviso('mal', 'No se guardó el costo de ' + nombreMes(est.periodo) + ': ' + e.message); }
+      b.disabled = false;
+    });
     $('cs-tabla').addEventListener('click', ev => { const tr = ev.target.closest('tr[data-legajo]'); if (tr) abrirDetalle(Number(tr.dataset.legajo)); });
     await cargarPeriodo();
   }

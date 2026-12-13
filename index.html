@@ -27,9 +27,10 @@ a{color:var(--olive-deep);}
 /* ===== LAYOUT ===== */
 .app{display:flex;min-height:100vh;}
 .app[hidden]{display:none;}
-.side{width:210px;flex:none;background:#2f3a26;color:#e7ecdf;display:flex;flex-direction:column;padding:18px 13px;position:sticky;top:0;height:100vh;}
+.side{width:210px;flex:none;background:#2f3a26;color:#e7ecdf;display:flex;flex-direction:column;padding:18px 13px;position:sticky;top:0;height:100vh;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:#566648 transparent;}   /* si el menú es más alto que la ventana, se desplaza adentro (antes se salía del fondo verde y quedaba claro sobre claro) */
 .side .brand{color:#fff;font-family:'Quicksand',sans-serif;font-weight:700;font-size:17px;letter-spacing:.02em;line-height:22px;padding:0 6px 4px;}
 .side .brand-sub{color:#9fb08c;font-size:11px;font-weight:600;padding:0 6px 14px;letter-spacing:.02em;}
+.nav-group-lbl[hidden]{display:none;}
 .nav-group-lbl{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#7e8a6c;font-weight:700;padding:14px 13px 5px;}
 .navbtn{display:flex;align-items:center;gap:9px;background:none;border:none;color:#cdd6bf;padding:9px 12px;border-radius:9px;font-size:13px;font-weight:600;text-align:left;letter-spacing:.01em;transition:.15s;width:100%;}
 .navbtn[hidden]{display:none;}
@@ -38,6 +39,9 @@ a{color:var(--olive-deep);}
 .navbtn.active{background:var(--olive);color:var(--olive-ink);}
 .side .sp{flex:1;}
 .side .data-actions .lbl{font-size:10px;letter-spacing:.16em;color:#9fb08c;font-weight:700;margin-bottom:2px;padding:0 4px;}
+.btn-mini{background:#fff;border:1px solid var(--line-strong);color:var(--olive-ink);padding:4px 10px;border-radius:8px;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;}
+.btn-mini:hover{background:var(--chip);}
+.btn-mini:focus-visible{outline:2px solid var(--olive-deep);outline-offset:2px;}
 .minib{background:rgba(255,255,255,.08);border:none;color:#dfe7d3;padding:9px 11px;border-radius:8px;font-size:12px;font-weight:600;display:flex;align-items:center;gap:8px;width:100%;margin-top:6px;}
 .minib svg{width:15px;height:15px;}
 .minib:hover{background:rgba(255,255,255,.16);}
@@ -86,6 +90,7 @@ input[type=file]{font-size:12.5px;color:var(--ink);max-width:100%;}
 
 /* ===== COSTO POR EMPLEADO ===== */
 .barra{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px;}
+.barra label[hidden]{display:none !important;}
 .barra label{font-size:11.5px;color:var(--muted);font-weight:600;display:flex;flex-direction:column;gap:3px;}
 .barra select,.barra input[type=search]{border:1px solid var(--line-strong);border-radius:9px;padding:7px 10px;font-size:13px;background:#fbfaf4;color:var(--ink);min-width:150px;}
 .barra .sp{flex:1;}
@@ -108,13 +113,29 @@ table.tbl{border-collapse:separate;border-spacing:0;font-size:12.5px;min-width:1
 .tbl tr.grupo td{background:var(--olive-soft);font-weight:700;}
 /* tabla estándar (js/rrhh-tabla.js) */
 table.tbl.fija{table-layout:fixed;min-width:0;}
+.tbl.fija.compacta th,.tbl.fija.compacta td{padding:6px 5px;font-size:12px;}   /* tablas que tienen que entrar en una tablet sin desplazar (opción compacta de RRHHTabla) */
 .tbl.fija th,.tbl.fija td{overflow:hidden;text-overflow:ellipsis;}
 .tbl.fija thead th{position:sticky;overflow:visible;padding-right:14px;}
 .tbl.fija th .th-in{display:flex;align-items:center;gap:4px;justify-content:inherit;}
 .tbl.fija th.izq .th-in{justify-content:flex-start;}
 .tbl.fija th:not(.izq):not(.g) .th-in{justify-content:flex-end;}
-.tbl.fija .th-t{cursor:pointer;overflow:hidden;text-overflow:ellipsis;user-select:none;}
-.tbl.fija .th-ord{font-size:9px;color:var(--olive-deep);min-width:8px;}
+.tbl.fija .th-t{cursor:pointer;overflow:visible;white-space:normal;line-height:1.15;user-select:none;}   /* el título se parte en dos líneas antes de cortarse con «…» */
+.tbl.fija .th-t.dos{white-space:pre-line;line-height:1.15;overflow:visible;}
+.es-centro .tbl.fija thead th .th-in{justify-content:center;}
+.es-centro .tbl.fija .th-t{text-align:center;}   /* escalas: títulos centrados */
+.es-centro .tbl.fija thead th{text-align:center;}
+.fija-arriba{position:sticky;z-index:15;background:var(--bg);padding:8px 0 6px;margin-bottom:0;border-bottom:8px solid var(--bg);box-shadow:0 1px 0 var(--line);}   /* el aire de abajo es borde del mismo color (no margen) para que no se vea pasar lo que se desplaza entre una barra fija y la siguiente */   /* la barra de arriba queda fija al bajar (js/rrhh-visual-fija.js) */
+.tabla-fija{position:sticky;z-index:6;}   /* la tabla principal queda fija bajo las barras (js/rrhh-visual-fija.js) */
+.tbl.fija td.cen{text-align:center !important;}   /* valores centrados (Bonos de Producción) */
+.tbl.fija th.cen:not(.g) .th-in{justify-content:center;}
+.lq-compu .tbl.fija.compacta th,.lq-compu .tbl.fija.compacta td{font-size:11px;padding:6px 4px;}   /* Liquidación: que entre entera en la pantalla de una compu */
+.tbl.fija thead th.g.mesa{background:#d9e3c9;color:var(--olive-ink);font-size:13px;letter-spacing:.04em;border-left:2px solid var(--olive-deep);}   /* un cartel de color por mes */
+.tbl.fija thead th.g.mesb{background:#e9dfc4;color:var(--olive-ink);font-size:13px;letter-spacing:.04em;border-left:2px solid #b59a52;}
+.tbl.fija td.mesb,.tbl.fija thead th.mesb:not(.g){background:#faf6ea;}
+.tbl.fija td.mesa,.tbl.fija thead th.mesa:not(.g){background:#fff;}
+.tbl.fija td.mini,.tbl.fija thead th.mini{border-left:2px solid var(--line-strong);}
+.tbl.fija .th-ord{font-size:9px;color:var(--olive-deep);}
+.tbl.fija .th-ord:empty{display:none;}   /* sin orden aplicado no ocupa lugar: más ancho para el título */
 .tbl.fija .th-fil{border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:11px;padding:2px 3px;border-radius:5px;line-height:1;}
 .tbl.fija .th-fil:hover{background:var(--olive-soft);}
 .tbl.fija .th-fil.on{background:var(--olive-deep);color:#fff;}
@@ -169,12 +190,31 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
     <div class="brand">4housing</div>
     <div class="brand-sub">Recursos Humanos</div>
     <nav id="nav">
-      <div class="nav-group-lbl">Liquidación</div>
-      <button class="navbtn active" type="button" data-vista="importar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Importar informes</span></button>
+      <div class="nav-group-lbl">Preparar el mes</div>
+      <button class="navbtn" type="button" data-vista="legajos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5M16 6.5h5M16 10h5M16 13.5h3"/></svg>Legajos</button>
+      <button class="navbtn" type="button" data-vista="categorias"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="19" cy="17" r="1.6"/></svg>Categorías</button>
+      <button class="navbtn" type="button" data-vista="escalas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg><span>Escalas salariales</span></button>
+      <button class="navbtn" type="button" data-vista="fichadas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>Fichadas</span></button>
+      <button class="navbtn" type="button" data-vista="vacaciones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Vacaciones</button>
+      <button class="navbtn" type="button" data-vista="autorizar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 12l4 4 10-10"/></svg>Autorizaciones</button>
+      <button class="navbtn" type="button" data-vista="previsiones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9l2 2 3-3M8 15h8"/></svg><span>Previsiones para Tango</span></button>
+      <button class="navbtn" type="button" data-vista="novedades"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>Novedades</button>
+      <button class="navbtn" type="button" data-vista="prestamos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v10M9.5 9.5c0-1 1-1.7 2.5-1.7s2.5.7 2.5 1.7-1 1.5-2.5 1.9-2.5.9-2.5 2 1 1.7 2.5 1.7 2.5-.7 2.5-1.7"/></svg><span>Préstamos</span></button>
+      <button class="navbtn" type="button" data-vista="ausentismo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="8.2" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="15.8" r="1.5"/></svg><span>Ausentismo</span></button>
+      <button class="navbtn" type="button" data-vista="efectivomens"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Efectivo mensualizados</span></button>
+      <button class="navbtn" type="button" data-vista="efectivoope"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Efectivo operarios</span></button>
+      <button class="navbtn" type="button" data-vista="efectivonqn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/><path d="M19 5L5 19"/></svg><span>Efectivo Oper NQN</span></button>
+      <button class="navbtn" type="button" data-vista="bonoproy"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg><span>Bonos de proyecto</span></button>
+      <div class="nav-group-lbl">Controlar</div>
+      <button class="navbtn" type="button" data-vista="importar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></svg><span>Importar de Tango</span></button>
+      <button class="navbtn" type="button" data-vista="controles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><span>Controles</span></button>
+      <div class="nav-group-lbl">Costos</div>
       <button class="navbtn" type="button" data-vista="costos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><path d="M16.5 5.5a3 3 0 0 1 0 5.6M18 14.3c1.9.8 3 2.6 3 5.7"/></svg><span>Costo por empleado</span></button>
       <button class="navbtn" type="button" data-vista="mesames"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Costo por mes</span></button>
-      <button class="navbtn" type="button" data-vista="bonos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg><span>Bonos</span></button>
-      <button class="navbtn" type="button" data-vista="controles"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9"/></svg><span>Controles</span></button>
+      <button class="navbtn" type="button" data-vista="ingresos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Ingresos por persona</span></button>
+      <button class="navbtn" type="button" data-vista="costoconcepto"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Costo por concepto</span></button>
+      <button class="navbtn" type="button" data-vista="bonos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.3 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg><span>Bonos (histórico)</span></button>
+      <button class="navbtn" type="button" data-vista="asientos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M5 3h14v18H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>Asientos</span></button>
     </nav>
     <div class="sp"></div>
     <div class="data-actions">
@@ -203,17 +243,83 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-calculo.js"></script>
 <script src="js/rrhh-costo-hora.js"></script>
 <script src="js/rrhh-informe-costo.js"></script>
+<script src="js/rrhh-costo-mensual.js"></script>
 <script src="js/rrhh-tabla.js"></script>
 <script src="js/rrhh-vista-costos.js"></script>
 <script src="js/rrhh-mes-a-mes.js"></script>
 <script src="js/rrhh-vista-mes-a-mes.js"></script>
+<script src="js/rrhh-ingresos.js"></script>
+<script src="js/rrhh-vista-ingresos.js"></script>
+<script src="js/rrhh-costo-concepto.js"></script>
+<script src="js/rrhh-vista-costo-concepto.js"></script>
 <script src="js/rrhh-bonos.js"></script>
 <script src="js/rrhh-bonos-pedidos.js"></script>
 <script src="js/rrhh-vista-bonos-pedidos.js"></script>
 <script src="js/rrhh-vista-bonos.js"></script>
+<script src="js/rrhh-bono-proyecto.js"></script>
+<script src="js/rrhh-escalas-historicas.js"></script>
+<script src="js/rrhh-proyectos.js"></script>
+<script src="js/rrhh-copar-operarios.js"></script>
+<script src="js/rrhh-copar-imputacion.js"></script>
+<script src="js/rrhh-vista-copar.js"></script>
+<script src="js/rrhh-copar-admin.js"></script>
+<script src="js/rrhh-vista-copar-admin.js"></script>
+<script src="js/rrhh-beneficios.js"></script>
+<script src="js/rrhh-vista-beneficios.js"></script>
+<script src="js/rrhh-planificacion.js"></script>
+<script src="js/rrhh-vista-bonoproy.js"></script>
+<script src="js/rrhh-bono-extra.js"></script>
+<script src="js/rrhh-vista-bono-extra.js"></script>
+<script src="js/rrhh-vista-bono-produccion.js"></script>
+<script src="js/rrhh-vista-proyectos-hab.js"></script>
+<script src="js/rrhh-vista-bonos-hub.js"></script>
+<script src="js/rrhh-efectivo-ope.js"></script>
+<script src="js/rrhh-imputacion-ope.js"></script>
+<script src="js/rrhh-vista-efectivo-ope.js"></script><script src="js/rrhh-efectivo-nqn.js"></script><script src="js/rrhh-vista-efectivo-nqn.js"></script>
+<script src="js/rrhh-escalas-grilla.js"></script>
+<script src="js/rrhh-escalas-excel.js"></script><script src="js/rrhh-paritaria-uom.js"></script>
+<script src="js/rrhh-nqn.js"></script><script src="js/rrhh-vista-nqn.js"></script><script src="js/rrhh-vista-escalas.js"></script>
 <script src="js/rrhh-f931-pdf.js"></script>
+<script src="js/rrhh-control-novedades.js"></script>
+<script src="js/rrhh-control-fichadas.js"></script>
 <script src="js/rrhh-vista-controles.js"></script>
+<script src="js/rrhh-conciliacion.js"></script>
+<script src="js/rrhh-vista-conciliacion.js"></script>
+<script src="js/rrhh-asientos.js"></script>
+<script src="js/rrhh-vista-asientos.js"></script>
+<script src="js/rrhh-fichadas.js"></script>
+<script src="js/rrhh-vista-fichadas.js"></script>
+<script src="js/rrhh-combo.js"></script>
+<script src="js/rrhh-codigos-novedad.js"></script>
+<script src="js/rrhh-novedades.js"></script>
+<script src="js/rrhh-vista-novedades.js"></script>
+<script src="js/rrhh-vacaciones.js"></script>
+<script src="js/rrhh-vac-plan.js"></script>
+<script src="js/rrhh-vista-vac-plan.js"></script>
+<script src="js/rrhh-vista-vacaciones.js"></script>
+<script src="js/rrhh-vista-autorizar.js"></script>
+<script src="js/rrhh-extras.js"></script>
+<script src="js/rrhh-vista-extras.js"></script>
+<script src="js/rrhh-imputacion-extras.js"></script>
+<script src="js/rrhh-efectivo-mens.js"></script>
+<script src="js/rrhh-vista-efectivo-mens.js"></script>
+<script src="js/rrhh-prestamos.js"></script>
+<script src="js/rrhh-vista-prestamos.js"></script>
+<script src="js/rrhh-prestamos-efvo.js"></script>
+<script src="js/rrhh-vista-prestamos-efvo.js"></script>
+<script src="js/rrhh-visual-fija.js"></script>
+<script src="js/rrhh-adelantos-copar.js"></script>
+<script src="js/rrhh-vista-adelantos-copar.js"></script>
+<script src="js/rrhh-vista-prestamos-hub.js"></script>
+<script src="js/rrhh-ausentismo.js"></script>
+<script src="js/rrhh-vista-ausentismo.js"></script>
+<script src="js/rrhh-previsiones.js"></script>
+<script src="js/rrhh-vista-previsiones.js"></script>
+<script src="js/rrhh-legajos-tango.js"></script><script src="js/rrhh-vista-legajos.js"></script>
+<script src="js/rrhh-categorias.js"></script><script src="js/rrhh-persona.js"></script>
+<script src="js/rrhh-vista-categorias.js"></script>
 <script src="js/rrhh-importador.js"></script>
+<script src="js/rrhh-efectivo-hist.js"></script>
 <script>
 /* ==========================================================================
    Recursos Humanos — mismo shell de acceso que el portal y las demás apps.
@@ -226,6 +332,7 @@ const CONFIG = {
 const SECTOR = 'rrhh';
 
 const $main = document.getElementById('main');
+if (window.RRHHVisualFija) RRHHVisualFija.iniciar($main, document.querySelector('.topbar'));   // inmovilizar la visual: la barra de arriba queda fija al bajar
 const $app  = document.getElementById('app');
 const $gate = document.getElementById('gate');
 let sb = null;
@@ -264,11 +371,11 @@ function vistaSinSector(perfil){
 // Mismo criterio que la base (rrhh_puede_ver / rrhh_puede_editar): dirección = todo; SIN lista guardada NO se ve nada
 // (son sueldos: el valor por defecto es negar). Solo visión (lector) nunca edita. La base es la que manda; esto solo evita
 // mostrar pantallas que después no se podrían usar.
-const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'bonos_carga', 'bonos_autoriza'];
-const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', bonos: 'costos', controles: 'liquidacion' };
+const RRHH_SECCIONES = ['liquidacion', 'costos', 'config', 'autorizar', 'bonos_carga', 'bonos_autoriza'];
+// Una vista puede abrirse con permiso Ver en cualquiera de las secciones de su lista (cada solapa de adentro vuelve a controlar el suyo)
+const puedeVerVista = v => { const s = VISTA_SECCION[v]; return Array.isArray(s) ? s.some(x => PERM.ver.has(x)) : PERM.ver.has(s); };
+const VISTA_SECCION = { importar: 'liquidacion', costos: 'costos', mesames: 'costos', ingresos: 'costos', costoconcepto: 'costos', bonos: ['costos', 'bonos_carga', 'bonos_autoriza'], bonoproy: 'costos', escalas: 'costos', escalasind: 'costos', copar: 'costos', efectivomens: ['costos', 'autorizar', 'liquidacion'], efectivoope: 'costos', efectivonqn: 'costos', controles: 'liquidacion', asientos: 'liquidacion', fichadas: 'liquidacion', novedades: 'liquidacion', vacaciones: 'liquidacion', legajos: 'liquidacion', categorias: 'liquidacion', autorizar: 'autorizar', prestamos: 'liquidacion', ausentismo: 'liquidacion', previsiones: 'liquidacion' };
 const PERM = { ver: new Set(), editar: new Set() };
-// «Bonos» la ven quienes tienen el histórico («costos») y también el supervisor («bonos_carga») y RRHH («bonos_autoriza») para los pedidos.
-const puedeVerVista = v => (v === 'bonos' ? ['costos', 'bonos_carga', 'bonos_autoriza'].some(s => PERM.ver.has(s)) : PERM.ver.has(VISTA_SECCION[v]));
 function permisosRrhh(perfil, fila){
   if (perfil.es_direccion) { RRHH_SECCIONES.forEach(x => { PERM.ver.add(x); PERM.editar.add(x); }); return; }
   const pm = (fila && fila.permisos) || {}, cargo = String((fila && fila.cargo) || '').toLowerCase();
@@ -283,7 +390,8 @@ function vistaApp(perfil, cargo, fila){
   document.getElementById('who-nombre').textContent = (perfil.nombre || perfil.email || '') + (cargo ? ' · ' + cargo : '');
   permisosRrhh(perfil, fila);
   document.querySelectorAll('#nav .navbtn').forEach(b => { b.hidden = !puedeVerVista(b.dataset.vista); });
-  const primera = ['importar', 'costos', 'controles', 'bonos'].find(puedeVerVista);
+  document.querySelectorAll('#nav .nav-group-lbl').forEach(l => { let n = l.nextElementSibling, hay = false; while (n && !n.classList.contains('nav-group-lbl')) { if (n.classList.contains('navbtn') && !n.hidden) hay = true; n = n.nextElementSibling; } l.hidden = !hay; });
+  const primera = ['importar', 'costos', 'controles', 'autorizar', 'bonos'].find(v => puedeVerVista(v));
   if (!primera) {
     pantallaAcceso('Tu usuario (<b>' + esc(perfil.nombre || perfil.email) + '</b>) tiene acceso a Recursos Humanos pero ninguna sección habilitada.<br><span style="font-size:12px;color:var(--muted)">Pedile a dirección que te tilde las secciones en la pantalla de Usuarios del portal.</span>',
       'Cerrar sesión', salir);
@@ -297,9 +405,28 @@ const titulo = (t, sub) => { document.getElementById('pageTitle').textContent = 
 const VISTAS = {
   importar: vistaImportar,
   costos: () => RRHHVistaCostos.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, Tabla: RRHHTabla, titulo }),
+  costoconcepto: () => RRHHVistaCostoConcepto.montar({ sb, $main, esc, PERM, XLSX, Concepto: RRHHCostoConcepto, Ingresos: RRHHIngresos, Tabla: RRHHTabla, titulo }),
+  ingresos: () => RRHHVistaIngresos.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, Ingresos: RRHHIngresos, Tabla: RRHHTabla, titulo }),
   mesames: () => RRHHVistaMesAMes.montar({ sb, $main, esc, PERM, XLSX, Informe: RRHHInformeCosto, MesAMes: RRHHMesAMes, Tabla: RRHHTabla, titulo }),
   bonos: () => RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos: RRHHBonos, Calc: RRHHCalculo, Tabla: RRHHTabla, titulo, Pedidos: RRHHBonosPedidos, VistaPedidos: RRHHVistaBonosPedidos }),
-  controles: () => RRHHVistaControles.montar({ sb, $main, esc, PERM, Calc: RRHHCalculo, F931Pdf: RRHHF931Pdf, cargarPdfJs, titulo }),
+  bonoproy: () => RRHHVistaBonosHub.montar({ sb, Proyectos: RRHHProyectos, modo: 'bonos', Be: RRHHBonoExtra, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
+  escalas: () => RRHHVistaEscalas.montar({ sb, $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Grilla: RRHHEscalasGrilla, Excel: RRHHEscalasExcel, Paritaria: RRHHParitariaUOM, Tabla: RRHHTabla, titulo }),
+  escalasind: () => RRHHVistaBonoProy.montar({ sb, Proyectos: RRHHProyectos, modo: 'escalas', $main, esc, PERM, XLSX, Hist: RRHHEscalasHist, Bono: RRHHBonoProyecto, Plan: RRHHPlanificacion, Tabla: RRHHTabla, titulo }),
+  copar: () => RRHHVistaCopar.montar({ sb, $main, esc, PERM, XLSX, Copar: RRHHCopar, Persona: RRHHPersona, Tabla: RRHHTabla, titulo }),
+  efectivonqn: () => RRHHVistaEfectivoNqn.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Persona: RRHHPersona, Nqn: RRHHEfectivoNqn }),
+  efectivoope: () => RRHHVistaEfectivoOpe.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCopar, Persona: RRHHPersona, Efo: RRHHEfectivoOpe, Ben: RRHHBeneficios, Be: RRHHBonoExtra, Ade: RRHHAdelantosCopar }),
+  efectivomens: () => RRHHVistaEfectivoMens.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo, Copar: RRHHCoparAdmin, Ext: RRHHExtras, Ben: RRHHBeneficios, Efm: RRHHEfectivoMens, Be: RRHHBonoExtra, Ade: RRHHAdelantosCopar, Proyectos: RRHHProyectos }),
+  legajos: () => RRHHVistaLegajos.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
+  categorias: () => RRHHVistaCategorias.montar({ sb, $main, esc, PERM, XLSX, Cat: RRHHCategorias, Persona: RRHHPersona, Tango: RRHHLegajosTango, Tabla: RRHHTabla, titulo }),
+  vacaciones: () => RRHHVistaVacaciones.montar({ sb, $main, esc, PERM, XLSX, Vacaciones: RRHHVacaciones, Persona: RRHHPersona, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
+  novedades: () => RRHHVistaNovedades.montar({ sb, $main, esc, PERM, XLSX, Novedades: RRHHNovedades, Tabla: RRHHTabla, Combo: RRHHCombo, titulo }),
+  fichadas: () => RRHHVistaFichadas.montar({ sb, $main, esc, PERM, XLSX, Fichadas: RRHHFichadas, Novedades: RRHHNovedades, Tabla: RRHHTabla, titulo }),
+  asientos: () => RRHHVistaAsientos.montar({ sb, Proyectos: RRHHProyectos, $main, esc, PERM, XLSX, Asientos: RRHHAsientos, Tabla: RRHHTabla, titulo }),
+  autorizar: () => RRHHVistaAutorizar.montar({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, titulo }),
+  previsiones: () => RRHHVistaPrevisiones.montar({ sb, $main, esc, PERM, XLSX, Previsiones: RRHHPrevisiones, Tabla: RRHHTabla, titulo }),
+  prestamos: () => RRHHVistaPrestamosHub.montar({ Ade: RRHHAdelantosCopar, sb, $main, esc, PERM, XLSX, Prestamos: RRHHPrestamos, Pre: RRHHPrestamosEfvo, Tabla: RRHHTabla, titulo }),
+  ausentismo: () => RRHHVistaAusentismo.montar({ sb, $main, esc, PERM, XLSX, Ausentismo: RRHHAusentismo, Tabla: RRHHTabla, titulo }),
+  controles: () => RRHHVistaConciliacion.conSolapas({ sb, $main, esc, PERM, XLSX, Tabla: RRHHTabla, Calc: RRHHCalculo, Informe: RRHHInformeCosto, Persona: RRHHPersona, Conc: RRHHConciliacion, titulo }, c => RRHHVistaControles.montar({ ...c, Control: RRHHControlNovedades, F931Pdf: RRHHF931Pdf, cargarPdfJs })),
 };
 
 // Lector de PDF (pdf.js): se carga solo cuando se sube un F.931, para no pesar en el resto de la app.
@@ -330,6 +457,7 @@ const ARCHIVOS = [
   { id:'nov4h',  etiqueta:'Novedades registradas · 4H',              tipo:'novedades', empresa:'4H' },
   { id:'novoc',  etiqueta:'Novedades registradas · 4H OC',           tipo:'novedades', empresa:'4H_OC' },
   { id:'padron', etiqueta:'Legajos (padrón)',                        tipo:'padron',    empresa:null },
+  { id:'efectivo', etiqueta:'Efectivo del mes (hojas Admin, Ope y Gcia)', tipo:'efectivo', empresa:null, auto:true },   // se lee solo del Excel de control cuando el mes no tiene hoja OC
 ];
 const cargados = {};   // id -> { nombre, res } | { nombre, error }
 let catalogo = null;   // rrhh_conceptos, se pide una vez
@@ -345,6 +473,7 @@ async function leerExcel(file, tipo){
   for (const n of wb.SheetNames){
     if (RRHHImportador.esHojaDerivada(n)) continue;                  // Project, Resumen, SUSS… del Excel de control no son informes
     const m = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
+    if (tipo === 'padron' && RRHHLegajosTango.esFormato(m)) return m;   // también acepta el export «Legajos» de Tango
     if (RRHHImportador.pareceInforme(m, tipo)) return m;
   }
   throw new Error('No encontré ninguna hoja con el formato de este informe.');
@@ -373,9 +502,10 @@ async function alElegirControl(ev){
     const R = RRHHImportador;
     const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
     const h = R.hojasDeControl(wb.SheetNames);
-    if (!h.cuatroH || !h.oc) throw new Error('No encontré las hojas «Liquidacion Mensual» y «Liquidacion Mensual (2)»: ¿es el Excel de control del mes?');
+    if (!h.cuatroH) throw new Error('No encontré la hoja «Liquidacion Mensual»: ¿es el Excel de control del mes?');
     const leer = n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
-    const partes = { res4h: [h.cuatroH, R.parseResumen], resoc: [h.oc, R.parseResumen] };
+    const partes = { res4h: [h.cuatroH, R.parseResumen] };
+    if (h.oc) partes.resoc = [h.oc, R.parseResumen];
     if (h.padron) partes.padron = [h.padron, R.parsePadron];
     for (const [id, [hoja, parser]] of Object.entries(partes)) {
       const res = parser(leer(hoja));
@@ -383,8 +513,23 @@ async function alElegirControl(ev){
       pintarArchivo(id, res);
       const $f = document.getElementById('f-' + id); if ($f) $f.value = '';
     }
+    // Meses sin hoja OC (el efectivo todavía no se llevaba en Tango): el efectivo sale de las hojas Admin, Ope y Gcia.
+    delete cargados.efectivo; const $ef = document.getElementById('est-efectivo');
+    if (!h.oc) {
+      delete cargados.resoc; const $so = document.getElementById('est-resoc'); if ($so) { $so.className = 'est av'; $so.textContent = 'Este mes no tiene hoja de OC (el efectivo se lee de Admin, Ope y Gcia)'; }
+      const he = RRHHEfectivoHist.hojasDeEfectivo(wb.SheetNames), mats = {};
+      for (const k of Object.keys(he)) if (he[k]) mats[k] = leer(he[k]);
+      let nqn = new Set();
+      try { const { data } = await sb.from('rrhh_liquidacion_filas').select('legajo').eq('nro_concepto', 55011).limit(1000); nqn = new Set((data || []).map(x => x.legajo)); } catch (e) { /* sin historial de Neuquén: todo Ope va como operarios */ }
+      const re = RRHHEfectivoHist.parseHojas(mats, { neuquen: nqn }); re.periodo = cargados.res4h.res.periodo;
+      cargados.efectivo = { nombre: file.name + ' · Admin, Ope, Gcia', res: re };
+      if ($ef) {
+        const tot = Object.entries(re.resumen).map(([g, r]) => RRHHEfectivoHist.GRUPOS[g] + ': ' + r.personas + ' personas, $' + Math.round(r.total).toLocaleString('es-AR')).join(' · ');
+        $ef.className = 'est ' + (re.errores.length ? 'mal' : 'ok'); $ef.textContent = re.errores.length ? re.errores[0] : (tot || 'Sin efectivo en el mes') + '. No incluye bonos.';
+      }
+    } else if ($ef) { $ef.className = 'est'; $ef.textContent = 'No hace falta: este mes trae la hoja de OC'; }
     for (const id of ['nov4h', 'novoc']) { delete cargados[id]; const $s = document.getElementById('est-' + id); if ($s) { $s.className = 'est'; $s.textContent = 'Sin cargar (este Excel no trae novedades)'; } }
-    const p4 = cargados.res4h.res.periodo, po = cargados.resoc.res.periodo;
+    const p4 = cargados.res4h.res.periodo, po = cargados.resoc ? cargados.resoc.res.periodo : p4;
     if (p4 && p4 === po) document.getElementById('periodo').value = p4;
     $e.className = 'est ' + (p4 && p4 === po ? 'ok' : 'av');
     $e.textContent = 'Leído' + (p4 ? ' · período ' + p4 : '') + (h.padron ? ' · con padrón' : ' · sin hoja de legajos') + '. Revisá los controles y apretá Importar.';
@@ -395,19 +540,21 @@ async function alElegirControl(ev){
 }
 
 function vistaImportar(){
-  document.getElementById('pageTitle').textContent = 'Importar informes';
-  document.getElementById('pageSub').textContent = 'Resumen de conceptos liquidados, novedades y padrón del mes';
+  document.getElementById('pageTitle').textContent = 'Importar de Tango';
+  document.getElementById('pageSub').textContent = 'Lo liquidado y registrado en Tango/Delta, para controlar contra lo que la app indicó';
   $main.innerHTML = `
     <div class="card">
       <div class="card-h"><h3>Informes del período</h3></div>
       <div class="card-b">
-        <p class="nota">Los archivos se leen en tu navegador. Solo se envían legajo, concepto, importes y horas:
+        <p class="nota"><b>Es el único lugar donde se cargan los informes de Tango</b> (liquidado, novedades registradas y padrón): las demás solapas los leen de acá y no los piden de nuevo. Sirven para <b>controlar</b> que lo liquidado coincida con lo que la app indicó (ver Controles). Los archivos se leen en tu navegador. Solo se envían legajo, concepto, importes y horas:
           el C.U.I.L., teléfono y correo nunca salen de tu equipo. Reimportar un informe reemplaza el anterior del mismo período.</p>
         <div class="fila"><label for="periodo">Período</label>
           <div><input type="month" id="periodo" value="${periodoAnterior()}"></div></div>
         <div class="fila"><label for="f-ctrl">Excel de control del mes<br><span class="nota" style="margin:0">LIQUIDACION_MENSUAL_SUELDOS_AAAAMM: trae el recibo 4H, la liquidación OC y los legajos</span></label>
           <div><input type="file" id="f-ctrl" accept=".xlsx,.xls"><div class="est" id="est-ctrl">Sin cargar</div></div></div>
-        ${ARCHIVOS.map(a => `
+        ${ARCHIVOS.map(a => a.auto ? `
+          <div class="fila"><label>${esc(a.etiqueta)}<br><span class="nota" style="margin:0">Solo para meses anteriores a julio de 2026, sin hoja «Liquidacion Mensual (2)»: se lee sola del Excel de control</span></label>
+            <div><div class="est" id="est-${a.id}">Sin cargar</div></div></div>` : `
           <div class="fila"><label for="f-${a.id}">${esc(a.etiqueta)}</label>
             <div><input type="file" id="f-${a.id}" accept=".xlsx,.xls" data-id="${a.id}">
             <div class="est" id="est-${a.id}">Sin cargar</div></div></div>`).join('')}
@@ -425,7 +572,11 @@ function vistaImportar(){
     </div>`;
   document.querySelectorAll('input[type=file][data-id]').forEach(i => i.addEventListener('change', alElegir));
   document.getElementById('f-ctrl').addEventListener('change', alElegirControl);
-  document.getElementById('periodo').addEventListener('change', pintarControles);
+  document.getElementById('periodo').addEventListener('change', () => {
+    // las novedades se leen para el período elegido: si cambia, se vuelven a leer (el archivo puede traer varios meses)
+    for (const a of ARCHIVOS.filter(x => x.tipo === 'novedades')) { const c = cargados[a.id]; if (c && c.matriz) { const res = RRHHImportador.parseNovedades(c.matriz, { periodo: document.getElementById('periodo').value }); cargados[a.id] = { ...c, res, error: null }; pintarArchivo(a.id, res); } }
+    pintarControles();
+  });
   document.getElementById('btn-importar').addEventListener('click', importar);
   pintarControles();
 }
@@ -440,8 +591,8 @@ async function alElegir(ev){
   try {
     const m = await leerExcel(file, a.tipo);
     const R = RRHHImportador;
-    const res = a.tipo === 'resumen' ? R.parseResumen(m) : a.tipo === 'novedades' ? R.parseNovedades(m) : R.parsePadron(m);
-    cargados[a.id] = { nombre: file.name, res };
+    const res = a.tipo === 'resumen' ? R.parseResumen(m) : a.tipo === 'novedades' ? R.parseNovedades(m, { periodo: document.getElementById('periodo').value }) : (a.tipo === 'padron' && RRHHLegajosTango.esFormato(m)) ? (r => ({ ...r, advertencias: r.avisos, tango: true }))(RRHHLegajosTango.leer(m)) : R.parsePadron(m);
+    cargados[a.id] = { nombre: file.name, res, matriz: a.tipo === 'novedades' ? m : null };
     pintarArchivo(a.id, res);
   } catch (e) {
     cargados[a.id] = { nombre: file.name, error: e.message };
@@ -453,7 +604,7 @@ async function alElegir(ev){
 // En la base, el lote de la liquidación se llama 'liquidacion' (en pantalla: 'resumen').
 const tipoLote = a => (a.tipo === 'resumen' ? 'liquidacion' : a.tipo);
 // Cargar informes exige EDITAR «liquidacion»; el padrón exige EDITAR «config».
-const puedeImportar = a => PERM.editar.has(a.tipo === 'padron' ? 'config' : 'liquidacion');
+const puedeImportar = a => PERM.editar.has(a.tipo === 'padron' ? 'config' : a.tipo === 'efectivo' ? 'costos' : 'liquidacion');
 
 function listos(){
   return ARCHIVOS.filter(a => cargados[a.id] && cargados[a.id].res && !cargados[a.id].res.errores.length);
@@ -463,7 +614,7 @@ async function pintarControles(){
   const $c = document.getElementById('controles-body'); if (!$c) return;
   const periodo = document.getElementById('periodo').value;
   const L = listos(), msgs = [];
-  const informes = L.filter(a => a.tipo !== 'padron').map(a => ({ empresa: a.empresa, tipo: a.tipo, periodo: cargados[a.id].res.periodo }));
+  const informes = L.filter(a => a.tipo !== 'padron' && a.tipo !== 'efectivo').map(a => ({ empresa: a.empresa, tipo: a.tipo, periodo: cargados[a.id].res.periodo }));
   const dist = informes.filter(i => i.periodo !== periodo);
   if (dist.length) msgs.push(['mal', 'Hay informes cuyo período no es ' + periodo + ': ' + dist.map(i => i.empresa + ' ' + i.tipo + ' (' + i.periodo + ')').join(', ') + '. No se pueden importar así.']);
   const falta = RRHHCalculo.controlPeriodo(informes).faltan;
@@ -490,7 +641,7 @@ async function pintarControles(){
     }
   }
   const sinPermiso = L.filter(a => !puedeImportar(a));
-  if (sinPermiso.length) msgs.push(['mal', 'No tenés permiso de edición para importar: ' + sinPermiso.map(a => a.etiqueta).join('; ') + ' (se necesita Editar en «' + (sinPermiso.some(a => a.tipo === 'padron') ? 'Configuración' : 'Liquidación') + '»). Pedíselo a dirección en el portal.']);
+  if (sinPermiso.length) msgs.push(['mal', 'No tenés permiso de edición para importar: ' + sinPermiso.map(a => a.etiqueta).join('; ') + ' (se necesita Editar en «' + (sinPermiso.some(a => a.tipo === 'padron') ? 'Configuración' : sinPermiso.some(a => a.tipo === 'efectivo') ? 'Costos' : 'Liquidación') + '»). Pedíselo a dirección en el portal.']);
   $c.innerHTML = (msgs.length
     ? msgs.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('')
     : '<div class="est ok">' + (L.length ? 'Sin alertas.' : 'Cargá al menos un archivo.') + '</div>');
@@ -505,23 +656,41 @@ async function importar(){
   if (!/^\d{4}-\d{2}$/.test(periodo)){ $r.className = 'est mal'; $r.textContent = 'Elegí el período.'; return; }
   const { data: previos, error: e0 } = await sb.from('rrhh_lotes').select('empresa,tipo').eq('periodo', periodo);
   if (e0){ $r.className = 'est mal'; $r.textContent = 'No pude consultar lotes existentes: ' + e0.message; return; }
-  const pisa = L.filter(a => a.tipo !== 'padron' && (previos || []).some(p => p.empresa === a.empresa && p.tipo === tipoLote(a)));
+  const pisa = L.filter(a => a.tipo !== 'padron' && a.tipo !== 'efectivo' && (previos || []).some(p => p.empresa === a.empresa && p.tipo === tipoLote(a)));
   if (pisa.length && !confirm('Ya hay datos cargados de ' + periodo + ' para: ' + pisa.map(a => a.etiqueta).join('; ') + '.\n\nSe van a REEMPLAZAR completos. ¿Continuar?')) return;
   $b.disabled = true; $r.className = 'est'; $r.innerHTML = '';
   const lineas = [];
+  const conLiquidacion = L.some(a => a.tipo === 'resumen');
   for (const a of L){
     const res = cargados[a.id].res;
     // Esquema oficial: la liquidación y las novedades entran por funciones que reemplazan el lote completo en una transacción;
     // el padrón se guarda en rrhh_empleados (solo legajo, nombre y departamento: no pisa tipo de pago, sede ni vínculo).
-    const { error } = a.tipo === 'padron'
+    let error = null, extra = '';
+    if (res.tango){ try { const r = await RRHHLegajosTango.guardar(sb, res, 'Importación de Tango'); extra = ' · ' + r.cambios + ' cambios en el historial'; } catch (e) { error = { message: e.message }; } }
+    else ({ error } = a.tipo === 'padron'
       ? await sb.from('rrhh_empleados').upsert(res.filas, { onConflict: 'legajo' })
+      : a.tipo === 'efectivo'
+      ? await sb.rpc('rrhh_importar_efectivo', { p_periodo: periodo, p_archivo: cargados[a.id].nombre, p_filas: res.filas })
       : await sb.rpc(a.tipo === 'resumen' ? 'rrhh_importar_liquidacion' : 'rrhh_importar_novedades',
-                     { p_periodo: periodo, p_empresa: a.empresa, p_archivo: cargados[a.id].nombre, p_filas: res.filas });
-    lineas.push(error ? ['mal', a.etiqueta + ': ERROR · ' + error.message] : ['ok', a.etiqueta + ': ' + res.filas.length + ' filas importadas']);
+                     { p_periodo: periodo, p_empresa: a.empresa, p_archivo: cargados[a.id].nombre, p_filas: res.filas }));
+    lineas.push(error ? ['mal', a.etiqueta + ': ERROR · ' + error.message] : ['ok', a.etiqueta + ': ' + res.filas.length + ' filas importadas' + extra]);
     $r.innerHTML = lineas.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('');
     if (error) break;   // cada archivo es una transacción propia; reimportar es seguro
   }
   if (lineas.some(l => l[0] === 'mal')) $r.insertAdjacentHTML('beforeend', '<div class="est av">Los archivos anteriores a este error ya quedaron cargados. Corregí y volvé a importar: reemplaza lo anterior.</div>');
+  else {
+    // Importó todo bien: se limpia lo leído, para que un informe viejo (de otro mes) no bloquee la próxima importación.
+    for (const id of Object.keys(cargados)) delete cargados[id];
+    for (const a of ARCHIVOS) { const $s = document.getElementById('est-' + a.id); if ($s) { $s.className = 'est'; $s.textContent = 'Sin cargar'; } const $f = document.getElementById('f-' + a.id); if ($f) $f.value = ''; }
+    const $c = document.getElementById('est-ctrl'); if ($c) { $c.className = 'est'; $c.textContent = 'Sin cargar'; } const $fc = document.getElementById('f-ctrl'); if ($fc) $fc.value = '';
+    // Con la liquidación nueva se recalcula y guarda el costo del mes por legajo (rrhh_costo_mensual: hora estándar M.O.D.).
+    if (conLiquidacion) {
+      try { const g = await RRHHCostoMensual.guardar(sb, periodo); $r.insertAdjacentHTML('beforeend', '<div class="est ok">Costo del mes guardado: ' + g.legajos + ' legajos.</div>'); }
+      catch (e) { $r.insertAdjacentHTML('beforeend', '<div class="est av">La liquidación quedó importada, pero el costo del mes no se guardó: ' + esc(e.message) + ' Podés reintentar desde «Costo por empleado».</div>'); }
+    }
+    $r.insertAdjacentHTML('beforeend', '<div class="est ok">Listo. Podés elegir los archivos de otro período.</div>');
+    pintarControles();
+  }
   catalogo = null; $b.disabled = false;
 }
 

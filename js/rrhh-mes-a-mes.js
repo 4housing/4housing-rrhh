@@ -7,7 +7,7 @@
      cobrado    cobra        = lo que la persona recibe en el bolsillo (neto 4H + todo lo liquidado por OC)
      cobrado4h  neto4H       = lo acreditado por el recibo 4H
      cobradooc  ocTotal      = todo lo liquidado por OC (incluye bono y descuentos, p. ej. Combo Hogar)
-   Bonos de proyecto: opciones.sinBonos = ['montaje','posventa','otro'] los saca del costo, del total cobrado y del cobrado 4H OC
+   Bonos de proyecto: opciones.sinBonos = ['montaje','posventa','produccion','otro'] los saca del costo, del total cobrado y del cobrado 4H OC
    (el cobrado por el recibo 4H no los incluye, así que no cambia).
    Todas las sumas se hacen en centavos enteros para que el total cierre exacto.
    ========================================================================== */

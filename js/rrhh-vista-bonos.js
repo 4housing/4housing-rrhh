@@ -1,8 +1,6 @@
 /* ==========================================================================
-   RRHH · pantalla «Bonos», con tres solapas: Bono de Producción, Bono de Montaje y Bono de Postventa. En cada una: bonos de proyecto
-   (histórico) por bono, por proyecto y por persona, y lo liquidado por mes.
-   Se monta con RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo, Pedidos, VistaPedidos }).
-   En Montaje y Postventa suma la vista «Pedidos» (supervisor → RRHH → conformidad): ver js/rrhh-vista-bonos-pedidos.js.
+   RRHH · pantalla «Bonos»: bonos de proyecto (histórico) por bono, por proyecto y por persona, y lo liquidado por mes.
+   Se monta con RRHHVistaBonos.montar({ sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo }).
    El libro (BONOS_AAAA-AAAA.xlsx) se lee en el navegador; solo se envían bonos e importes por legajo (sin nombres de personas).
    Ver: sección «costos». Cargar el libro: Editar en «costos». «Liquidado por mes» además pide Ver en «liquidación».
    ========================================================================== */
@@ -14,7 +12,7 @@
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const nombreMes = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? MESES[+m[2] - 1] + ' ' + m[1] : (p || '—'); };
 
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
+  const ORDEN = { rrhh_bonos_mes: ['num_bono', 'mes'], rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_bonos: ['num_bono'], rrhh_bonos_persona: ['num_bono', 'legajo'] };
   async function traerTodo(sb, tabla, columnas, filtrar) {
     const out = [];
     for (let desde = 0; ; desde += 1000) {                       // la base entrega máx. 1000 filas por pedido
@@ -30,11 +28,11 @@
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo, Pedidos, VistaPedidos } = ctx;
-    titulo('Bonos', 'Bono de Producción, Bono de Montaje y Bono de Postventa: histórico por bono, proyecto y persona, y lo liquidado por mes');
+    titulo('Bonos (histórico)', 'Histórico de bonos por bono, proyecto y persona, y lo liquidado por mes. Los bonos nuevos se calculan en «Bonos de proyecto»');
     const verHist = PERM.ver.has('costos'), verPed = !!(Pedidos && VistaPedidos) && (PERM.ver.has('bonos_carga') || PERM.ver.has('bonos_autoriza'));
-    if (!verHist && !verPed) { $main.innerHTML = '<div class="empty">Para ver los bonos hace falta permiso de <b>Ver</b> en «Costos» (histórico) o en «bonos_carga» / «bonos_autoriza» (pedidos). Pedíselo a dirección en el portal.</div>'; return; }
+    if (!verHist && !verPed) { $main.innerHTML = '<div class="empty">Para ver los bonos hace falta permiso de <b>Ver</b> en «Costos» (histórico) o en «bonos_carga» / «bonos_autoriza» (pedidos de Montaje y Postventa). Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = verHist && PERM.editar.has('costos'), verLiq = verHist && PERM.ver.has('liquidacion');
-    const est = { solapa: verHist ? 'produccion' : 'montaje', vista: verHist ? 'bono' : 'pedidos', bonos: [], personas: [], empleados: [], catalogo: [], liq: null, archivo: null, lectura: null };
+    const est = { vista: verHist ? 'bono' : 'pedidos', tipoPed: 'montaje', bonos: [], personas: [], empleados: [], catalogo: [], liq: null, archivo: null, lectura: null };
 
     $main.innerHTML = `
       ${verHist ? `<div class="card" id="bn-carga">
@@ -45,7 +43,6 @@
           <div class="est" id="bn-estado" style="margin-top:8px"></div>
         </div>
       </div>` : ''}
-      <div class="barra" id="bn-solapas" role="tablist" aria-label="Tipo de bono"></div>
       <div class="barra" id="bn-tabs" role="tablist"></div>
       <div id="bn-alertas"></div>
       <div id="bn-tabla"><div class="empty">Cargando…</div></div>
@@ -55,37 +52,25 @@
     async function cargar() {
       $('bn-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       try {
-        try { est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento'); } catch (e) { est.empleados = []; }   // para nombres y departamento en los pedidos
-        if (!verHist) { pintarSolapas(); pintarTabs(); pintar(); return; }
+        try { est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento'); } catch (e) { est.empleados = []; }   // nombres en los pedidos
+        if (!verHist) { pintarTabs(); pintar(); return; }
         est.bonos = await traerTodo(sb, 'rrhh_bonos', '*');
         est.personas = await traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe');
+        est.bonosMes = []; try { est.bonosMes = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: cada bono va en el último mes de su período */ }
+        est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
         if (verLiq) {
           est.catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
+          try { const rp = await sb.from('rrhh_periodos').select('periodo'); est.periodosImp = (rp.data || []).map(x => x.periodo); } catch (e) { est.periodosImp = []; }
           const nros = est.catalogo.filter(c => c.empresa === '4H_OC' && c.trata === 'directo_proyecto').map(c => c.nro_concepto);
           est.liq = nros.length ? await traerTodo(sb, 'rrhh_liquidacion_filas', 'periodo,empresa,legajo,nro_concepto,importe', q => q.eq('empresa', '4H_OC').in('nro_concepto', nros)) : [];
         }
       } catch (e) { $('bn-tabla').innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '. Si dice que la tabla no existe, falta correr <code>rrhh_05_bonos.sql</code>.</div>'; return; }
-      pintarSolapas(); pintarTabs(); pintar();
-    }
-
-    const NOTA_SOLAPA = {
-      produccion: ' Esta solapa incluye lo «sin discriminar». A futuro: días trabajados (sábado, domingo y feriado) y bono por resultado; se define a medida que se arma.',
-      montaje: ' Montaje: adicional por ir a trabajar a un montaje (conceptos 55015, 55016 y 55025 de la liquidación OC).',
-      posventa: ' Posventa: adicional por ir a trabajar a un posventa (conceptos 55020 y 55029 de la liquidación OC).',
-    };
-    const VACIO_SOLAPA = {
-      produccion: 'No hay bonos de Producción en el histórico cargado.',
-      montaje: 'El histórico del libro no distingue Montaje (todo lo que no dice «Post Venta» entra como «sin discriminar», dentro de Producción). Lo de Montaje se ve en «Liquidado por mes» y, más adelante, en lo que informe el supervisor.',
-      posventa: 'No hay bonos de Posventa en el histórico cargado (se reconocen por el nombre: «Post Venta» o «PV»).',
-    };
-    function pintarSolapas() {
-      $('bn-solapas').innerHTML = Bonos.SOLAPAS.filter(([k]) => verHist || k !== 'produccion').map(([k, t]) => '<button type="button" role="tab" aria-selected="' + (est.solapa === k) + '" class="btn' + (est.solapa === k ? '' : ' sec') + '" data-s="' + k + '">' + esc(t) + '</button>').join('');
+      pintarTabs(); pintar();
     }
 
     function pintarTabs() {
-      const hist = verHist ? [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona']].concat(verLiq ? [['liq', 'Liquidado por mes']] : []) : [];
-      const tabs = hist.concat(verPed && est.solapa !== 'produccion' ? [['pedidos', 'Pedidos']] : []);
-      $('bn-tabs').innerHTML = tabs.map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + esc(t) + '</button>').join('') + '<span class="sp"></span>' + (verHist ? '<button type="button" class="btn" id="bn-export">Exportar a Excel</button>' : '');
+      const tabs = (verHist ? [['bono', 'Por bono'], ['proyecto', 'Por proyecto'], ['persona', 'Por persona'], ['mes', 'Por mes']] : []).concat(verPed ? [['pedidos', 'Pedidos Montaje / Postventa']] : []);
+      $('bn-tabs').innerHTML = tabs.map(([k, t]) => '<button type="button" class="btn' + (est.vista === k ? '' : ' sec') + '" data-v="' + k + '">' + esc(t) + '</button>').join('') + '<span class="sp"></span>' + (est.vista === 'pedidos' ? '' : '<button type="button" class="btn" id="bn-export">Exportar a Excel</button>');
     }
 
     let grid = null, columnasActuales = [];
@@ -97,36 +82,40 @@
     const colNum = (k, titulo, o) => Object.assign({ k, titulo, tipo: 'n', texto: f => num(f[k]) }, o || {});
     const tipoTxt = t => (Bonos.TIPOS[t] || (t === 'mixto' ? 'Varios' : t));
 
+    /** Aviso de bonos «sin discriminar» (con el botón para pasarlos a Montaje) más un mensaje opcional. */
+    function avisosTipo(extra) {
+      const pend = est.bonos.filter(b => b.tipo === 'sin_discriminar').length;
+      $('bn-alertas').innerHTML = (pend && puedeEditar ? '<div class="est av">Hay ' + pend + ' bonos «sin discriminar» en la base. <button type="button" class="btn-mini" id="bn-a-montaje">Pasarlos a Montaje</button></div>' : '') + (extra || '');
+    }
     function pintar() {
       $('bn-alertas').innerHTML = '';
       if (est.vista === 'pedidos') {
         grid = null; $('bn-nota').textContent = '';
-        VistaPedidos.montar({ sb, el: $('bn-tabla'), esc, PERM, XLSX, Pedidos, Tabla, tipo: est.solapa, empleados: est.empleados, proyectos: est.bonos.map(b => b.proyecto) });
+        $('bn-tabla').innerHTML = '<div class="barra"><label>Tipo de bono: <select id="bn-tipoped"><option value="montaje">Montaje</option><option value="posventa">Postventa</option></select></label></div><div id="bn-ped"></div>';
+        $('bn-tipoped').value = est.tipoPed;
+        const montarPed = () => VistaPedidos.montar({ sb, el: $('bn-ped'), esc, PERM, XLSX, Pedidos, Tabla, tipo: est.tipoPed, empleados: est.empleados, proyectos: est.bonos.map(b => b.proyecto) });
+        $('bn-tipoped').addEventListener('change', e => { est.tipoPed = e.target.value; montarPed(); });
+        montarPed();
         return;
       }
-      const dat = Bonos.filtrarPorSolapa(est.bonos, est.personas, est.solapa);
-      const nombreSolapa = (Bonos.SOLAPAS.find(x => x[0] === est.solapa) || [])[1] || '';
-      if (est.vista !== 'liq' && !est.bonos.length) {
+      if (est.vista !== 'mes' && !est.bonos.length) {
         $('bn-tabla').innerHTML = '<div class="empty">Todavía no hay bonos cargados. ' + (puedeEditar ? 'Elegí el libro BONOS arriba y apretá Importar.' : 'Pedile a quien tenga permiso de edición que lo cargue.') + '</div>'; $('bn-nota').textContent = ''; return;
       }
-      if (est.vista !== 'liq' && !dat.bonos.length) {
-        grid = null; $('bn-tabla').innerHTML = '<div class="empty">' + esc(VACIO_SOLAPA[est.solapa] || '') + '</div>'; $('bn-nota').textContent = ''; return;
-      }
-      const sfx = '-' + est.solapa;
       if (est.vista === 'bono') {
         const tot = new Map(), cant = new Map();
-        for (const p of dat.personas) { tot.set(p.num_bono, (tot.get(p.num_bono) || 0) + Math.round(p.importe * 100)); cant.set(p.num_bono, (cant.get(p.num_bono) || 0) + 1); }
-        const filas = dat.bonos.map(b => ({ ...b, personas: cant.get(b.num_bono) || 0, total: (tot.get(b.num_bono) || 0) / 100 }));
-        armar('bonos-bono' + sfx, [
+        for (const p of est.personas) { tot.set(p.num_bono, (tot.get(p.num_bono) || 0) + Math.round(p.importe * 100)); cant.set(p.num_bono, (cant.get(p.num_bono) || 0) + 1); }
+        const filas = est.bonos.map(b => ({ ...b, personas: cant.get(b.num_bono) || 0, total: (tot.get(b.num_bono) || 0) / 100 }));
+        armar('bonos-bono', [
           colNum('num_bono', 'N°', { cls: 'izq', texto: f => String(f.num_bono) }), colTxt('nombre', 'Bono', { sticky: true }), colTxt('proyecto', 'Proyecto'),
-          colTxt('tipo', 'Tipo', { texto: f => tipoTxt(f.tipo) }), colTxt('etiqueta_periodo', 'Período', { texto: f => f.etiqueta_periodo || '—' }),
+          colTxt('tipo', 'Tipo', { min: 120, texto: f => tipoTxt(f.tipo), html: f => (puedeEditar ? '<select data-tipo="' + f.num_bono + '" style="width:100%;box-sizing:border-box">' + ['montaje', 'posventa', 'produccion'].map(k => '<option value="' + k + '"' + ((f.tipo === k || (k === 'montaje' && f.tipo === 'sin_discriminar')) ? ' selected' : '') + '>' + esc(Bonos.TIPOS[k]) + '</option>').join('') + '</select>' : esc(tipoTxt(f.tipo))) }), colTxt('etiqueta_periodo', 'Período', { texto: f => f.etiqueta_periodo || '—' }),
           colNum('personas', 'Personas'), colNum('total', 'Total personas'), colNum('monto', 'Monto planilla'), colNum('caja', 'Caja pagada'),
         ], { pie: rows => ['', 'TOTAL · ' + rows.length + ' bonos', '', '', '', '', num(rows.reduce((s, f) => s + f.total, 0)), num(rows.reduce((s, f) => s + (f.monto || 0), 0)), num(rows.reduce((s, f) => s + (f.caja || 0), 0))] });
         grid.render(filas);
-        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». «Sin discriminar»: hasta ahora todo se llamaba Producción; a futuro se discrimina Montaje, Posventa y Producción.';
+        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». Lo que no se pudo clasificar figura como Montaje: el tipo de cada bono se cambia desde el desplegable de la columna «Tipo».';
+        avisosTipo();
       } else if (est.vista === 'proyecto') {
-        const filas = Bonos.resumenProyectos(dat.bonos, dat.personas);
-        armar('bonos-proyecto' + sfx, [
+        const filas = Bonos.resumenProyectos(est.bonos, est.personas);
+        armar('bonos-proyecto', [
           colTxt('proyecto', 'Proyecto', { sticky: true, min: 200 }), colTxt('tipo', 'Tipo', { texto: f => tipoTxt(f.tipo) }),
           colNum('bonos', 'Bonos'), colNum('personas', 'Personas'), colNum('total', 'Total'), colNum('caja', 'Caja pagada'),
           colTxt('desde', 'Desde', { texto: f => nombreMes(f.desde) , valor: f => f.desde }), colTxt('hasta', 'Hasta', { texto: f => nombreMes(f.hasta), valor: f => f.hasta }),
@@ -134,26 +123,44 @@
         grid.render(filas);
         $('bn-nota').textContent = 'Los bonos de un mismo proyecto se suman (p. ej. «COMARCA RESTO - 1», «- 2»…). «Personas» cuenta personas distintas.';
       } else if (est.vista === 'persona') {
-        const filas = Bonos.detallePersonas(dat.bonos, dat.personas, est.empleados);
-        armar('bonos-persona' + sfx, [
+        const det = new Map(Bonos.detallePersonas(est.bonos, est.personas, est.empleados).map(r => [r.num_bono + '|' + r.legajo, r]));
+        const filas = root.RRHHIngresos.repartirPorMes(est.bonos, est.personas, est.bonosMes).map(x => Object.assign({}, det.get(x.num_bono + '|' + x.legajo), { mes: x.mes, importe: x.importe }));   // una fila por persona, bono y mes de pago
+        armar('bonos-persona-v2', [
           colNum('legajo', 'Legajo', { cls: 'izq', sticky: true, min: 70, texto: f => String(f.legajo) }),
           colTxt('nombre', 'Empleado', { sticky: true, min: 200, texto: f => f.nombre || '(sin padrón)', valor: f => f.nombre || '(sin padrón)' }),
           colTxt('departamento', 'Departamento', { texto: f => f.departamento || '—', valor: f => f.departamento || '' }),
           colTxt('bono', 'Bono'), colTxt('proyecto', 'Proyecto'), colTxt('tipo', 'Tipo', { texto: f => tipoTxt(f.tipo) }), colTxt('etiqueta', 'Período'),
+          colTxt('mes', 'Mes de pago', { texto: f => (f.mes ? nombreMes(f.mes) : '—'), valor: f => f.mes || '' }),
           colNum('importe', 'Importe'),
-        ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0))] });
+        ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0))] });
         grid.render(filas);
-        $('bn-nota').textContent = 'Una fila por persona y bono. Los nombres y departamentos salen del padrón: si una persona figura «(sin padrón)», falta cargarla.';
+        $('bn-nota').textContent = 'Una fila por persona, bono y mes de pago: es el mes contable de «Resumen bonos», el mismo en que figura cobrado en «Ingresos por persona» y «Costo por mes». Los nombres y departamentos salen del padrón: si una persona figura «(sin padrón)», falta cargarla.';
       } else {
-        const filas = Bonos.liquidadoDeSolapa(Bonos.liquidadoPorMes(est.liq || [], est.catalogo, Calc.tipoBono), est.solapa);
-        armar('bonos-liq' + sfx, [
-          colTxt('periodo', 'Mes', { sticky: true, min: 150, texto: f => nombreMes(f.periodo), valor: f => f.periodo }),
-          colNum('importe', 'Liquidado · ' + nombreSolapa), colNum('personas', 'Personas'),
-        ], { pie: rows => ['TOTAL', num(rows.reduce((s, f) => s + f.importe, 0)), ''], vacio: 'No hay nada liquidado en la liquidación OC para ' + nombreSolapa + '.' });
+        const Ing = root.RRHHIngresos, tipoDe = new Map(est.bonos.map(b => [b.num_bono, b.tipo === 'sin_discriminar' ? 'montaje' : b.tipo]));
+        const m = new Map(), get = k => { let x = m.get(k); if (!x) m.set(k, x = { periodo: k, montaje: 0, posventa: 0, produccion: 0, personas: new Set(), liquidado: null, personasLiq: 0 }); return x; };
+        for (const r of Ing.repartirPorMes(est.bonos, est.personas, est.bonosMes)) { const x = get(r.mes || '(sin mes)'); x[tipoDe.get(r.num_bono) || 'montaje'] += Math.round(r.importe * 100); x.personas.add(r.legajo); }
+        if (verLiq) {
+          (est.periodosImp || []).forEach(p => { get(p).liquidado = 0; });             // mes con liquidación importada: si no trae bonos, lo liquidado es cero
+          Bonos.liquidadoPorMes(est.liq || [], est.catalogo, Calc.tipoBono).forEach(l => { const x = get(l.periodo); x.liquidado = Math.round(l.total * 100); x.personasLiq = l.personas; });
+        }
+        const filas = [...m.values()].sort((a, b) => a.periodo.localeCompare(b.periodo)).map(x => {
+          const hist = x.montaje + x.posventa + x.produccion;
+          return { periodo: x.periodo, montaje: x.montaje / 100, posventa: x.posventa / 100, produccion: x.produccion / 100, hist: hist / 100, personas: x.personas.size,
+                   liquidado: x.liquidado == null ? null : x.liquidado / 100, dif: x.liquidado == null ? null : (hist - x.liquidado) / 100 };
+        });
+        const sumaN = (rows, k) => rows.reduce((s, f) => s + (f[k] || 0), 0);
+        armar('bonos-mes-v2', [
+          colTxt('periodo', 'Mes', { sticky: true, min: 110, texto: f => (f.periodo === '(sin mes)' ? f.periodo : nombreMes(f.periodo)), valor: f => f.periodo }),
+          colNum('montaje', 'Montaje\n(histórico)'), colNum('posventa', 'Posventa\n(histórico)'), colNum('produccion', 'Producción\n(histórico)'), colNum('hist', 'Total\nhistórico'),
+        ].concat(verLiq ? [colNum('liquidado', 'Liquidado\n(Delta)', { texto: f => (f.liquidado == null ? '—' : num(f.liquidado)) }),
+          colNum('dif', 'Diferencia', { texto: f => (f.dif == null ? '—' : (f.dif > 0 ? '+' : '') + num(f.dif)) })] : []).concat([colNum('personas', 'Personas')]),
+          { pie: rows => ['TOTAL', num(sumaN(rows, 'montaje')), num(sumaN(rows, 'posventa')), num(sumaN(rows, 'produccion')), num(sumaN(rows, 'hist'))].concat(verLiq ? [num(sumaN(rows, 'liquidado')), num(sumaN(rows.filter(f => f.dif != null), 'dif'))] : []).concat(['']) });
         grid.render(filas);
-        $('bn-nota').textContent = 'Lo liquidado en la liquidación OC por conceptos de bono de proyecto, mes por mes, solo de ' + nombreSolapa + '. Todavía no se asigna a proyecto: eso se agrega en el próximo paso, al importar cada mes.';
+        const conMes = new Set((est.bonosMes || []).map(x => x.num_bono)), sin = est.bonos.filter(b => !conMes.has(b.num_bono)).length;
+        $('bn-nota').textContent = '«Histórico» = los bonos cargados del libro, en el mes contable de «Resumen bonos» (un bono en dos meses se reparte en proporción); el tipo es el de «Por bono» y lo sin clasificar cuenta como Montaje. '
+          + (verLiq ? '«Liquidado» = lo que Delta liquidó ese mes en los conceptos de bono de proyecto (liquidación OC); «—» = el mes todavía no se importó. Diferencia = histórico − liquidado: una diferencia no siempre es un error (redondeos, préstamos, o bonos que Delta liquida con otros conceptos, como «Sábado Taller» y «Horas extras al 50%»). ' : '')
+          + (!(est.bonosMes || []).length ? 'Todavía no hay meses contables cargados (falta rrhh_21_bonos_mes.sql y su carga): cada bono va en el último mes de su período. ' : sin ? sin + ' bonos no tienen mes contable y van en el último mes de su período. ' : '');
       }
-      $('bn-nota').textContent += NOTA_SOLAPA[est.solapa] || '';
     }
 
     function exportar() {
@@ -161,7 +168,7 @@
       const filas = grid.filtradas();
       const aoa = [columnasActuales.map(c => c.titulo), ...filas.map(f => columnasActuales.map(c => { const v = c.valor ? c.valor(f) : f[c.k]; return v == null ? '' : v; }))];
       const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(aoa), 'Bonos');
-      XLSX.writeFile(wb, 'bonos_' + est.solapa + '_' + est.vista + '.xlsx');
+      XLSX.writeFile(wb, 'bonos_' + est.vista + '.xlsx');
     }
 
     // ---- cargar el libro ----
@@ -191,18 +198,23 @@
       await cargar();
     }
 
-    $('bn-solapas').addEventListener('click', ev => {
-      const t = ev.target.closest('[data-s]'); if (!t) return;
-      est.solapa = t.dataset.s;
-      if (est.solapa === 'produccion' && est.vista === 'pedidos') est.vista = 'bono';                     // Producción todavía no tiene pedidos
-      if (est.solapa !== 'produccion' && !verHist) est.vista = 'pedidos';
-      pintarSolapas(); pintarTabs(); pintar();
+    $('bn-tabla').addEventListener('change', async ev => {   // cambio del tipo de un bono desde el desplegable
+      const t = ev.target; if (!t.dataset || !t.dataset.tipo || !puedeEditar) return; const n = Number(t.dataset.tipo), b = est.bonos.find(x => x.num_bono === n); if (!b) return;
+      const { error } = await sb.from('rrhh_bonos').update({ tipo: t.value }).eq('num_bono', n);
+      if (error) { t.value = b.tipo === 'sin_discriminar' ? 'montaje' : b.tipo; avisosTipo('<div class="est mal">No pude guardar el tipo: ' + esc(error.message) + '</div>'); return; }
+      b.tipo = t.value; avisosTipo('<div class="est ok">Tipo del bono ' + n + ' guardado: ' + esc(Bonos.TIPOS[t.value]) + '.</div>');
+    });
+    $('bn-alertas').addEventListener('click', async ev => {
+      if (!ev.target || ev.target.id !== 'bn-a-montaje' || !puedeEditar) return;
+      const { error } = await sb.from('rrhh_bonos').update({ tipo: 'montaje' }).eq('tipo', 'sin_discriminar');
+      if (error) { avisosTipo('<div class="est mal">No pude actualizar: ' + esc(error.message) + '</div>'); return; }
+      est.bonos.forEach(b => { if (b.tipo === 'sin_discriminar') b.tipo = 'montaje'; }); pintar(); avisosTipo('<div class="est ok">Los bonos sin discriminar pasaron a Montaje.</div>');
     });
     $('bn-tabs').addEventListener('click', ev => {
       const t = ev.target.closest('[data-v]'); if (t) { est.vista = t.dataset.v; pintarTabs(); pintar(); return; }
       if (ev.target.closest('#bn-export')) exportar();
     });
-    if (puedeEditar && $('bn-archivo')) { $('bn-archivo').addEventListener('change', alElegir); $('bn-importar').addEventListener('click', importar); }
+    if (puedeEditar) { $('bn-archivo').addEventListener('change', alElegir); $('bn-importar').addEventListener('click', importar); }
     await cargar();
   }
 
