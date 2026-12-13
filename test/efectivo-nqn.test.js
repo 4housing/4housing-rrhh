@@ -37,3 +37,7 @@ test('la gratificación cargada a mano suma en A pagar y debe coincidir con la d
   const con = N.armar({ personas: [{ legajo: 1 }], jornal: 1000, nov, filas, fijos: new Map([[1, { gratificacion: 5000 }]]) }).filas[0];
   assert.equal(con.cGrat, 5000); assert.equal(con.aPagar, 14000); assert.equal(con.dif, 0); assert.equal(con.estado, 'ok');
 });
+test('diferencias de centavos por el redondeo de cada quincena no cuentan como «dif» (hasta $ 100 por concepto)', () => {
+  const r = N.armar({ personas: [{ legajo: 1 }], jornal: 1000, nov: [{ legajo: 1, cod_novedad: 'HSNQN', cantidad: 10 }], filas: [{ legajo: 1, nro_concepto: 55011, importe: 9950, cantidad: 10 }, { legajo: 1, nro_concepto: 99999, importe: 50 }] });
+  assert.equal(r.filas[0].estado, 'ok'); assert.equal(r.filas[0].dif, 0);
+});
