@@ -50,3 +50,11 @@ test('calcular: con fecha de egreso se incluye hasta ese mes y después no apare
   const r = C.calcular({ periodo: '2026-11', emp, escCat: ESC, pagadoOC: new Map([[913, 50000]]), pagadoHist: null });
   assert.deepStrictEqual(r.filas.map(f => f.legajo), [912, 913]);
 });
+test('socios: sin pago en Tango se dan por pagados por asiento (copar de la escala), sin diferencia', () => {
+  const C = require('../js/rrhh-copar-admin.js');
+  const r = C.calcular({ periodo: '2026-11', emp: [{ legajo: 9101, nombre: 'Prueba, Socio', activo: true, categoria: 'SOCIOS' }, { legajo: 9102, nombre: 'Prueba, Adm', activo: true, categoria: 'ADM X' }],
+    escCat: [{ grupo: 'administrativo', categoria: 'SOCIOS', periodo: '2026-11', copar: 2500000 }, { grupo: 'administrativo', categoria: 'ADM X', periodo: '2026-11', copar: 800000 }], pagadoOC: new Map(), pagadoHist: null });
+  assert.equal(r.filas.find(f => f.legajo === 9101).estado, 'asiento'); assert.equal(r.filas.find(f => f.legajo === 9101).dif, 0);
+  assert.equal(r.filas.find(f => f.legajo === 9102).estado, 'sinpago');   // un administrativo común sigue figurando sin pago
+  assert.equal(r.totales.dif, 800000);
+});

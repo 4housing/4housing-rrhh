@@ -39,7 +39,7 @@
    * o: { periodo:'AAAA-MM', emp:[{ legajo, nombre, activo, categoria }], escCat:[filas de rrhh_escala_categoria],
    *      pagadoOC: Map(legajo → importe) | null (null = no hay liquidación OC de ese mes), pagadoHist: Map | null (null = no hay efectivo histórico de ese mes) }
    * → { fuente: 'tango'|'historico'|null, filas:[{ legajo, nombre, categoria, escalaDesde, copar, pagado, dif, estado }], totales:{ copar, pagado, dif }, avisos:[] }
-   *   estado: 'ok' (coincide) · 'dif' (pagó distinto) · 'sinpago' (le corresponde copar y no se pagó) · 'sinescala' (se pagó y no hay escala administrativa para su categoría) ·
+   *   estado: 'ok' (coincide) · 'dif' (pagó distinto) · 'sinpago' (le corresponde copar y no se pagó) · 'asiento' (socios: se paga por asiento contable, no por Tango: se da por pagado) · 'sinescala' (se pagó y no hay escala administrativa para su categoría) ·
    *           'sinfuente' (no hay pagado de ese mes para comparar).
    */
   function calcular(o) {
@@ -70,11 +70,12 @@
     let estado;
     if (!fuente) estado = 'sinfuente';
     else if (!esc) estado = 'sinescala';
+    else if (Math.abs(pagado) < 0.005 && /^socios?$/i.test(String(categoria).trim()) && copar > 0) { estado = 'asiento'; return { legajo, nombre: nombre || '', categoria, escalaDesde: esc.periodo, copar, pagado: copar, dif: 0, estado }; }   // socios: el copar se paga por asiento contable, no por Tango → se da por pagado
     else if (Math.abs(pagado) < 0.005) estado = copar > 0 ? 'sinpago' : 'ok';
     else estado = Math.abs(dif) <= TOLERANCIA ? 'ok' : 'dif';
     return { legajo, nombre: nombre || '', categoria, escalaDesde: esc ? esc.periodo : null, copar, pagado, dif, estado };
   }
 
-  const ESTADOS = { ok: 'Coincide', dif: 'Difiere', sinpago: 'Sin pago', sinescala: 'Sin escala', sinfuente: 'Sin pago para comparar' };
+  const ESTADOS = { ok: 'Coincide', dif: 'Difiere', sinpago: 'Sin pago', sinescala: 'Sin escala', asiento: 'Pagado (asiento)', sinfuente: 'Sin pago para comparar' };
   return { CONCEPTO_COPAR_ADM, TOLERANCIA, ESTADOS, vigente, pagadoDeLiquidacion, pagadoDeHistorico, calcular };
 });

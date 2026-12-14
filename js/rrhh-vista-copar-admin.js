@@ -18,7 +18,7 @@
     }
     return out;
   }
-  const ESTADO_COLOR = { ok: ['#d9f0de', '#1e6b32'], dif: ['#fff1c2', '#8a6a00'], sinpago: ['#f8d7d4', '#a5271f'], sinescala: ['#f8d7d4', '#a5271f'], sinfuente: ['#eceff1', '#5f6368'] };
+  const ESTADO_COLOR = { ok: ['#d9f0de', '#1e6b32'], dif: ['#fff1c2', '#8a6a00'], sinpago: ['#f8d7d4', '#a5271f'], sinescala: ['#f8d7d4', '#a5271f'], asiento: ['#d9f0de', '#1e6b32'], sinfuente: ['#eceff1', '#5f6368'] };
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Copar: C, Tabla, titulo } = ctx;
@@ -64,7 +64,7 @@
       msg('', '');
       $('ca-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · fuente del pagado: <b>' + esc(fuenteTxt) + '</b><br>'
         + '<b>Calculado (escala):</b> ' + mon(r.totales.copar) + (r.fuente ? ' · <b>Pagado:</b> ' + mon(r.totales.pagado) + ' · <b>Diferencia:</b> ' + mon(r.totales.dif) : '')
-        + (r.fuente ? '<br>Coinciden: ' + cuenta('ok') + ' · Difieren: ' + cuenta('dif') + ' · Sin pago: ' + cuenta('sinpago') + ' · Sin escala: ' + cuenta('sinescala') : '')
+        + (r.fuente ? '<br>Coinciden: ' + cuenta('ok') + ' · Difieren: ' + cuenta('dif') + ' · Pagado por asiento: ' + cuenta('asiento') + ' · Sin pago: ' + cuenta('sinpago') + ' · Sin escala: ' + cuenta('sinescala') : '')
         + r.avisos.map(a => '<br><span style="color:#a15c00">⚠ ' + esc(a) + '</span>').join('') + '</div></div>';
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre },
