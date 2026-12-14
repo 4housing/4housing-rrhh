@@ -82,11 +82,15 @@ test('otros de Tango: comisiones y vacaciones se toman de lo liquidado; vacacion
   const r2_ = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [{ legajo: 2, fecha: '2026-11-05', tipo: 'vacaciones', cantidad: 1, estado: 'autorizada' }], otros, tango: null });
   assert.equal(r2_.filas.find(x => x.legajo === 2).otros, 0);
 });
-test('socios: no se cuenta el copar de la escala (se paga por asiento); se toma el «Adicional Socios» (55303) que liquidó Tango', () => {
+test('socios: cobran el copar de la escala; lo que Tango no liquidó se paga por asiento y la diferencia queda explicada', () => {
   const esc = [{ grupo: 'administrativo', categoria: 'SOCIOS', periodo: '2026-11', sueldo_recibo: 3000000, copar: 2000000 }];
   const emp = [{ legajo: 9001, nombre: 'Prueba, Socio', activo: true, categoria: 'SOCIOS' }];
-  const otros = E.otrosDeTango([{ legajo: 9001, nro_concepto: 55303, importe: 1000000 }]);
-  const r = E.calcular({ periodo: '2026-11', emp, escCat: esc, extras: [], otros, tango: new Map([[9001, 1000000]]) });
+  const r = E.calcular({ periodo: '2026-11', emp, escCat: esc, extras: [], otros: new Map(), tango: new Map([[9001, 800000]]) });
   const f = r.filas[0];
-  assert.equal(f.copar, 0); assert.equal(f.otros, 1000000); assert.equal(f.total, 1000000); assert.equal(f.estado, 'ok');
+  assert.equal(f.copar, 2000000); assert.equal(f.total, 2000000); assert.equal(f.dif, 1200000); assert.equal(f.estado, 'asiento');
+  assert.equal(r.totales.asiento, 1200000);                 // se descuenta de la comparación con Tango
+  const r2 = E.calcular({ periodo: '2026-11', emp, escCat: esc, extras: [], otros: new Map(), tango: new Map([[9001, 2000000]]) });
+  assert.equal(r2.filas[0].estado, 'ok'); assert.equal(r2.totales.asiento, 0);
+  const r3 = E.calcular({ periodo: '2026-11', emp: [{ legajo: 9002, nombre: 'Prueba, Otro', activo: true, categoria: 'CAT Z' }], escCat: [{ grupo: 'administrativo', categoria: 'CAT Z', periodo: '2026-11', copar: 500000 }], extras: [], otros: new Map(), tango: new Map([[9002, 300000]]) });
+  assert.equal(r3.filas[0].estado, 'dif');                  // un administrativo común con diferencia sigue difiriendo
 });

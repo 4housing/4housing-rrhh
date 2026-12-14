@@ -23,7 +23,7 @@
     return out;
   }
   const nomCortoBen = n => String(n).replace(/\s+-\s+.*$/, '').replace(/^Monotributo$/, 'Mono-\ntributo').replace(/^Adicionales$/, 'Adicio-\nnales').replace(/ /, '\n');   // «Viáticos - Transporte Público» → «Viáticos»; «Combo Hogar» → dos líneas
-  const ESTADOS = { ok: ['Coincide', '#d9f0de', '#1e6b32', 'Igual a lo que liquidó Tango'], dif: ['Difiere', '#fff1c2', '#8a6a00', 'Distinto de lo que liquidó Tango'], sinescala: ['Sin escala', '#f8d7d4', '#a5271f', 'No tiene escala salarial administrativa para su categoría'], sintango: ['Sin Tango', '#eceff1', '#5f6368', 'No hay liquidación de Tango de ese mes para comparar'] };
+  const ESTADOS = { asiento: ['Por asiento', '#d9f0de', '#1e6b32', 'Socios: lo que no liquidó Tango se paga por asiento contable'], ok: ['Coincide', '#d9f0de', '#1e6b32', 'Igual a lo que liquidó Tango'], dif: ['Difiere', '#fff1c2', '#8a6a00', 'Distinto de lo que liquidó Tango'], sinescala: ['Sin escala', '#f8d7d4', '#a5271f', 'No tiene escala salarial administrativa para su categoría'], sintango: ['Sin Tango', '#eceff1', '#5f6368', 'No hay liquidación de Tango de ese mes para comparar'] };
 
   /* ---------------- solapa «Liquidación» ---------------- */
   async function liquidacion(ctx) {
@@ -118,7 +118,7 @@
         const pendExtras = extras.filter(x => x.estado === 'pendiente' && String(x.fecha).slice(0, 7) === est.mes).length;
         if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
         est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, otros, benef, benefDet, bonos, adelantos: adel, tango });
-        if (PERM.editar.has('costos') && root.RRHHConciliacion && est.res.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'mens', personas: est.res.filas.length, totalApp: est.res.totales.total, totalTango: est.res.filas.some(f => f.tango != null) ? est.res.totales.tango : null });
+        if (PERM.editar.has('costos') && root.RRHHConciliacion && est.res.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'mens', personas: est.res.filas.length, totalApp: est.res.totales.total - est.res.totales.asiento, totalTango: est.res.filas.some(f => f.tango != null) ? est.res.totales.tango : null });
         est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
         const conOtros = est.res.filas.filter(f => Math.abs(f.otros) > 0.004);
@@ -133,7 +133,7 @@
       msg('', '');
       $('lq-res').innerHTML = '<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7"><b>' + mmy(est.mes) + '</b> · ' + r.filas.length + ' persona(s)<br>'
         + '<b>Copar:</b> $ ' + ars(t.copar) + ' · <b>Extras:</b> $ ' + ars(t.extras) + ' · <b>Beneficios:</b> $ ' + ars(t.benef) + (t.otros ? ' · <b>Otros Tango:</b> $ ' + ars(t.otros) : '') + (t.bono ? ' · <b>Bono proyecto:</b> $ ' + ars(t.bono) : '') + (t.adelantos ? ' · <b>Adelantos:</b> $ ' + ars(t.adelantos) : '') + ' · <b>Redondeo:</b> $ ' + ars(t.redondeo)
-        + '<br><b>Total a pagar en efectivo: $ ' + ars(t.total) + '</b>' + (hayTango ? ' · Tango liquidó: $ ' + ars(t.tango) + ' · Diferencia: $ ' + ars(t.total - t.tango) + ' (coinciden ' + cuenta('ok') + ', difieren ' + cuenta('dif') + ', sin escala ' + cuenta('sinescala') + ')' : '')
+        + '<br><b>Total a pagar en efectivo: $ ' + ars(t.total) + '</b>' + (hayTango ? ' · Tango liquidó: $ ' + ars(t.tango) + ' · Diferencia: $ ' + ars(t.total - t.tango) + ' (coinciden ' + cuenta('ok') + ', por asiento ' + cuenta('asiento') + ' = $ ' + ars(t.asiento) + ', difieren ' + cuenta('dif') + ', sin escala ' + cuenta('sinescala') + ')' : '')
         + r.avisos.map(a => '<br><span style="color:#a15c00">⚠ ' + esc(a) + '</span>').join('') + '</div></div>';
       const num0 = v => Number(v) || 0, esSac = b => b.modo === 'sac', esAdel = b => /^adelantos? de copar/i.test(String(b.nombre || '').trim()), adelBen = r.benCols.find(esAdel);
       const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 98, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 });
