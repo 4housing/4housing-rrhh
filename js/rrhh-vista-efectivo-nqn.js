@@ -42,8 +42,8 @@
         // Todo el grupo NQN: entra quien está activo en el mes y también quien Tango liquidó o tiene novedades en el mes aunque ya figure inactivo (ej.: liquidación final).
         const grupo = est.emp.filter(e => PE && PE.grupoDe(e, est.cats) === 'operario_nqn'), set0 = new Set(grupo.map(e => Number(e.legajo)));
         const rj = await sb.from('rrhh_escala_nqn').select('jornal_efectivo').eq('periodo', est.mes).maybeSingle(); est.jornal = rj.error || !rj.data ? null : Number(rj.data.jornal_efectivo);
-        est.liq = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe,cantidad,valor', ['id'], { periodo: est.mes, empresa: '4H_OC' })).filter(f => set0.has(Number(f.legajo)));
-        est.nov = (await traerTodo(sb, 'rrhh_novedades', 'legajo,cod_novedad,cantidad', ['fecha', 'legajo'], { periodo: est.mes, empresa: '4H_OC' }).catch(() => [])).filter(f => set0.has(Number(f.legajo)));
+        est.liq = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,tipo_liquidacion,nro_concepto,importe,cantidad,valor', ['id'], { periodo: est.mes, empresa: '4H_OC' })).filter(f => set0.has(Number(f.legajo)));
+        est.nov = (await traerTodo(sb, 'rrhh_novedades', 'legajo,fecha,cod_novedad,cantidad', ['fecha', 'legajo'], { periodo: est.mes, empresa: '4H_OC' }).catch(() => [])).filter(f => set0.has(Number(f.legajo)));
         const conDatos = new Set([...est.liq.map(f => Number(f.legajo)), ...est.nov.filter(f => ['HSNQN', 'HRSEX1', 'SABADO'].includes(String(f.cod_novedad).toUpperCase())).map(f => Number(f.legajo))]);
         est.nqn = grupo.filter(e => conDatos.has(Number(e.legajo)) || (e.activo !== false && !((e.fecha_egreso && String(e.fecha_egreso).slice(0, 10) < ini) || ((e.ultima_alta || e.alta_tango) && String(e.ultima_alta || e.alta_tango).slice(0, 10) > fin))));
         est.fijos = new Map(); est.sqlFalta = false;
@@ -55,10 +55,10 @@
       } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); }
     }
     function recalcular() {
-      const r = N.armar({ personas: est.nqn.map(e => ({ legajo: e.legajo, nombre: e.nombre })), jornal: est.jornal, filas: est.liq, nov: est.nov, fijos: est.fijos });
+      const r = N.armar({ personas: est.nqn.map(e => ({ legajo: e.legajo, nombre: e.nombre })), jornal: est.jornal, filas: est.liq, nov: est.nov, fijos: est.fijos, desdeDia: N.soloSegundaQuincena(est.liq) ? 16 : 0 });
       est.filas = r.filas;
       if (PERM.editar.has('costos') && root.RRHHConciliacion && r.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'nqn', personas: r.filas.length, totalApp: r.filas.reduce((a, f) => a + (Number(f.aPagar) || 0), 0), totalTango: r.hayLiquidacion ? r.filas.reduce((a, f) => a + (Number(f.tTotal) || 0), 0) : null });
-      $('nq-info').innerHTML = (est.jornal == null ? '<span style="color:#a15c00">⚠ El mes no tiene jornal en Escalas › Escala Neuquén (las personas sin jornal propio no se calculan).</span>' : 'Jornal de la escala de ' + mmy(est.mes) + ': <b>$ ' + ars(est.jornal) + '</b> por día') + (r.hayLiquidacion ? '' : ' · <span style="color:#a15c00">no hay liquidación de efectivo (4H_OC) importada de este mes</span>');
+      $('nq-info').innerHTML = (est.jornal == null ? '<span style="color:#a15c00">⚠ El mes no tiene jornal en Escalas › Escala Neuquén (las personas sin jornal propio no se calculan).</span>' : 'Jornal de la escala de ' + mmy(est.mes) + ': <b>$ ' + ars(est.jornal) + '</b> por día') + (r.hayLiquidacion ? '' : ' · <span style="color:#a15c00">no hay liquidación de efectivo (4H_OC) importada de este mes</span>') + (N.soloSegundaQuincena(est.liq) ? ' · <span style="color:#a15c00">⚠ Tango trae solo la <b>2ª quincena</b> de este mes (no hay 1ª quincena cargada): se calcula y se compara solo lo del día 16 en adelante.</span>' : '');
       pintar(); pintarVals();
     }
     const cant = v => (v ? String(v).replace('.', ',') : '');

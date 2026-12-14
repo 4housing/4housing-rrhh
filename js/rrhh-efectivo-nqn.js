@@ -23,7 +23,8 @@
   function armar(o) {
     const esc = o.jornal == null ? null : num(o.jornal), fijos = o.fijos instanceof Map ? o.fijos : new Map(), por = new Map(), nov = new Map();
     for (const f of o.filas || []) { const n = Number(f.nro_concepto); if (n < 55000) continue; const l = Number(f.legajo); if (!por.has(l)) por.set(l, []); por.get(l).push(f); }
-    for (const n of o.nov || []) { const k = Number(n.legajo) + '|' + up(n.cod_novedad); nov.set(k, r2((nov.get(k) || 0) + num(n.cantidad))); }
+    const desde = Number(o.desdeDia) || 0;      // si Tango trae solo la 2ª quincena, se calcula solo lo de esos días (novedades con fecha desde el día 16)
+    for (const n of o.nov || []) { if (desde && Number(String(n.fecha || '').slice(8, 10)) < desde) continue; const k = Number(n.legajo) + '|' + up(n.cod_novedad); nov.set(k, r2((nov.get(k) || 0) + num(n.cantidad))); }
     const filas = (o.personas || []).map(p => {
       const lg = Number(p.legajo), fs = por.get(lg) || [], fj = fijos.get(lg) || {}, jornal = fj.jornal_dia != null ? num(fj.jornal_dia) : esc;
       const dias = nov.get(lg + '|HSNQN') || 0, horas = nov.get(lg + '|HRSEX1') || 0, sabados = nov.get(lg + '|SABADO') || 0, sabImp = fj.sabado_importe == null ? null : num(fj.sabado_importe), cGrat = fj.gratificacion == null ? 0 : r2(num(fj.gratificacion));
@@ -42,5 +43,11 @@
     }).sort((a, b) => a.legajo - b.legajo);
     return { filas, hayLiquidacion: filas.some(f => f.estado !== 'sinliq') };
   }
-  return { armar, arribaMil };
+  const normTipo = t => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  /** ¿La liquidación de Tango trae la 2ª quincena pero no la 1ª? (filas con tipo_liquidacion) → true = hay que comparar solo la 2ª quincena. */
+  function soloSegundaQuincena(filas) {
+    const t = new Set((filas || []).map(f => normTipo(f.tipo_liquidacion)));
+    return [...t].some(x => /segunda quincena/.test(x)) && ![...t].some(x => /primera quincena/.test(x));
+  }
+  return { armar, arribaMil, soloSegundaQuincena };
 });
