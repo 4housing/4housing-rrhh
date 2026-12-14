@@ -48,9 +48,20 @@
     }
     return { grupos, total, controles, ok: controles.every(c => c.ok || c.pendiente) };
   }
+  /**
+   * Grupo de efectivo de una persona para la conciliación. Misma regla que la solapa «Efectivo mensualizados»: quien tiene ESCALA ADMINISTRATIVA vigente para su categoría
+   * cuenta como mensualizado aunque figure «jornalizado» (p. ej. coordinación o intermedios que cobran en la liquidación Mensual). El grupo asignado a mano en Legajos manda
+   * siempre, y Neuquén no se toca. base = grupo ya deducido ('mens'|'ope'|'nqn'|''), e = fila de rrhh_empleados, escAdm = filas de rrhh_escala_categoria.
+   */
+  function grupoEfectivo(base, e, escAdm, periodo) {
+    if (base !== 'ope' || !e || e.grupo) return base;
+    const cat = String(e.categoria_escala || e.categoria_recibo || '').trim();
+    if (cat && (escAdm || []).some(f => f.grupo === 'administrativo' && String(f.categoria).trim() === cat && String(f.periodo) <= String(periodo))) return 'mens';
+    return base;
+  }
   /** Guarda (si se puede) el total del grupo calculado por una solapa de efectivo: { periodo, grupo:'mens'|'ope'|'nqn', personas, totalApp, totalTango|null }. Nunca rompe la pantalla: si falta la tabla (SQL 79) o el permiso, no hace nada. */
   async function guardarFoto(sb, f) {
     try { if (!sb || !f || !f.periodo) return false; const { error } = await sb.from('rrhh_conciliacion_efectivo').upsert({ periodo: f.periodo, grupo: f.grupo, personas: f.personas || 0, total_app: r2(num(f.totalApp)), total_tango: f.totalTango == null ? null : r2(num(f.totalTango)), actualizado_en: new Date().toISOString() }, { onConflict: 'periodo,grupo' }); return !error; } catch (e) { return false; }
   }
-  return { GRUPOS, conciliar, guardarFoto };
+  return { GRUPOS, conciliar, grupoEfectivo, guardarFoto };
 });

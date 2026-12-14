@@ -10,7 +10,7 @@
   const ars = n => (n == null || Number.isNaN(n) ? '—' : N0.format(n)), ars2 = n => (n == null || Number.isNaN(n) ? '—' : N2.format(n));
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const nombreMes = p => { const m = /^(\d{4})-(\d{2})$/.exec(p || ''); return m ? MESES[+m[2] - 1] + ' ' + m[1] : (p || ''); };
-  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_efectivo_hist: ['periodo', 'legajo', 'grupo'] };
+  const ORDEN = { rrhh_conceptos: ['nro_concepto', 'empresa'], rrhh_empleados: ['legajo'], rrhh_efectivo_hist: ['periodo', 'legajo', 'grupo'], rrhh_escala_categoria: ['grupo', 'categoria', 'periodo'] };
   async function traerTodo(sb, tabla, columnas, filtros) {
     const out = [];
     for (let desde = 0; ; desde += 1000) {
@@ -28,7 +28,7 @@
     const { sb, $main, esc, PERM, XLSX, Tabla, Calc, Informe, Persona: PE, Conc: K } = ctx;
     if (!PERM.ver.has('liquidacion') || !PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver la conciliación hace falta permiso de <b>Ver</b> en «Liquidación» y en «Costos».</div>'; return; }
     $main.innerHTML = '<div class="empty">Cargando…</div>';
-    let periodos, catalogo, empleados, cats;
+    let periodos, catalogo, empleados, cats, escAdm = [];
     try {
       const rp = await sb.from('rrhh_periodos').select('periodo').order('periodo', { ascending: false });
       if (rp.error) throw new Error('períodos: ' + rp.error.message);
@@ -36,6 +36,7 @@
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', '*');
       cats = PE ? await PE.cargarCategorias(sb).catch(() => ({ catalogo: [], mix: [] })) : { catalogo: [], mix: [] };
+      try { escAdm = (await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo', { grupo: 'administrativo' })); } catch (e) { escAdm = []; }   // sin escala no hay regla: queda el grupo de Legajos
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados.</div>'; return; }
     const est = { periodo: periodos[0].periodo, res: null, f931: null, gridG: null, gridC: null };
@@ -47,11 +48,12 @@
       <div class="card"><div class="card-h"><h3>Costo del mes por grupo</h3></div><div class="card-b" id="cc-grupos"></div></div>
       <div class="card"><div class="card-h"><h3>Controles</h3></div><div class="card-b" id="cc-ctl"></div></div>
       <div class="card"><div class="card-h"><h3>F.931 contra el recibo 4H</h3></div><div class="card-b" id="cc-f931"></div></div>
-      <p class="nota">«Efectivo Tango» = lo que Tango liquidó en 4H_OC (conceptos 55xxx y el redondeo): es contra lo que comparan las solapas de efectivo de mensualizados, operarios y Neuquén. El grupo sale de Legajos (el asignado a mano) o de la categoría; «jornalizado» sin grupo de Neuquén cuenta como operario. El F.931 se carga en la solapa anterior.</p>`;
+      <p class="nota">«Efectivo Tango» = lo que Tango liquidó en 4H_OC (conceptos 55xxx y el redondeo): es contra lo que comparan las solapas de efectivo de mensualizados, operarios y Neuquén. El grupo sale de Legajos (el asignado a mano) o de la categoría; quien tiene escala administrativa vigente cuenta como mensualizado (igual que en Efectivo mensualizados) y «jornalizado» sin escala administrativa ni grupo de Neuquén cuenta como operario. El F.931 se carga en la solapa anterior.</p>`;
     const $ = id => document.getElementById(id);
     $('cc-periodo').value = est.periodo;
     const tol = () => { const v = parseFloat(String($('cc-tol').value).replace(/\./g, '').replace(',', '.')); return Number.isFinite(v) && v >= 0 ? v : 1; };
-    const grupoDe = l => { const e = (est.padron || new Map()).get(Number(l)); if (!e) return ''; const g = PE ? PE.grupoDe(e, cats) : ''; if (g === 'operario_nqn') return 'nqn'; if (g === 'operario') return 'ope'; if (g === 'administrativo' || g === 'direccion') return 'mens'; return e.tipo_pago === 'jornalizado' ? 'ope' : (g ? 'mens' : ''); };
+    const grupoBase = e => { const g = PE ? PE.grupoDe(e, cats) : ''; if (g === 'operario_nqn') return 'nqn'; if (g === 'operario') return 'ope'; if (g === 'administrativo' || g === 'direccion') return 'mens'; return e.tipo_pago === 'jornalizado' ? 'ope' : (g ? 'mens' : ''); };
+    const grupoDe = l => { const e = (est.padron || new Map()).get(Number(l)); return e ? K.grupoEfectivo(grupoBase(e), e, escAdm, est.periodo) : ''; };
     est.padron = new Map(empleados.map(e => [Number(e.legajo), e]));
 
     async function cargar() {

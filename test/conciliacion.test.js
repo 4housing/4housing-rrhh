@@ -24,3 +24,17 @@ test('con fotos de las solapas de efectivo: compara lo calculado por la app cont
   const nqn = r.controles.find(c => c.clave === 'app_nqn'); assert.equal(nqn.ok, false); assert.equal(nqn.pendiente, true); assert.equal(nqn.a, null);   // sin foto guardada: no se inventa
   assert.equal(r.grupos.find(g => g.clave === 'ope').efApp, 290);
 });
+
+test('grupoEfectivo: quien tiene escala administrativa vigente cuenta como mensualizado aunque figure jornalizado; lo asignado a mano y Neuquén no se tocan', () => {
+  const esc = [{ grupo: 'administrativo', categoria: 'INT I', periodo: '2026-09' }, { grupo: 'operario', categoria: 'OFI', periodo: '2026-09' }];
+  const per = '2026-11';
+  assert.equal(K.grupoEfectivo('ope', { legajo: 1, categoria_escala: 'INT I' }, esc, per), 'mens');                 // administrativa por su categoría de escala
+  assert.equal(K.grupoEfectivo('ope', { legajo: 2, categoria_recibo: ' INT I ' }, esc, per), 'mens');              // por la del recibo, sin espacios
+  assert.equal(K.grupoEfectivo('ope', { legajo: 3, categoria_escala: 'OFI' }, esc, per), 'ope');                    // categoría de operario: sigue operario
+  assert.equal(K.grupoEfectivo('ope', { legajo: 4, categoria_escala: 'INT I', grupo: 'operario' }, esc, per), 'ope'); // asignado a mano manda
+  assert.equal(K.grupoEfectivo('nqn', { legajo: 5, categoria_escala: 'INT I' }, esc, per), 'nqn');                  // Neuquén no se toca
+  assert.equal(K.grupoEfectivo('ope', { legajo: 6, categoria_escala: 'INT I' }, esc, '2026-08'), 'ope');            // todavía no había escala ese mes
+  assert.equal(K.grupoEfectivo('ope', { legajo: 7, categoria_escala: 'INT I' }, [], per), 'ope');                   // sin escalas cargadas: queda como estaba
+  assert.equal(K.grupoEfectivo('mens', { legajo: 8 }, esc, per), 'mens');
+  assert.equal(K.grupoEfectivo('ope', null, esc, per), 'ope');
+});
