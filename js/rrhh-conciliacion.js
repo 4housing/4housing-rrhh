@@ -2,7 +2,7 @@
    RRHH · «Conciliación del mes»: que el costo cierre entre lo que se liquidó en el recibo (F.931) y el efectivo de cada grupo
    (mensualizados, operarios, Neuquén). Lógica pura, sin DOM (test/conciliacion.test.js). Solo usa legajos e importes.
    o: { informeFilas:[{legajo,costo4H,oc,aguinaldo,bajas,bono,cuestaTotal}], filas:[{empresa,legajo,nro_concepto,importe}] (liquidación del mes),
-        grupoDe: legajo → 'mens'|'ope'|'nqn'|'' , fotos:[{grupo,totalApp,totalTango,actualizadoEn}] | null (lo guardado por las solapas de efectivo), efHist:[{legajo,importe}] | null (efectivo histórico cargado del mes), tol }
+        excluir: { grupo: [nroConcepto] } | null (conceptos que se sacan del efectivo Tango de un grupo, igual que hace su solapa), grupoDe: legajo → 'mens'|'ope'|'nqn'|'' , fotos:[{grupo,totalApp,totalTango,actualizadoEn}] | null (lo guardado por las solapas de efectivo), efHist:[{legajo,importe}] | null (efectivo histórico cargado del mes), tol }
    → { grupos:[{clave,etiqueta,personas,costo4H,oc,lineas,bono,cuesta,efectivoTango,efHist}], total, controles:[{clave,etiqueta,a,b,dif,ok,nota}] }
    «Efectivo Tango» = lo que Tango liquidó en 4H_OC con concepto 55000–59999 y el redondeo 99999 (lo mismo contra lo que comparan las solapas de efectivo).
    ========================================================================== */
@@ -24,7 +24,8 @@
     }
     for (const f of o.filas || []) {
       const n = Number(f.nro_concepto); if (f.empresa !== '4H_OC' || !((n >= 55000 && n < 60000) || n === 99999)) continue;      // efectivo = 55xxx y el redondeo
-      (gs.get(gd(f.legajo)) || gs.get('')).efectivoTango += num(f.importe);
+      const gk = gd(f.legajo); if (((o.excluir || {})[gk] || []).includes(n)) continue;      // p. ej. adelantos neutros de operarios (55041): ni la app ni Tango los cuentan en esa solapa
+      (gs.get(gk) || gs.get('')).efectivoTango += num(f.importe);
     }
     if (o.efHist) { for (const g of gs.values()) g.efHist = 0; for (const f of o.efHist) (gs.get(gd(f.legajo)) || gs.get('')).efHist += num(f.importe); }
     const grupos = [...gs.values()].filter(g => g.clave !== '' || g.personas || Math.abs(g.efectivoTango) > 0.004 || Math.abs(g.efHist || 0) > 0.004);
