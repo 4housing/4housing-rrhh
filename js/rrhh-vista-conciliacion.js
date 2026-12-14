@@ -47,7 +47,7 @@
       <div class="card"><div class="card-h"><h3>Costo del mes por grupo</h3></div><div class="card-b" id="cc-grupos"></div></div>
       <div class="card"><div class="card-h"><h3>Controles</h3></div><div class="card-b" id="cc-ctl"></div></div>
       <div class="card"><div class="card-h"><h3>F.931 contra el recibo 4H</h3></div><div class="card-b" id="cc-f931"></div></div>
-      <p class="nota">«Efectivo Tango» = lo que Tango liquidó en 4H_OC (conceptos 55xxx y el redondeo): es contra lo que comparan las solapas de efectivo de mensualizados, operarios y Neuquén. El grupo se decide como en las solapas de efectivo: Neuquén si la persona es del grupo «Operario NQN», operarios si es jornalizada y mensualizados el resto. En operarios el efectivo Tango no cuenta los adelantos del mes (concepto 55041), que ahí son neutros. El F.931 se carga en la solapa anterior.</p>`;
+      <p class="nota">«Efectivo Tango» = lo que Tango liquidó en 4H_OC (conceptos 55xxx y el redondeo): es contra lo que comparan las solapas de efectivo de mensualizados, operarios y Neuquén. El grupo se decide como en las solapas de efectivo: Neuquén si la persona es del grupo «Operario NQN», operarios si es jornalizada y mensualizados el resto. En operarios el efectivo Tango incluye el adelanto de copar (55041), tal cual se pagó. El F.931 se carga en la solapa anterior.</p>`;
     const $ = id => document.getElementById(id);
     $('cc-periodo').value = est.periodo;
     const tol = () => { const v = parseFloat(String($('cc-tol').value).replace(/\./g, '').replace(',', '.')); return Number.isFinite(v) && v >= 0 ? v : 1; };
@@ -70,7 +70,7 @@
     }
     const colN = (k, titulo, min, f) => ({ k, titulo, tipo: 'n', min: min || 92, fijo: true, texto: x => ars(f ? f(x) : x[k]), valor: x => (f ? f(x) : x[k]) || 0 });
     function pintar() {
-      est.res = K.conciliar({ informeFilas: est.inf.filas, filas: est.filasOC, grupoDe, efHist: est.efHist, fotos: est.fotos, excluir: { ope: [55041] }, tol: tol() });
+      est.res = K.conciliar({ informeFilas: est.inf.filas, filas: est.filasOC, grupoDe, efHist: est.efHist, fotos: est.fotos, tol: tol() });
       const r = est.res, filasG = r.grupos.concat([r.total]);
       $('cc-estado').innerHTML = (est.hayOC ? '' : '<div class="alertas"><div class="est av">Este mes no tiene liquidación OC de Tango cargada: el efectivo sale en 0 (ver el efectivo histórico, si está cargado).</div></div>');
       const cols = [{ k: 'etiqueta', titulo: 'Grupo', tipo: 'txt', cls: 'izq', sticky: true, fijo: true, min: 118, texto: f => f.etiqueta }, colN('personas', 'Pers.', 50), colN('costo4H', 'Recibo 4H\n(costo)', 100), colN('oc', 'Efectivo\ncosto OC', 100), colN('lineas', 'Aguin. y\nbajas', 84), colN('bono', 'Bono\nproyecto', 84), colN('cuesta', 'Cuesta\ntotal', 100),
