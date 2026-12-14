@@ -82,3 +82,11 @@ test('otros de Tango: comisiones y vacaciones se toman de lo liquidado; vacacion
   const r2_ = E.calcular({ periodo: '2026-11', emp: EMP, escCat: ESC, extras: [{ legajo: 2, fecha: '2026-11-05', tipo: 'vacaciones', cantidad: 1, estado: 'autorizada' }], otros, tango: null });
   assert.equal(r2_.filas.find(x => x.legajo === 2).otros, 0);
 });
+test('socios: no se cuenta el copar de la escala (se paga por asiento); se toma el «Adicional Socios» (55303) que liquidó Tango', () => {
+  const esc = [{ grupo: 'administrativo', categoria: 'SOCIOS', periodo: '2026-11', sueldo_recibo: 3000000, copar: 2000000 }];
+  const emp = [{ legajo: 9001, nombre: 'Prueba, Socio', activo: true, categoria: 'SOCIOS' }];
+  const otros = E.otrosDeTango([{ legajo: 9001, nro_concepto: 55303, importe: 1000000 }]);
+  const r = E.calcular({ periodo: '2026-11', emp, escCat: esc, extras: [], otros, tango: new Map([[9001, 1000000]]) });
+  const f = r.filas[0];
+  assert.equal(f.copar, 0); assert.equal(f.otros, 1000000); assert.equal(f.total, 1000000); assert.equal(f.estado, 'ok');
+});

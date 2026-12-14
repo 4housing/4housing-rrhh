@@ -20,7 +20,7 @@
   const VAC_DIAS = 25;                                                   // vacaciones trabajadas: bruto de recibo ÷ 25 por día (como «Vacaciones Liquidadas M» de Tango; verificado con 1 caso, verificalo con RRHH)
   // Conceptos que Tango liquida en efectivo y esta pantalla no calcula: se toman TAL CUAL LO LIQUIDÓ Tango cuando hay liquidación del mes («lo liquidado es lo que se pagó»).
   // 55051 «Comisión Rental - Servicios» es también la comisión DTM (decisión de administración). Las vacaciones se toman de Tango solo si la persona no tiene vacaciones cargadas en las novedades (evita contarlas dos veces).
-  const OTROS_TANGO = { 55050: 'Comisión Rental - Alquiler', 55051: 'Comisión Rental - Servicios (DTM)', 55055: 'Comisión - Ventas', 55200: 'Vacaciones liquidadas' };
+  const OTROS_TANGO = { 55050: 'Comisión Rental - Alquiler', 55051: 'Comisión Rental - Servicios (DTM)', 55055: 'Comisión - Ventas', 55200: 'Vacaciones liquidadas', 55303: 'Adicional Socios' };
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -63,7 +63,7 @@
     for (const l of [...ext.keys(), ...otr.keys(), ...ben.keys(), ...bon.keys(), ...ade.keys(), ...(tan ? tan.keys() : [])]) if (mov(l)) legajos.add(Number(l));
     for (const l of [...legajos].sort((a, b) => a - b)) {
       const e = nombres.get(l) || { nombre: '', categoria: '', activo: true };
-      const esc = vigente(o.escCat, e.categoria, periodo), sueldo = esc ? num(esc.sueldo_recibo) : 0, copar = esc ? num(esc.copar) : 0, bruto = r2(sueldo / NETO), base = r2(bruto + copar);
+      const esc = vigente(o.escCat, e.categoria, periodo), sueldo = esc ? num(esc.sueldo_recibo) : 0, socio = /^socios?$/i.test(String(e.categoria || '').trim()), copar = esc && !socio ? num(esc.copar) : 0, bruto = r2(sueldo / NETO), base = r2(bruto + (esc ? num(esc.copar) : 0));
       if (e.activo === false && !mov(l)) continue;
       const cant = ext.get(l) || { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 };
       const extras = r2(TIPOS_EF.reduce((s, t) => s + importeExtra(t, base, cant[t], bruto), 0));
