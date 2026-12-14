@@ -117,7 +117,7 @@
         // «Tango»: lo liquidado en efectivo (4H_OC, conceptos desde 55000) a cada jornalero. Se muestra si el mes tiene liquidación importada (se mira por las filas, no por el registro del lote).
         let tango = null;
         { const tf = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC' })).filter(f => Number(f.nro_concepto) >= 55000 && set.has(Number(f.legajo)));
-          if (tf.length) { tango = new Map(); for (const f of tf) { if (est.neutro && Number(f.nro_concepto) === 55041) { if (!tango.has(Number(f.legajo))) tango.set(Number(f.legajo), 0); continue; } tango.set(Number(f.legajo), (tango.get(Number(f.legajo)) || 0) + Number(f.importe || 0)); } } }
+          if (tf.length) { tango = new Map(); for (const f of tf) { tango.set(Number(f.legajo), (tango.get(Number(f.legajo)) || 0) + Number(f.importe || 0)); } } }
         const soloSet = mp => { for (const l of [...mp.keys()]) if (!set.has(Number(l))) mp.delete(l); return mp; };
         est.res = O.calcular({ periodo: est.mes, emp: emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, categoria: catValor(e, est.esc), activo: e.activo })), esc: est.esc, copar, dias, horas, medio: new Set(emp.filter(e => e.medio_jornal).map(e => Number(e.legajo))), benef, benefDet, bonos: soloSet(bonos), adelantos: soloSet(adel), tango });
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));

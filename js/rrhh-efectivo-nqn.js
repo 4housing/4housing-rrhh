@@ -49,5 +49,17 @@
     const t = new Set((filas || []).map(f => normTipo(f.tipo_liquidacion)));
     return [...t].some(x => /segunda quincena/.test(x)) && ![...t].some(x => /primera quincena/.test(x));
   }
-  return { armar, arribaMil, soloSegundaQuincena };
+  /** Con Tango sin «Primera Quincena» puede pasar que la 2ª quincena traiga solo la 2ª mitad (comparar desde el día 16) o el mes entero (la 1ª se cargó adentro).
+   *  Por persona se queda con el cálculo que más se acerca a lo liquidado. rEntero = armar sin corte, rMitad = armar con desdeDia 16 (o null). → { filas, hayLiquidacion, usaMitad } */
+  function elegir(rEntero, rMitad) {
+    if (!rMitad) return { filas: rEntero.filas, hayLiquidacion: rEntero.hayLiquidacion, usaMitad: false };
+    let usaMitad = false;
+    const filas = rEntero.filas.map(f => {
+      const m = rMitad.filas.find(x => x.legajo === f.legajo);
+      if (m && f.dif != null && m.dif != null && Math.abs(m.dif) + 0.5 < Math.abs(f.dif)) { usaMitad = true; return m; }
+      return f;
+    });
+    return { filas, hayLiquidacion: rEntero.hayLiquidacion, usaMitad };
+  }
+  return { armar, arribaMil, soloSegundaQuincena, elegir };
 });

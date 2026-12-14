@@ -50,3 +50,12 @@ test('si Tango trae solo la 2ª quincena, se calcula solo desde el día 16', () 
   const f = o => N2.armar(Object.assign({ personas: [{ legajo: 9201, nombre: 'Prueba, Uno' }], jornal: 10000, filas: [], nov }, o)).filas[0];
   assert.equal(f({}).dias, 3); assert.equal(f({ desdeDia: 16 }).dias, 2);
 });
+test('elegir: por persona se queda con el cálculo (mes entero o desde el día 16) que más se acerca a Tango', () => {
+  const N2 = require('../js/rrhh-efectivo-nqn.js');
+  const nov = [{ legajo: 9301, fecha: '2026-11-05', cod_novedad: 'HSNQN', cantidad: 1 }, { legajo: 9301, fecha: '2026-11-17', cod_novedad: 'HSNQN', cantidad: 1 }];
+  const arm = (filas, d) => N2.armar({ personas: [{ legajo: 9301, nombre: 'Prueba, Uno' }], jornal: 1000000, filas, nov, desdeDia: d });
+  const tangoMes = [{ legajo: 9301, nro_concepto: 55011, importe: 2000000 }], tangoMitad = [{ legajo: 9301, nro_concepto: 55011, importe: 1000000 }];
+  const a = N2.elegir(arm(tangoMes, 0), arm(tangoMes, 16)); assert.equal(a.usaMitad, false); assert.equal(a.filas[0].aPagar, 2000000);   // Tango trae el mes entero
+  const b = N2.elegir(arm(tangoMitad, 0), arm(tangoMitad, 16)); assert.equal(b.usaMitad, true); assert.equal(b.filas[0].aPagar, 1000000);   // Tango trae solo la 2ª mitad
+  assert.equal(N2.elegir(arm(tangoMes, 0), null).usaMitad, false);
+});
