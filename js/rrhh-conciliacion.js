@@ -4,7 +4,7 @@
    o: { informeFilas:[{legajo,costo4H,oc,aguinaldo,bajas,bono,cuestaTotal}], filas:[{empresa,legajo,nro_concepto,importe}] (liquidación del mes),
         excluir: { grupo: [nroConcepto] } | null (conceptos que se sacan del efectivo Tango de un grupo, igual que hace su solapa), grupoDe: legajo → 'mens'|'ope'|'nqn'|'' , fotos:[{grupo,totalApp,totalTango,actualizadoEn}] | null (lo guardado por las solapas de efectivo), efHist:[{legajo,importe}] | null (efectivo histórico cargado del mes), tol }
    → { grupos:[{clave,etiqueta,personas,costo4H,oc,lineas,bono,cuesta,efectivoTango,efHist}], total, controles:[{clave,etiqueta,a,b,dif,ok,nota}] }
-   «Efectivo Tango» = lo que Tango liquidó en 4H_OC con concepto 55000–59999 y el redondeo 99999 (lo mismo contra lo que comparan las solapas de efectivo).
+   «Efectivo Tango» = lo que Tango liquidó en 4H_OC con concepto desde el 55000, redondeo 99999 incluido (lo mismo contra lo que comparan las solapas de efectivo).
    ========================================================================== */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(); else root.RRHHConciliacion = factory();
@@ -23,7 +23,7 @@
       g.personas++; g.costo4H += num(f.costo4H); g.oc += num(f.oc); g.lineas += num(f.aguinaldo) + num(f.bajas); g.bono += num(f.bono); g.cuesta += num(f.cuestaTotal);
     }
     for (const f of o.filas || []) {
-      const n = Number(f.nro_concepto); if (f.empresa !== '4H_OC' || !((n >= 55000 && n < 60000) || n === 99999)) continue;      // efectivo = 55xxx y el redondeo
+      const n = Number(f.nro_concepto); if (f.empresa !== '4H_OC' || n < 55000) continue;      // igual que las solapas de efectivo: todo lo de 4H_OC desde el 55000 (incluye el redondeo 99999)
       const gk = gd(f.legajo); if (((o.excluir || {})[gk] || []).includes(n)) continue;      // p. ej. adelantos neutros de operarios (55041): ni la app ni Tango los cuentan en esa solapa
       (gs.get(gk) || gs.get('')).efectivoTango += num(f.importe);
     }

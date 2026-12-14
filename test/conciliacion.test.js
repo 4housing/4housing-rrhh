@@ -3,7 +3,7 @@ const K = require('../js/rrhh-conciliacion.js');
 // Datos SINTÉTICOS
 const grupoDe = l => ({ 1: 'mens', 2: 'ope', 3: 'nqn' })[l] || '';
 const informeFilas = [{ legajo: 1, costo4H: 1000, oc: 500, aguinaldo: 0, bajas: 0, bono: 0, cuestaTotal: 1500 }, { legajo: 2, costo4H: 800, oc: 300, aguinaldo: 10, bajas: 0, bono: 5, cuestaTotal: 1115 }, { legajo: 3, costo4H: 0, oc: 200, aguinaldo: 0, bajas: 0, bono: 0, cuestaTotal: 200 }];
-const filas = [{ empresa: '4H_OC', legajo: 1, nro_concepto: 55000, importe: 500 }, { empresa: '4H_OC', legajo: 2, nro_concepto: 55010, importe: 300 }, { empresa: '4H_OC', legajo: 3, nro_concepto: 55011, importe: 200 }, { empresa: '4H', legajo: 1, nro_concepto: 6000, importe: 999 }, { empresa: '4H_OC', legajo: 1, nro_concepto: 91000, importe: 77 }, { empresa: '4H_OC', legajo: 1, nro_concepto: 99999, importe: 0 }];
+const filas = [{ empresa: '4H_OC', legajo: 1, nro_concepto: 55000, importe: 500 }, { empresa: '4H_OC', legajo: 2, nro_concepto: 55010, importe: 300 }, { empresa: '4H_OC', legajo: 3, nro_concepto: 55011, importe: 200 }, { empresa: '4H', legajo: 1, nro_concepto: 6000, importe: 999 }, { empresa: '4H', legajo: 1, nro_concepto: 91000, importe: 77 }, { empresa: '4H_OC', legajo: 1, nro_concepto: 99999, importe: 0 }];
 test('agrupa el costo y el efectivo Tango por grupo y cierra contra el total', () => {
   const r = K.conciliar({ informeFilas, filas, grupoDe, efHist: null });
   assert.deepStrictEqual(r.grupos.map(g => g.clave), ['mens', 'ope', 'nqn']);          // sin grupo no aparece si está vacío

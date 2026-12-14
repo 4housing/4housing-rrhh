@@ -60,16 +60,17 @@
       try {
         const filas = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', { periodo: est.periodo });
         const inf = Informe.construir({ filas, catalogo, empleados });
+        const filasOC = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,nro_concepto,importe', { periodo: est.periodo, empresa: '4H_OC' });      // se pide aparte, con el mismo filtro que las solapas de efectivo
         let fotos = null; try { const fr = await sb.from('rrhh_conciliacion_efectivo').select('grupo,total_app,total_tango,actualizado_en').eq('periodo', est.periodo); if (!fr.error) fotos = (fr.data || []).map(x => ({ grupo: x.grupo, totalApp: Number(x.total_app), totalTango: x.total_tango == null ? null : Number(x.total_tango), actualizadoEn: x.actualizado_en })); } catch (e) { fotos = null; }
         let efHist = null; try { const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,importe', { periodo: est.periodo }); if (h.length) efHist = h; } catch (e) { /* sin rrhh_22 */ }
         const r = await sb.from('rrhh_f931').select('*').eq('periodo', est.periodo); est.f931 = !r.error && r.data && r.data[0] ? r.data[0] : null;
-        est.filas = filas; est.inf = inf; est.efHist = efHist; est.fotos = fotos; est.hayOC = filas.some(f => f.empresa === '4H_OC');
+        est.filas = filas; est.filasOC = filasOC; est.inf = inf; est.efHist = efHist; est.fotos = fotos; est.hayOC = filasOC.length > 0;
       } catch (e) { $('cc-grupos').innerHTML = '<div class="empty">No pude cargar el mes: ' + esc(e.message) + '</div>'; return; }
       pintar();
     }
     const colN = (k, titulo, min, f) => ({ k, titulo, tipo: 'n', min: min || 92, fijo: true, texto: x => ars(f ? f(x) : x[k]), valor: x => (f ? f(x) : x[k]) || 0 });
     function pintar() {
-      est.res = K.conciliar({ informeFilas: est.inf.filas, filas: est.filas, grupoDe, efHist: est.efHist, fotos: est.fotos, excluir: { ope: [55041] }, tol: tol() });
+      est.res = K.conciliar({ informeFilas: est.inf.filas, filas: est.filasOC, grupoDe, efHist: est.efHist, fotos: est.fotos, excluir: { ope: [55041] }, tol: tol() });
       const r = est.res, filasG = r.grupos.concat([r.total]);
       $('cc-estado').innerHTML = (est.hayOC ? '' : '<div class="alertas"><div class="est av">Este mes no tiene liquidación OC de Tango cargada: el efectivo sale en 0 (ver el efectivo histórico, si está cargado).</div></div>');
       const cols = [{ k: 'etiqueta', titulo: 'Grupo', tipo: 'txt', cls: 'izq', sticky: true, fijo: true, min: 118, texto: f => f.etiqueta }, colN('personas', 'Pers.', 50), colN('costo4H', 'Recibo 4H\n(costo)', 100), colN('oc', 'Efectivo\ncosto OC', 100), colN('lineas', 'Aguin. y\nbajas', 84), colN('bono', 'Bono\nproyecto', 84), colN('cuesta', 'Cuesta\ntotal', 100),
