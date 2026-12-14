@@ -41,3 +41,12 @@ test('diferencias de centavos por el redondeo de cada quincena no cuentan como �
   const r = N.armar({ personas: [{ legajo: 1 }], jornal: 1000, nov: [{ legajo: 1, cod_novedad: 'HSNQN', cantidad: 10 }], filas: [{ legajo: 1, nro_concepto: 55011, importe: 9950, cantidad: 10 }, { legajo: 1, nro_concepto: 99999, importe: 50 }] });
   assert.equal(r.filas[0].estado, 'ok'); assert.equal(r.filas[0].dif, 0);
 });
+test('si Tango trae solo la 2ª quincena, se calcula solo desde el día 16', () => {
+  const N2 = require('../js/rrhh-efectivo-nqn.js');
+  assert.equal(N2.soloSegundaQuincena([{ tipo_liquidacion: 'Segunda Quincena' }, { tipo_liquidacion: 'Mensual' }]), true);
+  assert.equal(N2.soloSegundaQuincena([{ tipo_liquidacion: 'Primera Quincena' }, { tipo_liquidacion: 'Segunda Quincena' }]), false);
+  assert.equal(N2.soloSegundaQuincena([{ tipo_liquidacion: 'Mensual' }]), false);
+  const nov = [{ legajo: 9201, fecha: '2026-11-05', cod_novedad: 'HSNQN', cantidad: 1 }, { legajo: 9201, fecha: '2026-11-16', cod_novedad: 'HSNQN', cantidad: 1 }, { legajo: 9201, fecha: '2026-11-17', cod_novedad: 'HSNQN', cantidad: 1 }];
+  const f = o => N2.armar(Object.assign({ personas: [{ legajo: 9201, nombre: 'Prueba, Uno' }], jornal: 10000, filas: [], nov }, o)).filas[0];
+  assert.equal(f({}).dias, 3); assert.equal(f({ desdeDia: 16 }).dias, 2);
+});
