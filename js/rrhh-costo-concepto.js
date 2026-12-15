@@ -10,7 +10,7 @@
                     tipo de hora vacaciones → «Vacaciones» · enfermedad, ART o justificada → «Licencias pagadas» · el resto → «Sueldos trabajados»
    Lo que no sale bien por defecto (licencias sin tipo de hora, ajustes retroactivos, gratificaciones…) se asigna concepto por concepto (sql/rrhh_24_carga_familias.sql).
    Meses sin liquidación OC en Tango: el efectivo sale de las hojas Admin, Ope y Gcia (sin detalle por concepto) y se muestra como una sola línea.
-   Meses cuya liquidación no trae ningún bono de proyecto: se suman los bonos del histórico (por el mes contable).
+   Meses cuya liquidación no trae ningún bono de proyecto: se suman los bonos del histórico (por el mes contable). Si trae bonos, se suman solo los del histórico pagados fuera de Tango.
    Sumas en centavos enteros. Control: la suma de las familias de costo = «cuesta total» del informe de costo por empleado (ver test).
    ========================================================================== */
 (function (root, factory) {
@@ -54,7 +54,7 @@
 
   /**
    * filasPorMes: { 'AAAA-MM': [{ legajo, empresa, tipo_liquidacion, nro_concepto, importe }] } · catalogo: rrhh_conceptos · overrides: Map 'empresa|nro' → familia
-   * extras (opcional): { efectivo: Map(mes → Map(legajo → centavos)), bonos: Map(mes → Map(legajo → centavos)) }  (efectivo histórico y bonos del histórico)
+   * extras (opcional): { efectivo: Map(mes → Map(legajo → centavos)), bonos: Map(mes → Map(legajo → centavos)), bonosFuera: ídem, solo los pagados fuera de Tango }  (efectivo histórico y bonos del histórico)
    * → { meses, familias, datos: [{ mes, legajo, familia, clave, empresa, nro, descripcion, centavos }] (ya agrupado), avisos }
    */
   function construir(filasPorMes, catalogo, overrides, extras) {
@@ -77,8 +77,8 @@
       }
       const ef = extras && extras.efectivo && extras.efectivo.get(mes);
       if (ef) { let t = 0; for (const [l, c] of ef) { sumar(mes, l, F.EFVO, 'hist|efectivo', '4H_OC', '—', 'Efectivo sin detalle (hojas Admin, Ope y Gcia)', c); t += c; } if (t) avisos.efectivoHistorico.push({ mes, monto: t / 100 }); }
-      const bo = extras && extras.bonos && extras.bonos.get(mes);
-      if (bo && !hayBonoLiquidado) { let t = 0; for (const [l, c] of bo) { sumar(mes, l, F.BONOS, 'hist|bonos', '—', '—', 'Bonos del histórico (mes contable)', c); t += c; } if (t) avisos.bonosHistorico.push({ mes, monto: t / 100 }); }
+      const bo = extras && (hayBonoLiquidado ? extras.bonosFuera && extras.bonosFuera.get(mes) : extras.bonos && extras.bonos.get(mes));   // con bonos en la liquidación: solo los pagados fuera de Tango
+      if (bo) { let t = 0; for (const [l, c] of bo) { sumar(mes, l, F.BONOS, 'hist|bonos', '—', '—', 'Bonos del histórico (mes contable)', c); t += c; } if (t) avisos.bonosHistorico.push({ mes, monto: t / 100 }); }
     }
     const datos = [...acc.values()];
     const usadas = new Set(datos.map(d => d.familia)), extra = [...usadas].filter(f => !FAMILIAS.includes(f)).sort();

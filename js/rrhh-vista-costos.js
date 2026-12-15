@@ -73,7 +73,7 @@
       periodos = rp.data || [];
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
-      try { const [b, pb, bm] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,tipo,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'), traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto').catch(() => [])]); if (root.RRHHIngresos) histMes = root.RRHHIngresos.bonosPorMesYTipo(b, pb, bm); } catch (e) { /* sin histórico de bonos */ }
+      try { const [b, pb, bm] = await Promise.all([traerTodo(sb, 'rrhh_bonos', '*'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'), traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto').catch(() => [])]); if (root.RRHHIngresos) histMes = root.RRHHIngresos.bonosPorMesYTipo(b, pb, bm); } catch (e) { /* sin histórico de bonos */ }
       try { if (root.RRHHIngresos) efMes = root.RRHHIngresos.efectivoPorMes(await traerTodo(sb, 'rrhh_efectivo_hist', 'periodo,legajo,grupo,importe')); } catch (e) { /* sin rrhh_22 */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar de Tango».</div>'; return; }
@@ -121,7 +121,7 @@
       if (a.sinTrata.length) msgs.push(['mal', 'Conceptos sin tratamiento definido (frenan el cierre): ' + a.sinTrata.map(x => x.empresa + ':' + x.nro_concepto).join(', ') + '. Sus importes no están en el costo.']);
       if (a.legajosSinPadron.length) msgs.push(['av', 'Legajos liquidados que no están en el padrón: ' + a.legajosSinPadron.join(', ') + '.']);
       if (est.ef) msgs.push(['av', 'Este mes no tiene liquidación OC en Tango: se sumó el efectivo de las hojas Admin, Ope y Gcia (' + num(est.ef.agregado) + ' a ' + est.ef.personas + ' personas' + ').' + (est.ef.sinFila ? ' ' + est.ef.sinFila + ' sin fila este mes quedan afuera.' : '') + ' En el detalle de cada persona no se ve ese efectivo.']);
-      if (est.bo) msgs.push(['av', 'La liquidación de este mes no trae bonos de proyecto: se sumaron los del histórico, por el mes contable (' + num(est.bo.agregado) + ' a ' + est.bo.personas + ' personas' + (est.bo.sinFila ? '; ' + est.bo.sinFila + ' sin fila este mes quedan afuera' : '') + '). En el detalle de cada persona no se ven.']);
+      if (est.bo) msgs.push(['av', (est.bo.soloFuera ? 'Además de los bonos que trae la liquidación, se sumaron los bonos de este mes pagados fuera de Tango (histórico), por el mes contable (' : 'La liquidación de este mes no trae bonos de proyecto: se sumaron los del histórico, por el mes contable (') + num(est.bo.agregado) + ' a ' + est.bo.personas + ' personas' + (est.bo.sinFila ? '; ' + est.bo.sinFila + ' sin fila este mes quedan afuera' : '') + '). En el detalle de cada persona no se ven.']);
       if (p && p.oc_completo === false && !est.ef) msgs.push(['av', 'Este mes está marcado con la liquidación OC INCOMPLETA: el costo puede estar subestimado y no es comparable con meses completos.']);
       $('cs-alertas').innerHTML = msgs.length ? '<div class="alertas">' + msgs.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('') + '</div>' : '';
     }

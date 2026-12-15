@@ -79,3 +79,28 @@ test('serie: el efectivo histórico aparece como efectivo del mes', () => {
   const r = I.serie({ '2026-06': inf1 }, 1, new Map());
   assert.equal(r.filas[0].efectivo, 700); assert.equal(r.filas[0].total, 1700);
 });
+
+// ---- bonos pagados fuera de Tango: se suman siempre en su mes (datos SINTÉTICOS) ----
+test('fuera de Tango: se suma aunque la liquidación del mes ya traiga bonos; lo «por Tango» no', () => {
+  const b = [{ num_bono: 1, tipo: 'montaje', periodo_hasta: '2026-10', pagado_fuera_tango: true }, { num_bono: 2, tipo: 'montaje', periodo_hasta: '2026-10', pagado_fuera_tango: false }];
+  const pb = [{ num_bono: 1, legajo: 7, importe: 300 }, { num_bono: 2, legajo: 7, importe: 100 }];
+  const delMes = I.bonosPorMesYTipo(b, pb, []).get('2026-10');
+  assert.equal(delMes.get(7).bonoMontaje, 40000); assert.equal(delMes.get(7).fuera.bonoMontaje, 30000);
+  const base = { legajo: 7, bono: 10, bonoMontaje: 10, bonoPosventa: 0, bonoOtro: 0, bonoProduccion: 0, ocTotal: 10, cuestaTotal: 10, cobra: 10, costoExcel: 10, totalCobradoExcel: 10 };
+  const con = I.conBonosHistoricos({ filas: [base] }, delMes);                           // la liquidación trae bonos: solo entra el de fuera de Tango
+  assert.equal(con.agregado, 300); assert.equal(con.soloFuera, true); assert.equal(con.informe.filas[0].bono, 310); assert.equal(con.informe.filas[0].cuestaTotal, 310);
+  const sin = I.conBonosHistoricos({ filas: [{ ...base, bono: 0, bonoMontaje: 0 }] }, delMes);   // la liquidación no trae bonos: entran los dos (como siempre)
+  assert.equal(sin.agregado, 400);
+});
+test('sin la marca (columna ausente) todo se comporta como antes: con bonos en la liquidación no se suma nada', () => {
+  const b = [{ num_bono: 1, tipo: 'montaje', periodo_hasta: '2026-10' }], pb = [{ num_bono: 1, legajo: 7, importe: 300 }];
+  const inf = { filas: [{ legajo: 7, bono: 10, bonoMontaje: 10 }] };
+  const r = I.conBonosHistoricos(inf, I.bonosPorMesYTipo(b, pb, []).get('2026-10')); assert.equal(r.agregado, 0); assert.equal(r.informe, inf);
+});
+test('serie de una persona: el bono fuera de Tango aparece en su mes aunque ese mes tenga bonos liquidados', () => {
+  const b = [{ num_bono: 1, periodo_hasta: '2026-10', pagado_fuera_tango: true }, { num_bono: 2, periodo_hasta: '2026-10', pagado_fuera_tango: false }];
+  const h = I.bonosHistoricos(b, [{ num_bono: 1, legajo: 7, importe: 300 }, { num_bono: 2, legajo: 7, importe: 100 }, { num_bono: 1, legajo: 8, importe: 50 }], []);
+  const informes = { '2026-10': { filas: [{ legajo: 7, neto4H: 1000, bono: 10, bonoMontaje: 10, ocTotal: 10 }] } };
+  const s7 = I.serie(informes, 7, h).filas[0]; assert.equal(s7.bonos, 310); assert.equal(s7.fuente, 'liquidación + histórico');
+  const s8 = I.serie(informes, 8, h).filas; assert.equal(s8.length, 1); assert.equal(s8[0].bonos, 50); assert.equal(s8[0].fuente, 'histórico');   // sin fila ese mes: igual figura lo que cobró
+});

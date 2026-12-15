@@ -21,7 +21,7 @@
     return out;
   }
   const FUENTE = { 'liquidación': 'Liquidación', 'histórico': 'Histórico', 'liquidación + histórico': 'Liq. + histórico' };
-  const TIP = { 'liquidación': 'Sale de la liquidación importada de ese mes', 'histórico': 'Mes sin liquidación importada: solo se ven los bonos del histórico', 'liquidación + histórico': 'La liquidación de ese mes no trae bonos: se sumaron los del histórico' };
+  const TIP = { 'liquidación': 'Sale de la liquidación importada de ese mes', 'histórico': 'Sin recibo de esa persona en ese mes: solo se ven los bonos del histórico', 'liquidación + histórico': 'Se sumaron bonos del histórico: la liquidación de ese mes no los trae, o se pagaron fuera de Tango' };
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Informe, Ingresos, Tabla, titulo } = ctx;
     titulo('Ingresos por persona', 'Cuánto cobra una persona mes a mes: recibo, bonos y efectivo');
@@ -34,7 +34,7 @@
       periodos = (rp.data || []).map(x => x.periodo).sort();
       catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
       empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
-      try { const [b, p] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe')]); let bm = []; try { bm = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: se usa el último mes del período */ } historico = Ingresos.bonosHistoricos(b, p, bm); hayHist = b.length > 0; } catch (e) { /* sin histórico de bonos */ }
+      try { const [b, p] = await Promise.all([traerTodo(sb, 'rrhh_bonos', '*'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe')]); let bm = []; try { bm = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: se usa el último mes del período */ } historico = Ingresos.bonosHistoricos(b, p, bm); hayHist = b.length > 0; } catch (e) { /* sin histórico de bonos */ }
       try { efMes = Ingresos.efectivoPorMes(await traerTodo(sb, 'rrhh_efectivo_hist', 'periodo,legajo,grupo,importe')); } catch (e) { /* sin rrhh_22 */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     const est = { informes: {}, legajo: null, grid: null, cargado: false };

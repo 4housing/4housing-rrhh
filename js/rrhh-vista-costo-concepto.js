@@ -40,8 +40,8 @@
       try { overrides = new Map((await traerTodo(sb, 'rrhh_concepto_familia', 'nro_concepto,empresa,familia')).map(x => [x.empresa + '|' + x.nro_concepto, x.familia])); } catch (e) { hayTablaFam = false; }
       try { const ef = Ingresos.efectivoPorMes(await traerTodo(sb, 'rrhh_efectivo_hist', 'periodo,legajo,grupo,importe')); extras.efectivo = ef; } catch (e) { /* sin rrhh_22 */ }
       try {
-        const [b, pb, bm] = await Promise.all([traerTodo(sb, 'rrhh_bonos', 'num_bono,tipo,periodo_desde,periodo_hasta'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'), traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto').catch(() => [])]);
-        for (const [mes, m] of Ingresos.bonosPorMesYTipo(b, pb, bm)) extras.bonos.set(mes, new Map([...m].map(([l, x]) => [l, x.bonoMontaje + x.bonoPosventa + x.bonoOtro + x.bonoProduccion])));
+        const [b, pb, bm] = await Promise.all([traerTodo(sb, 'rrhh_bonos', '*'), traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'), traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto').catch(() => [])]);
+        for (const [mes, m] of Ingresos.bonosPorMesYTipo(b, pb, bm)) { extras.bonos.set(mes, new Map([...m].map(([l, x]) => [l, x.bonoMontaje + x.bonoPosventa + x.bonoOtro + x.bonoProduccion]))); (extras.bonosFuera = extras.bonosFuera || new Map()).set(mes, new Map([...m].map(([l, x]) => [l, x.fuera.bonoMontaje + x.fuera.bonoPosventa + x.fuera.bonoOtro + x.fuera.bonoProduccion]).filter(([, v]) => v))); }
       } catch (e) { /* sin histórico de bonos */ }
     } catch (e) { $main.innerHTML = '<div class="empty">No pude cargar los datos: ' + esc(e.message) + '</div>'; return; }
     if (!periodos.length) { $main.innerHTML = '<div class="empty">Todavía no hay meses importados. Importá los informes del mes en «Importar de Tango».</div>'; return; }
@@ -86,7 +86,7 @@
       const m = [], a = est.res.avisos;
       if (a.sinClasificar.size) m.push(['mal', 'Conceptos sin clasificar (no están en el catálogo o no tienen tratamiento): ' + [...a.sinClasificar].map(([k, d]) => k.split('|')[1] + ' ' + d).join(', ') + '. Asignales una familia en «Por concepto».']);
       if (a.efectivoHistorico.length) m.push(['av', 'Meses sin liquidación OC en Tango: el efectivo sale de las hojas Admin, Ope y Gcia, sin detalle por concepto (' + a.efectivoHistorico.map(x => largo(x.mes) + ' ' + num(x.monto)).join(', ') + ').']);
-      if (a.bonosHistorico.length) m.push(['av', 'Meses cuya liquidación no trae bonos de proyecto: se sumaron los del histórico, por el mes contable (' + a.bonosHistorico.map(x => largo(x.mes) + ' ' + num(x.monto)).join(', ') + ').']);
+      if (a.bonosHistorico.length) m.push(['av', 'Meses en que se sumaron bonos del histórico (la liquidación no los trae, o se pagaron fuera de Tango), por el mes contable (' + a.bonosHistorico.map(x => largo(x.mes) + ' ' + num(x.monto)).join(', ') + ').']);
       if (!hayTablaFam) m.push(['av', 'Todavía no se puede cambiar la familia de un concepto: falta correr rrhh_23_concepto_familia.sql.']);
       $('cc-alertas').innerHTML = m.length ? '<div class="alertas">' + m.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join('') + '</div>' : '';
     }
