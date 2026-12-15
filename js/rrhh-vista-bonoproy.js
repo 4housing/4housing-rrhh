@@ -75,7 +75,7 @@
         const f = { legajo: p.legajo, persona: est.nombres.get(p.legajo) || '(sin padrón)', llegada: p.llegada, salida: p.salida, dias, sinBono: p.sin_bono, obs: p.obs, sinEscala: !e, grupo: e ? e.grupo : 'administrativo', fuente: r0 ? r0.fuente : '', sinAdicional: !!(r0 && r0.sinAdicional) };
         if (e) {
           const v = B.valores(e.grupo, e), bo = B.bonoPersona(dias, v, flags), calc = p.sin_bono ? 0 : bo.total, bo2 = { ...bo, total: calc * aj };      // el ajuste (porcentaje para entrar en el presupuesto de bono) se aplica al bono de todos
-          f.bonoCalc = calc; f.bono = bo2; f.costo = B.costoPersona(e.grupo, dias, v, bo2);
+          f.bonoCalc = calc; f.bono = bo2; f.sinSueldo = e.grupo !== 'operario' && b.sueldo_adm === false; f.costo = B.costoPersona(e.grupo, dias, v, bo2, null, { sinSueldo: f.sinSueldo });
         } else { f.bonoCalc = 0; f.bono = { total: 0 }; f.costo = { bono: 0, sueldo: 0, descanso: 0, ccss: 0, total: 0 }; }
         return f;
       });
@@ -99,6 +99,7 @@
           <label title="Porcentaje del bono calculado que se paga. 100 = completo.">Ajuste del bono (%)<input id="b-aj" size="5" inputmode="decimal" value="${String(pctAjuste(b)).replace('.', ',')}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="b-ajmax" title="Pone el mayor porcentaje con el que el bono entra en el presupuesto de bono">Usar el máximo que entra</button>' : ''}` : ''}
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-fds"${b.fin_de_semana ? ' checked' : ''}> Fin de semana (domingo como sábado)</label>
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-dom"${b.domingo_adicional ? ' checked' : ''}> Domingo adicional</label>
+          ${'sueldo_adm' in b ? `<label style="flex-direction:row;gap:5px;align-items:center" title="Tildado: el costo suma el sueldo (recibo + coparticipación), el descanso y las cargas de los administrativos. Destildado: de los administrativos se cuenta solo el bono, porque siguen trabajando igual acá o allá. Los operarios se cuentan siempre."><input type="checkbox" id="b-sadm"${b.sueldo_adm === false ? '' : ' checked'}> Contemplar sueldo de administrativos</label>` : ''}
           ${puedeEditar ? '<button type="button" class="btn" id="b-guardar">Guardar</button> <button type="button" class="btn sec" id="b-borrar">Borrar precálculo</button>' : ''}</div>
           ${puedeEditar ? `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Persona a mano</b>
             <label>Persona<select id="p-leg"><option value="">— elegir —</option>${est.empleados.filter(e => e.activo !== false).slice().sort((a, c) => String(a.nombre).localeCompare(String(c.nombre))).map(e => '<option value="' + e.legajo + '">' + esc(e.nombre + ' (' + e.legajo + ')') + '</option>').join('')}</select></label>
@@ -123,7 +124,7 @@
       $('bp-res').innerHTML = `<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7">
         <b>Costo total:</b> $ ${ars(r.total.total)}${r.totalUsd != null ? ' · USD ' + usd(r.totalUsd) : ' · <i>cargá el tipo de cambio para ver USD</i>'}
         (bono $ ${ars(r.total.bono)} · sueldo $ ${ars(r.total.sueldo)} · descanso $ ${ars(r.total.descanso)} · cargas $ ${ars(r.total.ccss)})<br>
-        Administrativos $ ${ars(r.porGrupo.administrativo.total)} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
+        Administrativos $ ${ars(r.porGrupo.administrativo.total)}${b.sueldo_adm === false ? ' <i>(solo bono: no se contempla su sueldo)</i>' : ''} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
         ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}${lineaAj}
         ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en «Escalas salariales» o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (Escalas salariales, paso 4).</span>' : ''}</div></div>`;
       const cols = (puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', min: 104, anchoMin: 104, texto: () => '', html: f => '<button type="button" class="btn-mini" data-pedit="' + f.legajo + '">Editar</button> <button type="button" class="btn-mini" data-pquitar="' + f.legajo + '" title="Quitar del precálculo">✕</button>' }] : []).concat([
@@ -450,7 +451,7 @@
       if (conAj && aj != null && (aj < 0 || aj > 100)) return msg('El ajuste del bono va de 0 a 100 (100 = se paga completo).', 'er');
       const proyTxt = $('b-proy').value.trim(), pOk = PR && proyTxt ? PR.valido(proyTxt, est.proy.lista) : null;
       if (proyTxt && est.proy.lista.length && !pOk) return msg('Elegí el proyecto de la lista.', 'er');
-      const { error } = await sb.from('rrhh_bonoproy').update({ proyecto: (pOk ? pOk.nombre : proyTxt) || null, tipo_cambio: tc, presupuesto_usd: pre, tercerizado_usd: ter, fin_de_semana: $('b-fds').checked, domingo_adicional: $('b-dom').checked, ...(conAj ? { presupuesto_bono_usd: preb, ajuste_pct: aj == null ? 100 : aj } : {}) }).eq('id', b.id);
+      const { error } = await sb.from('rrhh_bonoproy').update({ proyecto: (pOk ? pOk.nombre : proyTxt) || null, tipo_cambio: tc, presupuesto_usd: pre, tercerizado_usd: ter, fin_de_semana: $('b-fds').checked, domingo_adicional: $('b-dom').checked, ...(conAj ? { presupuesto_bono_usd: preb, ajuste_pct: aj == null ? 100 : aj } : {}), ...($('b-sadm') ? { sueldo_adm: $('b-sadm').checked } : {}) }).eq('id', b.id);
       if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); msg('Guardado.', 'ok');
     }
     async function tomarTc() {

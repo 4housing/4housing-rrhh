@@ -16,3 +16,9 @@ test('sin presupuesto o sin tipo de cambio no se inventa nada; el ajuste se acot
   assert.equal(B.ajustePresupuesto(1000, 10, 100, 150).bonoAjustado, 1000); assert.equal(B.ajustePresupuesto(1000, 10, 100, -5).bonoAjustado, 0);
   assert.equal(B.ajustePresupuesto(0, 10, 100, 100).pctMaximo, 100); assert.equal(B.ajustePresupuesto(1000, 0, 100, 100).pctMaximo, 0);
 });
+test('sinSueldo: de esa persona se cuenta solo el bono (sin sueldo, descanso ni cargas)', () => {
+  const v = B.valores('administrativo', { bruto: 1000000, copar: 100000 }), dias = { semana: 5, sabados: 1, domingos: 1, feriados: 0, horasExtra: 0 }, bono = B.bonoPersona(dias, v, {});
+  const con = B.costoPersona('administrativo', dias, v, bono), sin = B.costoPersona('administrativo', dias, v, bono, null, { sinSueldo: true });
+  assert.ok(con.sueldo > 0 && con.descanso > 0 && con.ccss > 0); assert.equal(con.total, con.bono + con.sueldo + con.descanso + con.ccss);
+  assert.deepEqual(sin, { bono: bono.total, sueldo: 0, descanso: 0, ccss: 0, total: bono.total });
+});

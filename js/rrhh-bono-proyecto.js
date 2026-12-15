@@ -57,10 +57,12 @@
 
   /**
    * Costo de una persona con personal propio: bono + sueldo de los días laborables (neto diario hacia arriba × días de semana) + días de descanso (un día por cada 5 de semana, hacia abajo)
-   * + cargas sociales (porcentaje del sueldo y del descanso). → { bono, sueldo, descanso, ccss, total }
+   * + cargas sociales (porcentaje del sueldo y del descanso). → { bono, sueldo, descanso, ccss, total } · o.sinSueldo = true: solo el bono (no se cuenta sueldo, descanso ni cargas)
    */
-  function costoPersona(grupo, dias, v, bono, P) {
-    P = P || PARAMS; const dia = up(v.netoDiario), sueldo = N(dias.semana) * dia, descanso = Math.floor(N(dias.semana) / P.diasSemanaBono) * dia, ccss = (sueldo + descanso) * P.ccss[grupo === 'operario' ? 'operario' : 'administrativo'];
+  function costoPersona(grupo, dias, v, bono, P, o) {
+    P = P || PARAMS;
+    if (o && o.sinSueldo) return { bono: bono.total, sueldo: 0, descanso: 0, ccss: 0, total: bono.total };      // p. ej. administrativos, si se decide que su sueldo no es un costo adicional del montaje (trabajan igual, acá o allá)
+    const dia = up(v.netoDiario), sueldo = N(dias.semana) * dia, descanso = Math.floor(N(dias.semana) / P.diasSemanaBono) * dia, ccss = (sueldo + descanso) * P.ccss[grupo === 'operario' ? 'operario' : 'administrativo'];
     return { bono: bono.total, sueldo, descanso, ccss, total: bono.total + sueldo + descanso + ccss };
   }
 
