@@ -67,6 +67,7 @@
         }
         est.bonosMes = []; try { est.bonosMes = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: cada bono va en el último mes de su período */ }
         est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
+        try { est.dicBonos = (await traerTodo(sb, 'rrhh_conceptos', '*')).filter(c => c.empresa === '4H_OC' && c.trata === 'directo_proyecto').map(c => ({ nro: String(c.nro_concepto), desc: c.descripcion || '' })).sort((a, b) => a.nro.localeCompare(b.nro)); } catch (e) { est.dicBonos = []; }   // diccionario: los conceptos de bono salen del catálogo de Tango
         if (verLiq) {
           est.catalogo = await traerTodo(sb, 'rrhh_conceptos', '*');
           try { const rp = await sb.from('rrhh_periodos').select('periodo'); est.periodosImp = (rp.data || []).map(x => x.periodo); } catch (e) { est.periodosImp = []; }
@@ -145,7 +146,10 @@
           colTxt('bono', 'Bono'), colTxt('proyecto', 'Proyecto'), colTxt('tipo', 'Tipo', { texto: f => tipoTxt(f.tipo) }), colTxt('etiqueta', 'Período'),
           colTxt('mes', 'Mes de pago', { texto: f => (f.mes ? nombreMes(f.mes) : '—'), valor: f => f.mes || '' }),
           colNum('importe', 'Importe'),
-          colTxt('concepto', 'Concepto\nTango', { min: 84, texto: f => String(f.concepto == null ? '' : f.concepto), html: f => (puedeEditar && est.hayConcepto ? '<input type="text" inputmode="numeric" data-conc="' + f.num_bono + '|' + f.legajo + '" value="' + esc(String(f.concepto == null ? '' : f.concepto)) + '" style="width:70px" aria-label="Concepto de Tango pagado">' : esc(String(f.concepto == null ? '' : f.concepto))) }),
+          colTxt('concepto', 'Concepto\nTango', { min: 84, texto: f => String(f.concepto == null ? '' : f.concepto), html: f => { const v = String(f.concepto == null ? '' : f.concepto), dic = est.dicBonos || []; if (!(puedeEditar && est.hayConcepto)) return esc(v);
+            if (!dic.length) return '<input type="text" inputmode="numeric" data-conc="' + f.num_bono + '|' + f.legajo + '" value="' + esc(v) + '" style="width:70px" aria-label="Concepto de Tango pagado">';
+            return '<select data-conc="' + f.num_bono + '|' + f.legajo + '" style="width:84px" aria-label="Concepto de Tango pagado" title="' + esc((dic.find(c => c.nro === v) || {}).desc || 'Elegí el concepto de Tango con que se pagó') + '"><option value="">—</option>' + (v && !dic.some(c => c.nro === v) ? '<option selected>' + esc(v) + '</option>' : '')
+              + dic.map(c => '<option value="' + esc(c.nro) + '"' + (c.nro === v ? ' selected' : '') + '>' + esc(c.nro + ' · ' + c.desc) + '</option>').join('') + '</select>'; } }),
         ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0)), ''] });
         grid.render(filas);
         $('bn-nota').textContent = 'Una fila por persona, bono y mes de pago: es el mes contable de «Resumen bonos», el mismo en que figura cobrado en «Ingresos por persona» y «Costo por mes». Los nombres y departamentos salen del padrón: si una persona figura «(sin padrón)», falta cargarla.';
