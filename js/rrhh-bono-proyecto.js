@@ -1,6 +1,7 @@
 /* ==========================================================================
    RRHH · bono de proyecto (montaje o posventa): días de cada persona, valor del bono y costo total de mandar gente con personal propio. Lógica pura, sin DOM ni base.
-   Sigue el libro de cálculo que se usa hoy (hojas Valores, Sueldos y Bonos); los parámetros (porcentajes, 0,83, 22 días, 9 horas, recargos, cargas) se pueden cambiar
+   El BONO se calcula con las fórmulas de Tango (conceptos 55015/55020 y 55025/55029; ver valores()); el COSTO (sueldo de los días, descanso y cargas) sigue el libro de cálculo
+   (hojas Valores, Sueldos y Bonos). PARAMS.formula = 'libro' vuelve al cálculo anterior del bono; los parámetros (porcentajes, 0,83, 22 días, 9 horas, recargos, cargas) se pueden cambiar
    y se guardan con cada bono. Probado con datos inventados (test/bono-proyecto.test.js) y, en local, contra un bono real ya hecho.
    Las escalas (sueldo de recibo y copar de administrativos; jornal por hora y adicional de operarios) vienen de la solapa Datos / las planillas de sueldos.
    ========================================================================== */
@@ -10,7 +11,7 @@
   'use strict';
   /** Parámetros por defecto (los del libro actual). pctSemana: 20 % administrativos y 25 % operarios. ccss: 25 % y 50 % (ver el criterio de cargas). */
   const PARAMS = { neto: 0.83, diasMes: 22, horasDiaOperario: 9, horasJornada: 8, pctSemana: { administrativo: 0.20, operario: 0.25 }, recargoSabado: 1.5, recargoDomingo: 2, recargoExtra: 1.5,
-    ccss: { administrativo: 0.25, operario: 0.5 }, diasSemanaBono: 5 };
+    ccss: { administrativo: 0.25, operario: 0.5 }, diasSemanaBono: 5, formula: 'tango' };
   const up = x => Math.ceil(x - 1e-9);                       // ROUNDUP(x, 0) de Excel para positivos (con tolerancia de redondeo de coma flotante)
   const N = x => (Number.isFinite(Number(x)) ? Number(x) : 0);
 
@@ -25,6 +26,14 @@
     P = P || PARAMS; const op = grupo === 'operario';
     const netoMensual = op ? ((N(esc.jornal) * P.horasDiaOperario + N(esc.adicional) * (P.horasDiaOperario - 1)) * P.neto) * P.diasMes : up(N(esc.bruto) * P.neto + N(esc.copar));
     const netoDiario = op ? (N(esc.jornal) * P.horasDiaOperario + N(esc.adicional) * (P.horasDiaOperario - 1)) * P.neto : (N(esc.bruto) * P.neto + N(esc.copar)) / P.diasMes;
+    if (P.formula !== 'libro') {
+      /* Fórmulas de Tango (conceptos 55015/55020 administrativos y 55025/55029 operarios), sin redondeos intermedios:
+           administrativo: VALOR = 20 % de (efectivo + bruto × 0,83) por semana → día de bono = VALOR ÷ 5
+           operario:       VALOR = jornal por hora × 9 × 0,83 por día (sin adicional)
+         día hábil × 1 · sábado × 1,5 · domingo y feriado × 2. El neto diario (para el costo del sueldo de esos días) no cambia. */
+      const dia = op ? N(esc.jornal) * P.horasDiaOperario * P.neto : (N(esc.bruto) * P.neto + N(esc.copar)) * P.pctSemana.administrativo / P.diasSemanaBono;
+      return { netoDiario, netoMensual, diaBono: dia, semana: dia * P.diasSemanaBono, sabado: dia * P.recargoSabado, domingo: dia * P.recargoDomingo, valorHora: netoDiario / P.horasJornada };
+    }
     return { netoDiario, netoMensual, semana: up(netoMensual * P.pctSemana[op ? 'operario' : 'administrativo']), sabado: up(netoDiario * P.recargoSabado), domingo: up(netoDiario * P.recargoDomingo), valorHora: netoDiario / P.horasJornada };
   }
 
