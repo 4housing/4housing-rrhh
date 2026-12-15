@@ -327,6 +327,7 @@ table.tbl.fija{table-layout:fixed;min-width:0;}
 <script src="js/rrhh-vista-categorias.js"></script>
 <script src="js/rrhh-importador.js"></script>
 <script src="js/rrhh-efectivo-hist.js"></script>
+<script src="js/rrhh-importar-libros.js"></script>
 <script>
 /* ==========================================================================
    Recursos Humanos — mismo shell de acceso que el portal y las demás apps.
@@ -570,6 +571,17 @@ function vistaImportar(){
       </div>
     </div>
     <div class="card">
+      <div class="card-h"><h3>Cargar varios meses juntos</h3></div>
+      <div class="card-b">
+        <p class="nota">Elegí de una vez los libros de control (<b>LIQUIDACION_MENSUAL_SUELDOS_AAAAMM</b>) de varios meses. Cada uno se lee solo: el mes sale del recibo, el efectivo de la hoja OC o, si no la tiene, de las hojas Admin, Ope y Gcia. Se guardan el recibo 4H con sus cantidades y valores liquidados, y el efectivo. <b>No toca legajos ni novedades.</b> Cargar un mes que ya existe lo reemplaza completo: desmarcalo si no querés tocarlo.</p>
+        <div class="fila"><label for="f-lote">Libros de control</label>
+          <div><input type="file" id="f-lote" accept=".xlsx,.xls" multiple><div class="est" id="est-lote">Sin cargar</div></div></div>
+        <div id="lote-lista"></div>
+        <button class="btn" id="btn-lote" type="button" disabled>Importar los meses marcados</button>
+        <div id="lote-res" class="est" role="status"></div>
+      </div>
+    </div>
+    <div class="card">
       <div class="card-h"><h3>Controles previos</h3></div>
       <div class="card-b" id="controles-body"></div>
     </div>
@@ -587,7 +599,105 @@ function vistaImportar(){
     pintarControles();
   });
   document.getElementById('btn-importar').addEventListener('click', importar);
+  document.getElementById('f-lote').addEventListener('change', alElegirLote);
+  document.getElementById('btn-lote').addEventListener('click', importarLote);
+  loteLibros = [];
   pintarControles();
+}
+
+/* ---------- Carga de varios libros de control juntos ---------- */
+let loteLibros = [];   // análisis de cada libro elegido (RRHHImportarLibros.analizarLibro), ordenados por mes
+async function periodosConLiquidacion(){
+  const { data, error } = await sb.from('rrhh_lotes').select('periodo').eq('tipo', 'liquidacion');
+  if (error) throw new Error('No pude consultar lo ya cargado: ' + error.message);
+  return new Set((data || []).map(x => x.periodo));
+}
+async function alElegirLote(ev){
+  const files = [...ev.target.files], $e = document.getElementById('est-lote'), $l = document.getElementById('lote-lista');
+  loteLibros = []; $l.innerHTML = ''; document.getElementById('lote-res').innerHTML = '';
+  if (!files.length) { $e.className = 'est'; $e.textContent = 'Sin cargar'; pintarLote(); return; }
+  try {
+    if (!window.XLSX) throw new Error('No se cargó la librería para leer Excel. Revisá la conexión y recargá.');
+    let nqn = new Set();
+    try { const { data } = await sb.from('rrhh_liquidacion_filas').select('legajo').eq('nro_concepto', 55011).limit(1000); nqn = new Set((data || []).map(x => x.legajo)); } catch (e) { /* sin historial de Neuquén: todo Ope va como operarios */ }
+    const existentes = await periodosConLiquidacion(), analisis = [];
+    for (let i = 0; i < files.length; i++) {
+      $e.className = 'est'; $e.textContent = 'Leyendo ' + (i + 1) + ' de ' + files.length + ': ' + files[i].name + '…';
+      await new Promise(r => setTimeout(r, 0));   // deja respirar al navegador entre libros
+      try {
+        const wb = XLSX.read(await files[i].arrayBuffer(), { type: 'array' });
+        analisis.push(RRHHImportarLibros.analizarLibro({ archivo: files[i].name, nombres: wb.SheetNames, neuquen: nqn,
+          leer: n => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null }) }));
+      } catch (err) { analisis.push({ archivo: files[i].name, periodo: null, errores: [err.message], advertencias: [] }); }
+    }
+    loteLibros = RRHHImportarLibros.ordenar(analisis, existentes);
+    loteLibros.forEach(a => { a.marcado = !a.errores.length; });
+    const bien = loteLibros.filter(a => !a.errores.length).length;
+    $e.className = 'est ' + (bien === loteLibros.length ? 'ok' : 'av');
+    $e.textContent = 'Leídos ' + loteLibros.length + ' libros: ' + bien + ' para cargar' + (bien < loteLibros.length ? ', ' + (loteLibros.length - bien) + ' con problemas' : '') + '.';
+  } catch (err) { $e.className = 'est mal'; $e.textContent = err.message; }
+  pintarLote();
+}
+async function pintarLote(){
+  const $l = document.getElementById('lote-lista'), $b = document.getElementById('btn-lote'); if (!$l) return;
+  $l.innerHTML = loteLibros.map((a, i) => `<div class="est ${a.errores.length ? 'mal' : a.reemplaza ? 'av' : 'ok'}">
+    <label><input type="checkbox" data-i="${i}" ${a.errores.length ? 'disabled' : ''} ${a.marcado ? 'checked' : ''}> <b>${esc(a.periodo || '—')}</b> · ${esc(a.archivo)}</label><br>
+    ${a.errores.length ? esc(a.errores[0]) : esc(RRHHImportarLibros.resumenLinea(a)) + (a.reemplaza ? ' · <b>ya tiene datos: se reemplazan completos</b>' : '')}
+    ${a.advertencias.length && !a.errores.length ? '<br><small>' + esc(a.advertencias.slice(0, 2).join(' · ')) + '</small>' : ''}</div>`).join('');
+  $l.querySelectorAll('input[data-i]').forEach(c => c.addEventListener('change', () => { loteLibros[+c.dataset.i].marcado = c.checked; pintarLote(); }));
+  const marcados = loteLibros.filter(a => a.marcado && !a.errores.length);
+  $b.disabled = !marcados.length; $b.textContent = marcados.length ? 'Importar los ' + marcados.length + ' meses marcados' : 'Importar los meses marcados';
+  // Conceptos que no están en el catálogo (avisan, como al cargar un mes por vez)
+  if (marcados.length) {
+    if (!catalogo) { const { data } = await sb.from('rrhh_conceptos').select('*'); if (data) catalogo = data; }
+    if (catalogo) {
+      const sin = new Set(), sinT = new Set();
+      for (const a of marcados) {
+        const filas = [...a.res4h.filas.map(f => ({ ...f, empresa: '4H' })), ...(a.resoc ? a.resoc.filas.map(f => ({ ...f, empresa: '4H_OC' })) : [])];
+        const al = RRHHCalculo.calcularPeriodo(filas, catalogo).alertas;
+        al.sinCatalogar.forEach(x => sin.add(x.empresa + ':' + x.nro_concepto)); al.sinTrata.forEach(x => sinT.add(x.empresa + ':' + x.nro_concepto));
+      }
+      const av = [];
+      if (sin.size) av.push('Conceptos sin catalogar (se cargan igual, pero bloquean el cierre): ' + [...sin].join(', ') + '.');
+      if (sinT.size) av.push('Conceptos sin tratamiento definido: ' + [...sinT].join(', ') + '.');
+      if (av.length) $l.insertAdjacentHTML('beforeend', av.map(t => '<div class="est av">' + esc(t) + '</div>').join(''));
+    }
+  }
+}
+async function importarLote(){
+  const $r = document.getElementById('lote-res'), $b = document.getElementById('btn-lote');
+  const marcados = loteLibros.filter(a => a.marcado && !a.errores.length);
+  if (!marcados.length) return;
+  if (!PERM.editar.has('liquidacion') || (marcados.some(a => a.efectivo) && !PERM.editar.has('costos'))) {
+    $r.className = 'est mal'; $r.textContent = 'No tenés permiso de edición para importar (se necesita Editar en «Liquidación»' + (marcados.some(a => a.efectivo) ? ' y en «Costos»' : '') + '). Pedíselo a dirección en el portal.'; return;
+  }
+  const pisa = marcados.filter(a => a.reemplaza);
+  if (!confirm('Se van a importar ' + marcados.length + ' meses (' + marcados[0].periodo + ' a ' + marcados[marcados.length - 1].periodo + ').' +
+    (pisa.length ? '\n\nYa tienen datos y se REEMPLAZAN completos: ' + pisa.map(a => a.periodo).join(', ') + '.' : '') + '\n\n¿Continuar?')) return;
+  $b.disabled = true; $r.className = 'est'; $r.innerHTML = '';
+  const lineas = []; let fallo = false;
+  const pintar = () => { $r.innerHTML = lineas.map(([k, t]) => '<div class="est ' + k + '">' + esc(t) + '</div>').join(''); };
+  for (const a of marcados) {
+    const partes = [];
+    try {
+      let { error } = await sb.rpc('rrhh_importar_liquidacion', { p_periodo: a.periodo, p_empresa: '4H', p_archivo: a.archivo + ' · Liquidacion Mensual', p_filas: a.res4h.filas });
+      if (error) throw new Error('recibo 4H: ' + error.message); partes.push('recibo ' + a.res4h.filas.length + ' filas');
+      if (a.resoc) {
+        ({ error } = await sb.rpc('rrhh_importar_liquidacion', { p_periodo: a.periodo, p_empresa: '4H_OC', p_archivo: a.archivo + ' · Liquidacion Mensual (2)', p_filas: a.resoc.filas }));
+        if (error) throw new Error('liquidación OC: ' + error.message); partes.push('OC ' + a.resoc.filas.length + ' filas');
+      } else if (a.efectivo) {
+        ({ error } = await sb.rpc('rrhh_importar_efectivo', { p_periodo: a.periodo, p_archivo: a.archivo + ' · Admin, Ope, Gcia', p_filas: a.efectivo.filas }));
+        if (error) throw new Error('efectivo: ' + error.message); partes.push('efectivo ' + a.efectivo.filas.length + ' filas');
+      }
+      let costo = '';
+      try { const g = await RRHHCostoMensual.guardar(sb, a.periodo); costo = ' · costo del mes: ' + g.legajos + ' legajos'; } catch (e) { costo = ' · el costo del mes NO se guardó (' + e.message + ')'; }
+      lineas.push([costo.includes('NO se') ? 'av' : 'ok', a.periodo + ': ' + partes.join(' · ') + costo]);
+    } catch (e) { lineas.push(['mal', a.periodo + ': ERROR · ' + e.message]); fallo = true; pintar(); break; }
+    pintar();
+  }
+  if (fallo) lineas.push(['av', 'Los meses anteriores al error ya quedaron cargados. Corregí y volvé a importar: cada mes reemplaza al anterior.']);
+  else { lineas.push(['ok', 'Listo: ' + marcados.length + ' meses cargados.']); loteLibros = []; document.getElementById('f-lote').value = ''; document.getElementById('lote-lista').innerHTML = ''; document.getElementById('est-lote').className = 'est'; document.getElementById('est-lote').textContent = 'Sin cargar'; }
+  pintar(); catalogo = null; $b.textContent = 'Importar los meses marcados'; $b.disabled = fallo ? false : true;
 }
 
 async function alElegir(ev){
