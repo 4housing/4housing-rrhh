@@ -56,5 +56,22 @@
     if (!out.filas.length && !out.errores.length) out.errores.push('La planilla no tiene personas cargadas.');
     return out;
   }
-  return { leer, aIso, serialAIso, COLS };
+  /**
+   * Valida UNA persona cargada a mano (mismas reglas que la planilla). x: { legajo, llegada, inicio, fin, salida, horasExtra, obs } con fechas 'AAAA-MM-DD' (o vacías).
+   * padron: Map/Set de legajos válidos (opcional). → { error } o { fila: {legajo, llegada, inicio, fin, salida, horasExtra, obs}, aviso }
+   */
+  function validarPersona(x, padron) {
+    const iso = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null), legajo = Number(x && x.legajo);
+    if (!Number.isInteger(legajo) || legajo <= 0) return { error: 'Elegí la persona (legajo).' };
+    if (padron && !padron.has(legajo)) return { error: 'El legajo ' + legajo + ' no figura en el padrón.' };
+    const f = { legajo, llegada: iso(x.llegada), inicio: iso(x.inicio), fin: iso(x.fin), salida: iso(x.salida), obs: String(x.obs || '').trim() || null };
+    if (!f.llegada || !f.salida) return { error: 'Faltan la fecha de viaje (llegada) o la de regreso (salida).' };
+    if (f.salida < f.llegada) return { error: 'El regreso es anterior al viaje.' };
+    const he = x.horasExtra == null || String(x.horasExtra).trim() === '' ? null : Number(String(x.horasExtra).replace(',', '.'));
+    if (he != null && !(he >= 0)) return { error: 'Las horas extra no son un número.' };
+    f.horasExtra = he;
+    const orden = [f.llegada, f.inicio, f.fin, f.salida].filter(Boolean);
+    return { fila: f, aviso: orden.some((v, k) => k && v < orden[k - 1]) ? 'Las fechas no están en orden (viaje, inicio en obra, fin en obra, regreso).' : null };
+  }
+  return { leer, aIso, serialAIso, validarPersona, COLS };
 });
