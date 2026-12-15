@@ -124,8 +124,8 @@
     if (!(he >= 0)) return { error: 'Las horas extra reales no son un número.' };
     return { real_llegada: a, real_salida: b, real_horas_extra: he };
   }
-  /** Conceptos de Tango con que se liquida el bono, por tipo y grupo (los administrativos de montaje tienen dos). */
-  const CONCEPTOS_TANGO = { montaje: { administrativo: [55015, 55016], operario: [55025] }, posventa: { administrativo: [55020], operario: [55029] }, produccion: { administrativo: [55021], operario: [55026] } };
+  /** Conceptos de Tango con que se liquida el bono, por tipo y grupo (Tango tiene además el 55016 para administrativos de montaje; se usa siempre el 55015). */
+  const CONCEPTOS_TANGO = { montaje: { administrativo: [55015], operario: [55025] }, posventa: { administrativo: [55020], operario: [55029] }, produccion: { administrativo: [55021], operario: [55026] } };
   /**
    * Arma la emisión de un montaje cerrado hacia el histórico de bonos (rrhh_bonos + rrhh_bonos_persona).
    * x: { numBono, nombre, proyecto, tipo ('montaje'|'posventa'), mes ('AAAA-MM' = mes en que se PAGA), conceptoAdm, fuera (pagado fuera de Tango),
