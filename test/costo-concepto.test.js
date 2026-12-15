@@ -76,3 +76,8 @@ test('histórico con detalle: cada bono y cada efectivo va al renglón de su con
   const r2 = C.construir({ '2026-06': [fila(9, '4H_OC', '55025', 40)] }, cat2, null, extras), g2 = Object.fromEntries(C.agrupar(r2, 'concepto').map(x => [x.nro, x.total]));
   assert.equal(g2['55025'], 40); assert.equal(g2['55015'], 5);
 });
+
+test('bono de producción: concepto propio por grupo', () => {
+  assert.equal(C.conceptoBono(null, 'produccion', 'administrativo'), '55021'); assert.equal(C.conceptoBono(null, 'produccion', 'operario_nqn'), '55026');
+  assert.equal(C.conceptoBono(55025, 'produccion', 'administrativo'), '55025'); assert.equal(C.conceptoBono(null, 'sin_discriminar', 'operario'), null);
+});

@@ -58,7 +58,7 @@
    * → { meses, familias, datos: [{ mes, legajo, familia, clave, empresa, nro, descripcion, centavos }] (ya agrupado), avisos }
    */
   /** Concepto de Tango (OC) con que se liquida cada cosa del histórico, para mostrarla en su renglón y no como una línea genérica. */
-  const BONO_TANGO = { montaje: { administrativo: '55015', operario: '55025' }, posventa: { administrativo: '55020', operario: '55029' } };
+  const BONO_TANGO = { montaje: { administrativo: '55015', operario: '55025' }, posventa: { administrativo: '55020', operario: '55029' }, produccion: { administrativo: '55021', operario: '55026' } };   // producción: códigos propios (sql/rrhh_90), Tango no los tiene
   const EFVO_TANGO = { adm: '55000', ope: '55010', nqn: '55011', dir: '55303' };      // grupos de rrhh_efectivo_hist → coparticipación adm. / ope. / Neuquén / adicional socios
   const grupoBono = g => (/^operario/.test(String(g || '')) ? 'operario' : g === 'administrativo' || g === 'direccion' ? 'administrativo' : null);
   /** Concepto de un bono del histórico: el que se cargó a mano en la persona; si no, el que corresponde al tipo de bono y al grupo de la persona; null = no se puede deducir. */
