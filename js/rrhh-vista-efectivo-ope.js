@@ -101,16 +101,17 @@
         else (await traerTodo(sb, 'rrhh_novedades_carga', 'legajo,fecha,codigo,cantidad,empresa', ['fecha', 'legajo']).catch(() => [])).filter(n => n.empresa === '4H_OC' && String(n.codigo).toUpperCase() === 'HRSEX1' && n.fecha >= d && n.fecha <= h && set.has(Number(n.legajo))).forEach(n => horas.set(Number(n.legajo), (horas.get(Number(n.legajo)) || 0) + Number(n.cantidad)));
         // beneficios del mes (solo los guardados), bono y adelantos
         const guardados = new Set(est.ben.valores.filter(v => v.periodo === est.mes).map(v => Number(v.beneficio_id)));
+        const empSet = new Set(emp.map(e => Number(e.legajo)));          // los beneficios de personas de otro grupo (mensualizados) no entran en esta solapa
         const esAdelB = b => /^adelantos? de copar/i.test(String(b.nombre || '').trim());
         const bensTodos = est.ben.beneficios.filter(b => b.activo !== false && guardados.has(Number(b.id))), bens = est.neutro ? bensTodos.filter(b => !esAdelB(b)) : bensTodos, faltan = est.ben.beneficios.filter(b => b.activo !== false && !guardados.has(Number(b.id)));
         const benef = new Map(), benefDet = new Map();
-        if (bens.length && B) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos, emp, copar }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const dd = {}; for (const b of r.beneficios) if (f.marcas[b.id]) dd[b.id] = B.aporte(b, f); if (Object.keys(dd).length) benefDet.set(Number(f.legajo), dd); } }
+        if (bens.length && B) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos.filter(u => empSet.has(Number(u.legajo))), emp, copar }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const dd = {}; for (const b of r.beneficios) if (f.marcas[b.id]) dd[b.id] = B.aporte(b, f); if (Object.keys(dd).length) benefDet.set(Number(f.legajo), dd); } }
         if (faltan.length) avisos.push('Beneficios sin guardar en ' + mmy(est.mes) + ': ' + faltan.map(b => b.nombre).join(', ') + ' (no se cuentan).');
         const bonos = est.pagosBono ? Be.mapaMes(est.pagosBono, est.mes) : new Map(); let adel = est.adelantos ? Ade.mapaMes(est.adelantos, est.mes) : new Map();
         if (est.neutro) {            // adelantos del mes neutros: no se descuentan de «A pagar»; se avisa cuánto queda afuera por si no era del mismo mes
           let nAd = 0, sAd = 0; const sumar = (l, v) => { if (Math.abs(v) > 0.004) { nAd++; sAd += v; } };
           for (const [l, v] of adel) sumar(l, v);
-          const bAd = bensTodos.filter(esAdelB); if (bAd.length && B) { const rr = B.armar({ periodo: est.mes, beneficios: bAd, valores: est.ben.valores, usos: est.ben.usos, emp, copar }); for (const f of rr.filas) sumar(f.legajo, f.impacto); }
+          const bAd = bensTodos.filter(esAdelB); if (bAd.length && B) { const rr = B.armar({ periodo: est.mes, beneficios: bAd, valores: est.ben.valores, usos: est.ben.usos.filter(u => empSet.has(Number(u.legajo))), emp, copar }); for (const f of rr.filas) sumar(f.legajo, f.impacto); }
           if (nAd) avisos.push('Adelantos de copar del mes que NO se descuentan de «A pagar» (neutros): ' + nAd + ' persona(s), ' + mon(sAd) + '. Si alguno no se pagó en este mismo mes, destildá «Adelantos del mes neutros».');
           adel = new Map();
         }

@@ -48,8 +48,16 @@
       <div class="card"><div class="card-h"><h3>Controles</h3></div><div class="card-b" id="cc-ctl"></div></div>
       <div class="card"><div class="card-h"><h3>F.931 contra el recibo 4H</h3></div><div class="card-b" id="cc-f931"></div></div>
       <p class="nota">«Efectivo Tango» = lo que Tango liquidó en 4H_OC (conceptos 55xxx y el redondeo): es contra lo que comparan las solapas de efectivo de mensualizados, operarios y Neuquén. El grupo se decide como en las solapas de efectivo: Neuquén si la persona es del grupo «Operario NQN», operarios si es jornalizada y mensualizados el resto. En operarios el efectivo Tango incluye el adelanto de copar (55041), tal cual se pagó. El F.931 se carga en la solapa anterior.</p>`;
-    const $ = id => document.getElementById(id);
+    const $ = id => document.getElementById(id), puedeJ = PERM.editar.has('liquidacion');
     $('cc-periodo').value = est.periodo;
+    $('cc-ctl').addEventListener('click', async ev => {
+      const b = ev.target.closest && ev.target.closest('[data-just]'); if (!b || !puedeJ) return;
+      const control = b.dataset.just, ant = (est.just.get(control) || {}).nota || '';
+      const nota = window.prompt('Nota de la justificación (dejá vacío para quitarla):', ant); if (nota === null) return;
+      const er = await root.RRHHJustificaciones.guardar(sb, est.periodo, control, nota);
+      if (er) { window.alert('No pude guardar la justificación: ' + er + '. ¿Corriste sql/rrhh_84_control_justificacion.sql?'); return; }
+      est.just = await root.RRHHJustificaciones.traer(sb, est.periodo); pintar();
+    });
     const tol = () => { const v = parseFloat(String($('cc-tol').value).replace(/\./g, '').replace(',', '.')); return Number.isFinite(v) && v >= 0 ? v : 1; };
     // El grupo se decide igual que en las solapas de efectivo: Neuquén por el grupo de la persona; jornalizado = operarios; el resto, mensualizados.
     const grupoDe = l => { const e = (est.padron || new Map()).get(Number(l)); if (!e) return ''; if (PE && PE.grupoDe(e, cats) === 'operario_nqn') return 'nqn'; return e.tipo_pago === 'jornalizado' ? 'ope' : 'mens'; };
@@ -66,6 +74,7 @@
         let fotos = null; try { const fr = await sb.from('rrhh_conciliacion_efectivo').select('grupo,total_app,total_tango,actualizado_en').eq('periodo', est.periodo); if (!fr.error) fotos = (fr.data || []).map(x => ({ grupo: x.grupo, totalApp: Number(x.total_app), totalTango: x.total_tango == null ? null : Number(x.total_tango), actualizadoEn: x.actualizado_en })); } catch (e) { fotos = null; }
         let efHist = null; try { const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,importe', { periodo: est.periodo }); if (h.length) efHist = h; } catch (e) { /* sin rrhh_22 */ }
         const r = await sb.from('rrhh_f931').select('*').eq('periodo', est.periodo); est.f931 = !r.error && r.data && r.data[0] ? r.data[0] : null;
+        est.just = await root.RRHHJustificaciones.traer(sb, est.periodo);
         est.filas = filas; est.filasOC = filasOC; est.inf = inf; est.efHist = efHist; est.fotos = fotos; est.hayOC = filasOC.length > 0; est.desdeApp = desdeApp;
       } catch (e) { $('cc-grupos').innerHTML = '<div class="empty">No pude cargar el mes: ' + esc(e.message) + '</div>'; return; }
       pintar();
@@ -83,7 +92,12 @@
       est.gridG.render(filasSinTotal);
       const colsC = [{ k: 'etiqueta', titulo: 'Control', tipo: 'txt', cls: 'izq', fijo: true, min: 330, texto: f => f.etiqueta, html: f => '<span title="' + esc(f.nota || '') + '">' + esc(f.etiqueta) + '</span>' }, colN('a', 'Uno', 100), colN('b', 'Otro', 100), colN('dif', 'Diferencia', 92),
         { k: 'ok', titulo: 'Estado', tipo: 'txt', cls: 'izq', fijo: true, min: 84, texto: f => (f.ok ? 'Coincide' : f.pendiente ? 'Sin dato' : 'Difiere'), html: f => (f.ok ? '<span class="est ok">✓ coincide</span>' : f.pendiente ? '<span class="est av">sin total guardado</span>' : '<span class="est mal">✗ difiere</span>') }];
-      est.gridC = Tabla.crear({ el: $('cc-ctl'), id: 'conciliacion-ctl-v1', columnas: colsC, esc, compacta: true, vacio: 'Sin controles.' });
+      const JJ = root.RRHHJustificaciones, jc = f => JJ.clave('conc', f.clave), jdif = f => !f.ok && !f.pendiente && f.clave;
+      colsC.push({ k: 'just', titulo: 'Justificación', tipo: 'txt', cls: 'izq', fijo: true, min: 170, texto: f => ((est.just.get(jc(f)) || {}).nota || ''),
+        html: f => (!jdif(f) ? '' : (est.just.has(jc(f)) ? '<span class="est ok" title="' + esc(est.just.get(jc(f)).nota) + '">✓</span> <span style="font-size:12px">' + esc(est.just.get(jc(f)).nota) + '</span> ' : '') + (puedeJ ? '<button type="button" class="btn sec" data-just="' + esc(jc(f)) + '">' + (est.just.has(jc(f)) ? 'Editar' : 'Justificar') + '</button>' : '')) });
+      const rj = JJ.resumen(r.controles.map(f => ({ control: jc(f), difiere: !!jdif(f) })), est.just);
+      $('cc-estado').innerHTML += (rj.difieren ? '<div class="alertas"><div class="est ' + (rj.pendientes.length ? 'mal' : 'ok') + '">' + (rj.pendientes.length ? rj.pendientes.length + ' diferencia(s) sin justificar' : 'Todas las diferencias están justificadas') + (rj.justificadas ? ' · ' + rj.justificadas + ' justificada(s)' : '') + '.</div></div>' : '');
+      est.gridC = Tabla.crear({ el: $('cc-ctl'), id: 'conciliacion-ctl-v2', columnas: colsC, esc, compacta: true, vacio: 'Sin controles.' });
       est.gridC.render(r.controles);
       // F.931 contra el recibo (mismas líneas que la solapa anterior)
       if (!est.f931) { $('cc-f931').innerHTML = '<div class="empty">Este mes no tiene F.931 cargado. Cargalo en la solapa «F.931 y novedades».</div>'; est.gridF = null; return; }
