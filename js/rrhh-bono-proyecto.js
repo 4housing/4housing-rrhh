@@ -57,10 +57,12 @@
 
   /**
    * Costo de una persona con personal propio: bono + sueldo de los días laborables (neto diario hacia arriba × días de semana) + días de descanso (un día por cada 5 de semana, hacia abajo)
-   * + cargas sociales (porcentaje del sueldo y del descanso). → { bono, sueldo, descanso, ccss, total }
+   * + cargas sociales (porcentaje del sueldo y del descanso). → { bono, sueldo, descanso, ccss, total } · o.sinSueldo = true: solo el bono (no se cuenta sueldo, descanso ni cargas)
    */
-  function costoPersona(grupo, dias, v, bono, P) {
-    P = P || PARAMS; const dia = up(v.netoDiario), sueldo = N(dias.semana) * dia, descanso = Math.floor(N(dias.semana) / P.diasSemanaBono) * dia, ccss = (sueldo + descanso) * P.ccss[grupo === 'operario' ? 'operario' : 'administrativo'];
+  function costoPersona(grupo, dias, v, bono, P, o) {
+    P = P || PARAMS;
+    if (o && o.sinSueldo) return { bono: bono.total, sueldo: 0, descanso: 0, ccss: 0, total: bono.total };      // p. ej. administrativos, si se decide que su sueldo no es un costo adicional del montaje (trabajan igual, acá o allá)
+    const dia = up(v.netoDiario), sueldo = N(dias.semana) * dia, descanso = Math.floor(N(dias.semana) / P.diasSemanaBono) * dia, ccss = (sueldo + descanso) * P.ccss[grupo === 'operario' ? 'operario' : 'administrativo'];
     return { bono: bono.total, sueldo, descanso, ccss, total: bono.total + sueldo + descanso + ccss };
   }
 
@@ -81,5 +83,19 @@
     if (!notas || !(tot > 0) || ks.some(k => notas[k] == null || notas[k] === '' || !Number.isFinite(Number(notas[k])) || notas[k] < 0 || notas[k] > 100)) return null;
     return ks.reduce((s, k) => s + N(pesos[k]) * Number(notas[k]), 0) / tot / 100;
   }
-  return { PARAMS, PESOS_EVAL, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar };
+  /**
+   * Presupuesto de BONO (lo que el PM tiene en el costeo para bonos) contra el bono calculado, y el ajuste que haría falta para entrar.
+   * bonoCalculado: suma de los bonos SIN ajustar, en pesos · presupuestoBonoUsd · tipoCambio · ajustePct: porcentaje aplicado hoy (0 a 100; 100 = sin ajuste)
+   * → null si falta el presupuesto o el tipo de cambio; si no { presupuestoPesos, bonoCalculado, bonoAjustado, diferencia (presupuesto − bono ajustado, en pesos), diferenciaUsd, entra,
+   *     pctMaximo: el mayor porcentaje (0 a 100, hacia abajo con un decimal) con el que el bono entra en el presupuesto; 100 si ya entra completo }
+   */
+  function ajustePresupuesto(bonoCalculado, presupuestoBonoUsd, tipoCambio, ajustePct) {
+    const pre = Number(presupuestoBonoUsd), tc = Number(tipoCambio), calc = N(bonoCalculado);
+    if (presupuestoBonoUsd == null || presupuestoBonoUsd === '' || !(pre >= 0) || !(tc > 0)) return null;
+    const pct = ajustePct == null || !Number.isFinite(Number(ajustePct)) ? 100 : Math.min(100, Math.max(0, Number(ajustePct)));
+    const presupuestoPesos = pre * tc, bonoAjustado = calc * pct / 100, dif = presupuestoPesos - bonoAjustado;
+    const pctMaximo = calc > 0 ? Math.min(100, Math.floor(presupuestoPesos / calc * 1000 + 1e-9) / 10) : 100;
+    return { presupuestoPesos, bonoCalculado: calc, bonoAjustado, diferencia: dif, diferenciaUsd: dif / tc, entra: dif >= -0.005, pctMaximo };
+  }
+  return { PARAMS, PESOS_EVAL, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar, ajustePresupuesto };
 });
