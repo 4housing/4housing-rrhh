@@ -29,6 +29,7 @@
   function familiaDe(fila, c, overrides) {
     const k = claveDe(fila.empresa, fila.nro_concepto);
     if (c && fila.empresa === '4H' && c.grupo_sistema === 'Retenciones') return null;    // lo que se le descuenta a la persona no es costo (ni siquiera en un aguinaldo o una baja)
+    if (c && (c.trata === 'excluir' || c.trata === 'retencion')) return null;                // lo excluido no es costo ni dentro de un aguinaldo o una baja (p. ej. 91000 Devolución Ganancias): igual que el informe de costo por empleado
     const porTipo = Calc.lineaDeFila(fila, null);                                          // liquidación de tipo Aguinaldo o Bajas: manda sobre el concepto
     if (porTipo === 'aguinaldo') return F.SAC;
     if (porTipo === 'bajas') return F.BAJAS;
