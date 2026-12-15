@@ -119,6 +119,7 @@
         if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
         est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, otros, benef, benefDet, bonos, adelantos: adel, tango });
         if (PERM.editar.has('costos') && root.RRHHConciliacion && est.res.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'mens', personas: est.res.filas.length, totalApp: est.res.totales.total - est.res.totales.asiento, totalTango: est.res.filas.some(f => f.tango != null) ? est.res.totales.tango : null });
+        if (PERM.editar.has('costos') && root.RRHHEfectivoApp && !cerrado(est.mes)) { const bn = new Map(est.ben.beneficios.map(b => [Number(b.id), b.nombre])); root.RRHHEfectivoApp.guardar(sb, { periodo: est.mes, grupo: 'mens', filas: est.res.filas.map(f => root.RRHHEfectivoApp.deFila('mens', f, bn)) }); }
         est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
         const conOtros = est.res.filas.filter(f => Math.abs(f.otros) > 0.004);

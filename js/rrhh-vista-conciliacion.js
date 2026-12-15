@@ -58,13 +58,15 @@
     async function cargar() {
       $('cc-grupos').innerHTML = '<div class="empty">Cargando…</div>';
       try {
-        const filas = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', { periodo: est.periodo });
+        let filas = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', { periodo: est.periodo });
+        const EA = root.RRHHEfectivoApp, desdeApp = !!(EA && EA.desdeApp(est.periodo)), regsApp = desdeApp ? await EA.traer(sb, est.periodo) : [];
+        if (desdeApp) filas = EA.aplicar(filas, regsApp, est.periodo);          // desde diciembre 2026 el efectivo lo emite la app
         const inf = Informe.construir({ filas, catalogo, empleados });
-        const filasOC = await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,nro_concepto,importe', { periodo: est.periodo, empresa: '4H_OC' });      // se pide aparte, con el mismo filtro que las solapas de efectivo
+        const filasOC = desdeApp ? filas.filter(f => f.empresa === '4H_OC') : await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,nro_concepto,importe', { periodo: est.periodo, empresa: '4H_OC' });      // se pide aparte, con el mismo filtro que las solapas de efectivo
         let fotos = null; try { const fr = await sb.from('rrhh_conciliacion_efectivo').select('grupo,total_app,total_tango,actualizado_en').eq('periodo', est.periodo); if (!fr.error) fotos = (fr.data || []).map(x => ({ grupo: x.grupo, totalApp: Number(x.total_app), totalTango: x.total_tango == null ? null : Number(x.total_tango), actualizadoEn: x.actualizado_en })); } catch (e) { fotos = null; }
         let efHist = null; try { const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,importe', { periodo: est.periodo }); if (h.length) efHist = h; } catch (e) { /* sin rrhh_22 */ }
         const r = await sb.from('rrhh_f931').select('*').eq('periodo', est.periodo); est.f931 = !r.error && r.data && r.data[0] ? r.data[0] : null;
-        est.filas = filas; est.filasOC = filasOC; est.inf = inf; est.efHist = efHist; est.fotos = fotos; est.hayOC = filasOC.length > 0;
+        est.filas = filas; est.filasOC = filasOC; est.inf = inf; est.efHist = efHist; est.fotos = fotos; est.hayOC = filasOC.length > 0; est.desdeApp = desdeApp;
       } catch (e) { $('cc-grupos').innerHTML = '<div class="empty">No pude cargar el mes: ' + esc(e.message) + '</div>'; return; }
       pintar();
     }
@@ -72,7 +74,7 @@
     function pintar() {
       est.res = K.conciliar({ informeFilas: est.inf.filas, filas: est.filasOC, grupoDe, efHist: est.efHist, fotos: est.fotos, tol: tol() });
       const r = est.res, filasG = r.grupos.concat([r.total]);
-      $('cc-estado').innerHTML = (est.hayOC ? '' : '<div class="alertas"><div class="est av">Este mes no tiene liquidación OC de Tango cargada: el efectivo sale en 0 (ver el efectivo histórico, si está cargado).</div></div>');
+      $('cc-estado').innerHTML = (est.desdeApp ? '<div class="alertas"><div class="est ok">Desde diciembre 2026 el efectivo se emite desde la app: «Efectivo Tango» es el efectivo emitido y guardado por las solapas (control interno). Tango se compara solo en recibo y F.931.</div></div>' : '') + (est.hayOC || est.desdeApp ? '' : '<div class="alertas"><div class="est av">Este mes no tiene liquidación OC de Tango cargada: el efectivo sale en 0 (ver el efectivo histórico, si está cargado).</div></div>');
       const cols = [{ k: 'etiqueta', titulo: 'Grupo', tipo: 'txt', cls: 'izq', sticky: true, fijo: true, min: 118, texto: f => f.etiqueta }, colN('personas', 'Pers.', 50), colN('costo4H', 'Recibo 4H\n(costo)', 100), colN('oc', 'Efectivo\ncosto OC', 100), colN('lineas', 'Aguin. y\nbajas', 84), colN('bono', 'Bono\nproyecto', 84), colN('cuesta', 'Cuesta\ntotal', 100),
         colN('efectivoTango', 'Efectivo\nTango', 100), colN('efApp', 'Efectivo\napp', 100, f => f.efApp), ...(r.total.efHist != null ? [colN('efHist', 'Efectivo\nhistórico', 100, f => f.efHist)] : [])];
       const filasSinTotal = filasG.slice(0, -1);
