@@ -137,5 +137,24 @@
       total: (r.montaje + r.posventa + r.otro) / 100, personas: r.personas.size }));
   }
 
-  return { parseLibro, detallePersonas, resumenProyectos, liquidadoPorMes, tipoDe, periodoDe, TIPOS };
+  const ESTADOS_PEDIDO = { borrador: 'Borrador', enviado: 'Enviado', autorizado: 'Autorizado', rechazado: 'Rechazado', anulado: 'Anulado' };
+  const ymd = d => String(d || '').slice(0, 10).replace(/-/g, '').slice(0, 6);
+  /**
+   * Pedidos de Montaje/Postventa como renglones de la lista «Por bono» (junto al histórico), para ver todo en un solo lugar.
+   * pedidos: [{id,tipo,proyecto,desde,hasta,estado,conformidad_nro}] · lineas: [{id,pedido_id}] · importes: [{linea_id,importe}] | null (solo los ve RRHH que autoriza)
+   * → [{ num_bono:null, nombre, proyecto, tipo, etiqueta_periodo, personas, total|null, monto:null, caja:null, estado, estadoTxt, origen:'pedido', pagado_fuera_tango:false, conformidad_nro }]
+   * Solo se muestra: no suma a ningún costo ni a lo cobrado por persona (eso sigue saliendo del histórico y de la liquidación).
+   */
+  function filasPedidos(pedidos, lineas, importes) {
+    const imp = new Map((importes || []).map(i => [i.linea_id, Number(i.importe) || 0]));
+    const porPedido = new Map();
+    for (const l of lineas || []) { const x = porPedido.get(l.pedido_id) || { n: 0, c: 0, hay: false }; x.n++; if (imp.has(l.id)) { x.c += Math.round(imp.get(l.id) * 100); x.hay = true; } porPedido.set(l.pedido_id, x); }
+    return (pedidos || []).map(p => {
+      const x = porPedido.get(p.id) || { n: 0, c: 0, hay: false }, a = ymd(p.desde), b = ymd(p.hasta);
+      return { num_bono: null, nombre: String(p.proyecto || '') + ' · pedido' + (p.conformidad_nro ? ' (conf. ' + p.conformidad_nro + ')' : ''), proyecto: p.proyecto, tipo: p.tipo,
+        etiqueta_periodo: a === b || !b ? a : a + '/' + b, personas: x.n, total: x.hay ? x.c / 100 : null, monto: null, caja: null,
+        estado: p.estado, estadoTxt: ESTADOS_PEDIDO[p.estado] || p.estado, origen: 'pedido', pagado_fuera_tango: false, conformidad_nro: p.conformidad_nro || null };
+    });
+  }
+  return { parseLibro, detallePersonas, resumenProyectos, liquidadoPorMes, tipoDe, periodoDe, filasPedidos, TIPOS, ESTADOS_PEDIDO };
 });
