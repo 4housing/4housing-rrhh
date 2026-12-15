@@ -37,15 +37,18 @@
 
   /** → Map(legajo → { 'AAAA-MM': pesos }) con los bonos del histórico por el mes en que se contabilizaron (ver repartirPorMes). */
   function bonosHistoricos(bonos, personas, bonosMes) {
-    const out = new Map();
+    const out = new Map(), fuera = new Map(), esFuera = fueraDeTango(bonos);
     for (const r of repartirPorMes(bonos, personas, bonosMes)) {
       if (!r.mes) continue;
-      let o = out.get(r.legajo); if (!o) out.set(r.legajo, o = {});
-      o[r.mes] = (o[r.mes] || 0) + cent(r.importe);
+      for (const m of (esFuera.has(r.num_bono) ? [out, fuera] : [out])) { let o = m.get(r.legajo); if (!o) m.set(r.legajo, o = {}); o[r.mes] = (o[r.mes] || 0) + cent(r.importe); }
     }
-    for (const o of out.values()) for (const k of Object.keys(o)) o[k] /= 100;
+    for (const m of [out, fuera]) for (const o of m.values()) for (const k of Object.keys(o)) o[k] /= 100;
+    out.fuera = fuera;                                            // solo los bonos pagados fuera de Tango: se suman SIEMPRE en su mes (ver serie)
     return out;
   }
+  /** Set de num_bono marcados «pagado fuera de Tango» (rrhh_bonos.pagado_fuera_tango). Esos bonos no vienen en ninguna liquidación: se suman siempre en su mes.
+   *  Los demás («por Tango») solo se suman si la liquidación importada de ese mes no trae ningún bono (para no contarlos dos veces). Sin la columna, ninguno es «fuera». */
+  function fueraDeTango(bonos) { return new Set((bonos || []).filter(b => b.pagado_fuera_tango === true).map(b => Number(b.num_bono))); }
 
   /** ¿La liquidación importada de ese mes no trae NINGÚN bono de proyecto? Entonces los bonos del histórico de ese mes se suman aparte
    *  (si trae alguno, se confía en la liquidación y no se suma el histórico: evita contar dos veces lo mismo). */
@@ -56,22 +59,26 @@
   /** → Map(mes → Map(legajo → { bonoMontaje, bonoPosventa, bonoOtro, bonoProduccion } en centavos)): el histórico por mes contable y tipo. */
   function bonosPorMesYTipo(bonos, personas, bonosMes) {
     const tipo = new Map((bonos || []).map(b => [Number(b.num_bono), TIPO_INFORME[b.tipo] || 'bonoMontaje']));
-    const out = new Map();
+    const out = new Map(), esFuera = fueraDeTango(bonos), cero = () => ({ bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0, bonoProduccion: 0 });
     for (const r of repartirPorMes(bonos, personas, bonosMes)) {
       if (!r.mes) continue;
       let m = out.get(r.mes); if (!m) out.set(r.mes, m = new Map());
-      let x = m.get(r.legajo); if (!x) m.set(r.legajo, x = { bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0, bonoProduccion: 0 });
-      x[tipo.get(r.num_bono) || 'bonoMontaje'] += cent(r.importe);
+      let x = m.get(r.legajo); if (!x) m.set(r.legajo, x = Object.assign(cero(), { fuera: cero() }));      // fuera: la parte de bonos pagados fuera de Tango
+      const k = tipo.get(r.num_bono) || 'bonoMontaje';
+      x[k] += cent(r.importe); if (esFuera.has(r.num_bono)) x.fuera[k] += cent(r.importe);
     }
     return out;
   }
-  /** Suma a un informe de mes los bonos del histórico de ese mes (solo si la liquidación no trae bonos). Devuelve una copia y cuánto sumó.
+  /** Suma a un informe de mes los bonos del histórico de ese mes: todos si la liquidación no trae bonos; si trae, solo los pagados fuera de Tango. Devuelve una copia y cuánto sumó.
    *  Los bonos entran como costo, como lo cobrado por OC y por tipo. Una persona sin fila en el informe de ese mes no se agrega (queda en sinFila). */
   function conBonosHistoricos(informe, delMes) {
-    if (!informe || !delMes || !delMes.size || !sinBonosEnLiquidacion(informe)) return { informe, agregado: 0, sinFila: 0, personas: 0 };
+    if (!informe || !delMes || !delMes.size) return { informe, agregado: 0, sinFila: 0, personas: 0 };
+    const todo = sinBonosEnLiquidacion(informe), Z = { bonoMontaje: 0, bonoPosventa: 0, bonoOtro: 0, bonoProduccion: 0 };
+    const parte = y => (todo ? y : (y && y.fuera) || Z), tiene = y => { const q = parte(y); return !!(q.bonoMontaje + q.bonoPosventa + q.bonoOtro + q.bonoProduccion); };
     let agregado = 0, personas = 0; const vistos = new Set();
     const filas = informe.filas.map(f => {
-      const x = delMes.get(Number(f.legajo)); if (!x) return f;
+      const y = delMes.get(Number(f.legajo)); if (!y) return f;
+      const x = parte(y);
       vistos.add(Number(f.legajo));
       const t = x.bonoMontaje + x.bonoPosventa + x.bonoOtro + x.bonoProduccion; if (!t) return f;
       agregado += t; personas++;
@@ -80,8 +87,9 @@
       suma('ocTotal', t); suma('cuestaTotal', t); suma('cobra', t); suma('costoExcel', t); suma('totalCobradoExcel', t);
       g.bonoHistorico = t / 100; return g;
     });
-    const sinFila = [...delMes.keys()].filter(l => !vistos.has(l)).length;
-    return { informe: Object.assign({}, informe, { filas }), agregado: agregado / 100, sinFila, personas };
+    const sinFila = [...delMes.entries()].filter(([l, y]) => !vistos.has(l) && tiene(y)).length;
+    if (!agregado && !sinFila) return { informe, agregado: 0, sinFila: 0, personas: 0 };
+    return { informe: Object.assign({}, informe, { filas }), agregado: agregado / 100, sinFila, personas, soloFuera: !todo };
   }
 
   /** → Map(mes → Map(legajo → centavos)): el efectivo histórico (hojas Admin, Ope y Gcia) sumado por persona y mes, todos los grupos juntos. */
@@ -119,12 +127,15 @@
     for (const [p, inf] of Object.entries(informes || {})) {
       const f = ((inf && inf.filas) || []).find(x => Number(x.legajo) === Number(legajo)); if (!f) continue;
       const recibo = cent(f.neto4H), bonos = cent(f.bono), efectivo = cent(f.ocTotal) - bonos;
-      const extra = sinBonosEnLiquidacion(inf) ? (((historico && historico.get && historico.get(Number(legajo))) || {})[p] || 0) : 0;   // la liquidación de ese mes no trae bonos: se suman los del histórico
+      const hT = (historico && historico.get && historico.get(Number(legajo))) || {}, hF = (historico && historico.fuera && historico.fuera.get(Number(legajo))) || {};
+      const extra = sinBonosEnLiquidacion(inf) ? (hT[p] || 0) : (hF[p] || 0);   // sin bonos en la liquidación: todos los del histórico; con bonos: solo los pagados fuera de Tango
       meses.set(p, { periodo: p, recibo, bonos: bonos + cent(extra), efectivo, fuente: extra ? 'liquidación + histórico' : 'liquidación' });
     }
-    const h = (historico && historico.get && historico.get(Number(legajo))) || {};
-    for (const [p, v] of Object.entries(h)) {
-      if (meses.has(p) || (informes && informes[p] && !sinBonosEnLiquidacion(informes[p]))) continue;         // ya viene en la liquidación importada de ese mes
+    const h = (historico && historico.get && historico.get(Number(legajo))) || {}, hFuera = (historico && historico.fuera && historico.fuera.get(Number(legajo))) || {};
+    for (const [p, v0] of Object.entries(h)) {
+      if (meses.has(p)) continue;
+      const v = informes && informes[p] && !sinBonosEnLiquidacion(informes[p]) ? (hFuera[p] || 0) : v0;         // mes con bonos en la liquidación: solo cuenta lo pagado fuera de Tango
+      if (!v) continue;
       meses.set(p, { periodo: p, recibo: null, bonos: cent(v), efectivo: null, fuente: 'histórico' });
     }
     const filas = [...meses.values()].sort((a, b) => a.periodo.localeCompare(b.periodo));
@@ -139,5 +150,5 @@
     const pesos = f => ({ ...f, recibo: f.recibo == null ? null : f.recibo / 100, bonos: f.bonos / 100, efectivo: f.efectivo == null ? null : f.efectivo / 100, total: f.total / 100, dTotal: f.dTotal == null ? null : f.dTotal / 100 });
     return { filas: filas.map(pesos), totales: { recibo: sum('recibo'), bonos: sum('bonos'), efectivo: sum('efectivo'), total: sum('total') } };
   }
-  return { bonosHistoricos, repartirPorMes, bonosPorMesYTipo, conBonosHistoricos, sinBonosEnLiquidacion, efectivoPorMes, conEfectivoHistorico, serie };
+  return { bonosHistoricos, fueraDeTango, repartirPorMes, bonosPorMesYTipo, conBonosHistoricos, sinBonosEnLiquidacion, efectivoPorMes, conEfectivoHistorico, serie };
 });
