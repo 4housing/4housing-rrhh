@@ -106,17 +106,21 @@
       const r = Calc.controlF931(est.filas, catalogo, f931ParaControl(), { tolerancia: tolerancia() });
       const J = root.RRHHJustificaciones, just = est.just || new Map();
       const jCtl = l => J.clave('f931', l.etiqueta), difiere = l => Number.isFinite(l.f931) && !l.ok && !l.informativo;
-      const celdaJ = (control, hay) => { if (!hay) return '<td></td>'; const j = just.get(control); return '<td class="izq">' + (j ? '<span class="est ok" title="' + esc(j.nota) + '">✓ justificada</span> <span style="font-size:12px">' + esc(j.nota) + '</span> ' : '') + (puedeEditar ? '<button type="button" class="btn sec" data-just="' + esc(control) + '">' + (j ? 'Editar' : 'Justificar') + '</button>' : '') + '</td>'; };
-      const fila = l => '<tr class="' + (l.informativo ? 'inf' : '') + '"><td class="izq">' + esc(l.etiqueta) + (l.contra ? ' <i>(contra ' + l.contra + ')</i>' : '') + (l.informativo ? ' <i>(informativa)</i>' : '') + '</td><td>' + fmt(l.liquidacion) + '</td><td>' + fmt(l.f931)
-        + '</td><td class="' + (Number.isFinite(l.f931) && !l.ok && !l.informativo ? 'neg' : '') + '">' + (Number.isFinite(l.f931) ? fmt(l.diferencia) : '—') + '</td><td>'
-        + (!Number.isFinite(l.f931) ? '—' : l.ok ? '<span class="est ok">✓ coincide</span>' : l.informativo ? '<span class="est">diferencia</span>' : '<span class="est mal">✗ difiere</span>') + '</td>' + celdaJ(jCtl(l), difiere(l)) + '</tr>';
-      const e = r.empleados;
-      const filaEmp = '<tr><td class="izq">Empleados (legajos liquidados en el recibo)</td><td>' + e.liquidados + '</td><td>' + (e.f931 == null ? '—' : e.f931) + '</td><td>' + (e.f931 == null ? '—' : e.liquidados - e.f931)
-        + '</td><td>' + (e.f931 == null ? '—' : e.ok ? '<span class="est ok">✓ coincide</span>' : '<span class="est mal">✗ difiere</span>') + '</td>' + celdaJ(J.clave('f931', 'Empleados'), e.f931 != null && !e.ok) + '</tr>';
-      $('ct-tabla').innerHTML = '<div class="tblwrap chico"><table class="tbl"><thead><tr><th class="izq">Concepto</th><th>Liquidación</th><th>F.931</th><th>Diferencia</th><th>Estado</th><th class="izq">Justificación</th></tr></thead><tbody>'
-        + r.lineas.map(fila).join('') + filaEmp + '</tbody></table></div>'
+      const e = r.empleados, num = x => (Number.isFinite(x) ? x : null);
+      const estado = (hay, ok, inf) => (!hay ? '—' : ok ? '✓ coincide' : inf ? 'diferencia' : '✗ difiere');
+      const filas = r.lineas.map(l => ({ etiqueta: l.etiqueta + (l.contra ? ' (contra ' + l.contra + ')' : '') + (l.informativo ? ' · informativa' : ''), liq: num(l.liquidacion), f931: num(l.f931), dif: Number.isFinite(l.f931) ? l.diferencia : null,
+        estado: estado(Number.isFinite(l.f931), l.ok, l.informativo), control: jCtl(l), puede: difiere(l), mal: difiere(l) }))
+        .concat([{ etiqueta: 'Empleados (legajos liquidados en el recibo)', liq: e.liquidados, f931: e.f931, dif: e.f931 == null ? null : e.liquidados - e.f931, estado: estado(e.f931 != null, e.ok, false), control: J.clave('f931', 'Empleados'), puede: e.f931 != null && !e.ok, mal: e.f931 != null && !e.ok, entero: true }]);
+      const colN = (k, titulo, min) => ({ k, titulo, tipo: 'n', min, fijo: true, valor: f => f[k], texto: f => (f[k] == null ? '—' : f.entero ? String(f[k]) : fmt(f[k])) });
+      $('ct-tabla').innerHTML = '<div id="ct-grid"></div>'
         + (r.sinCatalogar.length ? '<div class="est mal">Hay conceptos sin catalogar (' + esc(r.sinCatalogar.join(', ')) + '): las sumas de la liquidación pueden estar incompletas.</div>' : '')
         + '<p class="nota">Diferencia = liquidación − F.931. Las líneas informativas no bloquean el control. «Aportes» son las retenciones al empleado, no costo de la empresa. «Remuneraciones topeadas» es una estimación: resta a los haberes lo que cada legajo supera el tope de jubilación (retención de jubilación ÷ 11 %); explica la diferencia de Remuneraciones si el F.931 trae la remuneración ya topeada.</p>';
+      est.grid = Tabla.crear({ el: $('ct-grid'), id: 'controles-f931-v1', esc, compacta: true, vacio: 'Sin datos.', columnas: [
+        { k: 'etiqueta', titulo: 'Concepto', tipo: 'txt', cls: 'izq', min: 230, fijo: true, texto: f => f.etiqueta }, colN('liq', 'Liquidación', 110), colN('f931', 'F.931', 110), colN('dif', 'Diferencia', 100),
+        { k: 'estado', titulo: 'Estado', tipo: 'txt', cls: 'izq', min: 96, fijo: true, texto: f => f.estado, html: f => (f.estado === '—' ? '—' : f.estado === '✓ coincide' ? '<span class="est ok">✓ coincide</span>' : f.estado === 'diferencia' ? '<span class="est">diferencia</span>' : '<span class="est mal">✗ difiere</span>') },
+        { k: 'just', titulo: 'Justificación', tipo: 'txt', cls: 'izq', min: 150, fijo: true, texto: f => (just.has(f.control) ? just.get(f.control).nota : ''),
+          html: f => (!f.puede ? '' : (just.has(f.control) ? '<span class="est ok" title="' + esc(just.get(f.control).nota) + '">✓ justificada</span> <span style="font-size:12px">' + esc(just.get(f.control).nota) + '</span> ' : '') + (puedeEditar ? '<button type="button" class="btn sec" data-just="' + esc(f.control) + '">' + (just.has(f.control) ? 'Editar' : 'Justificar') + '</button>' : '')) }] });
+      est.grid.render(filas);
       const v = $('ct-veredicto');
       if (faltan.length) { v.className = 'est av'; v.textContent = 'Falta cargar: ' + faltan.join(', '); }
       else if (r.ok) { v.className = 'est ok'; v.textContent = 'Sin diferencias (tolerancia $ ' + fmt(tolerancia()) + ')'; }

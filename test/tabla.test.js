@@ -50,3 +50,10 @@ test('títulos en dos líneas: el ancho se mide por la línea más larga y el te
   assert.deepEqual(L.lineasTitulo('Persona'), ['Persona']);
   assert.equal(L.tituloPlano('Fuera de\nhorario (min)'), 'Fuera de horario (min)');
 });
+
+test('dividirTitulo: parte en dos líneas parejas; una palabra no se parte', () => {
+  const w = s => s.length;
+  assert.equal(L.dividirTitulo('Cuánto cobra bolsillo', w), 'Cuánto cobra\nbolsillo');
+  assert.equal(L.dividirTitulo('Neto', w), null);
+  assert.equal(L.dividirTitulo('Hs pagas', w), 'Hs\npagas');
+});

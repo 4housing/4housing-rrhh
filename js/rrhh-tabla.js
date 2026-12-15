@@ -7,7 +7,7 @@
      · los anchos se recuerdan por tabla en este navegador (localStorage, opcional: si no se puede, se sigue sin recordar)
      · contador «N de M filas» y «Limpiar filtros»; el total (pie) se recalcula sobre lo que queda filtrado
    Cada columna: { k, titulo, grupo?, grupoCls?, tipo:'txt'|'n'|'p', cls?, sticky?, min?, anchoMin?, fijo?, valor(f)?, texto(f)?, html(f)? }
-     fijo = el autoajuste usa siempre `min` (ni achica ni agranda). anchoMin = ancho que el autoajuste nunca achica (columnas de botones o casillas: su texto es vacío y no se puede medir)
+     fijo = el autoajuste nunca baja de `min`, pero crece lo necesario para que se vean completos los números (también los totales del pie) y el título (en dos líneas si así queda más angosto). anchoMin = ancho que el autoajuste nunca achica (columnas de botones o casillas: su texto es vacío y no se puede medir)
      valor  = lo que se usa para ordenar · texto = lo que se muestra y se usa en el filtro · html = lo que se pinta
    La parte lógica (ordenar/filtrar) no toca el DOM y se prueba aparte (test/tabla.test.js).
    ========================================================================== */
@@ -55,7 +55,15 @@
   const lineasTitulo = t => String(t == null ? '' : t).split('\n');
   const tituloPlano = t => lineasTitulo(t).join(' ');
 
-  const logica = { comparar, filtrar, ordenar, opciones, coincide, textoDe, valorDe, lineasTitulo, tituloPlano };
+  /** Parte un título de varias palabras en dos líneas lo más parejas posible (por ancho medido con `ancho(texto)`). Una sola palabra: no se parte. → 'línea 1\nlínea 2' o null */
+  function dividirTitulo(titulo, ancho) {
+    const p = String(titulo == null ? '' : titulo).trim().split(/\s+/); if (p.length < 2) return null;
+    let mejor = null, mejorW = Infinity;
+    for (let i = 1; i < p.length; i++) { const a = p.slice(0, i).join(' '), b = p.slice(i).join(' '), w = Math.max(ancho(a), ancho(b)); if (w < mejorW) { mejorW = w; mejor = a + '\n' + b; } }
+    return mejor;
+  }
+
+  const logica = { dividirTitulo, comparar, filtrar, ordenar, opciones, coincide, textoDe, valorDe, lineasTitulo, tituloPlano };
 
   /* ---------------- DOM ---------------- */
   const esc0 = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -71,7 +79,7 @@
     let buscado = '';
     const pop = document.createElement('div'); pop.className = 'fil-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', 'Filtro: ' + o.titulo);
     pop.innerHTML = '<input type="search" class="fil-q" placeholder="Buscar…" autocomplete="off"><label class="fil-todo"><input type="checkbox" data-todo> <span>(Seleccionar todo)</span></label>'
-      + '<div class="fil-lista"></div><div class="fil-pie"><button type="button" class="btn" data-ok>Aplicar</button><button type="button" class="btn" data-borrar>Quitar filtro</button></div>';
+      + '<div class="fil-lista"></div><div class="fil-pie"><button type="button" class="btn" data-ok>Aplicar</button><button type="button" class="btn sec" data-borrar>Limpiar</button></div>';
     document.body.appendChild(pop);
     const r = o.boton.getBoundingClientRect();
     pop.style.top = Math.min(r.bottom + 4, window.innerHeight - 340) + 'px';
@@ -106,14 +114,15 @@
   const MEMORIA = new Map();
   function crear(opts) {
     const esc = opts.esc || esc0, cols = opts.columnas;
-    const est = { filas: [], orden: null, filtros: {}, anchos: {}, agrupar: false, ajustado: false };
+    const est = { filas: [], orden: null, filtros: {}, anchos: {}, agrupar: false, ajustado: false, titulos: {} };
+    const tit = c => est.titulos[c.k] || c.titulo;                 // título a mostrar: el original o, si hace falta para achicar la columna, partido en dos líneas
     const previo = MEMORIA.get(opts.id || 'x');
     if (previo) {                                                  // se vuelve a una tabla que ya se había usado: se recuerdan el orden y los filtros (solo de columnas que siguen existiendo)
       if (previo.orden && cols.some(c => c.k === previo.orden.k)) est.orden = { ...previo.orden };
       for (const [k, v] of Object.entries(previo.filtros || {})) if (cols.some(c => c.k === k)) est.filtros[k] = new Set(v);
     }
     const recordar = () => MEMORIA.set(opts.id || 'x', { orden: est.orden ? { ...est.orden } : null, filtros: Object.fromEntries(Object.entries(est.filtros).map(([k, v]) => [k, new Set(v)])) });
-    const clave = 'rrhh-tabla-' + (opts.id || 'x');
+    const clave = 'rrhh-tabla-v2-' + (opts.id || 'x');          // v2: los anchos guardados con el autoajuste anterior (que cortaba totales y títulos) se descartan una vez
     try { Object.assign(est.anchos, JSON.parse(localStorage.getItem(clave) || '{}')); est.ajustado = Object.keys(est.anchos).length > 0; } catch (e) { /* sin almacenamiento: no se recuerdan */ }
     const guardar = () => { try { localStorage.setItem(clave, JSON.stringify(est.anchos)); } catch (e) { /* idem */ } };
     const $el = opts.el;
@@ -124,26 +133,41 @@
       const cv = medir.cv || (medir.cv = document.createElement('canvas')), cx = cv.getContext('2d');
       cx.font = fuente; return Math.ceil(cx.measureText(texto).width) + extra;
     }
+    /** Ancho que necesita la columna para que se vean completos los números (también los totales del pie), el título (en dos líneas si así queda más angosta) y,
+     *  si la columna es `fijo`, nunca menos que su `min`. Columnas sin título (botones, casillas) usan min/anchoMin. */
     function autoAncho(c, filas) {
-      if (c.fijo) {                                            // ancho fijo (el min), pero el título tiene que verse completo: nunca menos que su palabra más larga + los íconos de ordenar y filtrar
-        if (!c.titulo) return c.min || ANCHO_MIN;                // columnas de botones, casillas o íconos sin título: no se miden
-        const th0 = $el.querySelector('th[data-k="' + c.k + '"]'), ch0 = th0 ? getComputedStyle(th0) : null;
-        const neg0 = '700 ' + ((ch0 && ch0.fontSize) || '12px') + ' ' + ((ch0 && ch0.fontFamily) || 'sans-serif');
-        const pal = Math.max(...lineasTitulo(c.titulo).flatMap(l => l.split(' ')).map(t => medir(t, neg0, 38)));
-        return Math.max(c.min || ANCHO_MIN, pal);
-      }
+      if (!c.titulo) return Math.max(ANCHO_MIN, c.min || 0, c.anchoMin || 0);
       const th = $el.querySelector('th[data-k="' + c.k + '"]'), td = $el.querySelector('tbody td');
       const cs = td ? getComputedStyle(td) : null, ch = th ? getComputedStyle(th) : null;
       const fam = (cs && cs.fontFamily) || 'sans-serif', tam = (cs && cs.fontSize) || '12.5px';
       const normal = '400 ' + tam + ' ' + fam, negrita = '700 ' + ((ch && ch.fontSize) || tam) + ' ' + ((ch && ch.fontFamily) || fam);
-      let w = Math.max(...lineasTitulo(c.titulo).map(t => medir(t, negrita, 20 + 44)));   // relleno + iconos de ordenar/filtrar; con título en dos líneas, la más larga
-      for (const f of filas) w = Math.max(w, medir(textoDe(c, f), normal, 22));
-      if (est.pieTextos && est.pieTextos[c.k]) w = Math.max(w, medir(est.pieTextos[c.k], '700 ' + tam + ' ' + fam, 34));    // la fila de totales va en negrita
-      return Math.max(ANCHO_MIN, c.anchoMin || 0, Math.min(w, 520));      // anchoMin: columnas de botones o casillas, que no se miden por su texto
+      let cont = 0;                                                                    // lo que ocupan los datos (y el pie, que va en negrita)
+      for (const f of filas) cont = Math.max(cont, medir(textoDe(c, f), normal, 22));
+      if (est.pieTextos && est.pieTextos[c.k]) cont = Math.max(cont, medir(est.pieTextos[c.k], '700 ' + tam + ' ' + fam, 34));
+      const EXTRA = 20 + 44;                                                           // relleno + íconos de ordenar y filtrar
+      const base = c.titulo, lin = lineasTitulo(base);
+      let w;
+      delete est.titulos[c.k];
+      if (lin.length > 1) w = Math.max(...lin.map(t => medir(t, negrita, EXTRA)));     // título con salto propio: se respeta
+      else {
+        const una = medir(base, negrita, EXTRA), dos = dividirTitulo(base, t => medir(t, negrita, 0));
+        const dosW = dos ? Math.max(...lineasTitulo(dos).map(t => medir(t, negrita, EXTRA))) : una;
+        if (dos && una > Math.max(cont, c.fijo ? (c.min || 0) : 0)) { est.titulos[c.k] = dos; w = dosW; } else w = una;   // se parte solo si en una línea la columna quedaría más ancha que sus datos
+      }
+      const pal = Math.max(...lineasTitulo(tit(c)).flatMap(l => l.split(' ')).map(t => medir(t, negrita, 38)));   // la palabra más larga del título siempre entra
+      w = Math.max(w, cont, pal);
+      return Math.max(ANCHO_MIN, c.min && c.fijo ? c.min : 0, c.anchoMin || 0, Math.min(w, 520));
     }
     function ajustarTodas() {
       const filas = filtradas();
       cols.forEach(c => { est.anchos[c.k] = autoAncho(c, filas); });
+      // los carteles de grupo (arriba de las columnas) también tienen que leerse completos: si la suma de sus columnas no alcanza, se reparte lo que falta
+      const th0 = $el.querySelector('th.g'), cg = th0 ? getComputedStyle(th0) : null, fg = '700 ' + ((cg && cg.fontSize) || '12px') + ' ' + ((cg && cg.fontFamily) || 'sans-serif');
+      for (let i = 0; i < cols.length;) {
+        let j = i; while (j < cols.length && (cols[j].grupo || '') === (cols[i].grupo || '')) j++;
+        if (cols[i].grupo) { const need = medir(cols[i].grupo, fg, 28), have = cols.slice(i, j).reduce((s, c) => s + est.anchos[c.k], 0); if (need > have) { const add = Math.ceil((need - have) / (j - i)); for (let k = i; k < j; k++) est.anchos[cols[k].k] += add; } }
+        i = j;
+      }
       est.ajustado = true; guardar(); pintar();
     }
     const ancho = c => est.anchos[c.k] || c.min || 110;
@@ -161,7 +185,7 @@
         const st = c.sticky ? ' st' + (!cols[i + 1] || !cols[i + 1].sticky ? ' stl' : '') : '';
         const style = 'width:' + ancho(c) + 'px;min-width:' + ancho(c) + 'px;max-width:' + ancho(c) + 'px' + (c.sticky ? ';left:' + izq + 'px' : '');
         if (c.sticky) izq += ancho(c);
-        return '<th data-k="' + esc(c.k) + '" class="' + (c.cls || '') + st + '" style="' + style + '"><div class="th-in"><span class="th-t' + (/\n/.test(c.titulo) ? ' dos' : '') + '" data-ord="' + esc(c.k) + '" title="Ordenar">' + esc(c.titulo) + '</span>'
+        return '<th data-k="' + esc(c.k) + '" class="' + (c.cls || '') + st + '" style="' + style + '"><div class="th-in"><span class="th-t' + (/\n/.test(tit(c)) ? ' dos' : '') + '" data-ord="' + esc(c.k) + '" title="Ordenar">' + esc(tit(c)) + '</span>'
           + '<span class="th-ord">' + ord + '</span><button type="button" class="th-fil' + (est.filtros[c.k] ? ' on' : '') + '" data-fil="' + esc(c.k) + '" aria-label="Filtrar ' + esc(tituloPlano(c.titulo)) + '" title="Filtrar">▾</button></div>'
           + '<span class="th-res" data-res="' + esc(c.k) + '" title="Arrastrá para cambiar el ancho · doble clic: autoajuste"></span></th>';
       }).join('') + '</tr>';
