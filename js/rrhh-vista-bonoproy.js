@@ -118,7 +118,9 @@
               <button type="button" class="btn" id="r-ok">Guardar días reales</button> <button type="button" class="btn sec" id="r-copiar" title="A quienes todavía no tienen días reales les pone los previstos">Fue como estaba previsto (los que faltan)</button>
               <button type="button" class="btn" id="r-cerrar">Cerrar montaje</button> <button type="button" class="btn sec" id="a-volver">Volver a precálculo</button></div>
               <p class="nota" style="margin:6px 0 0">${b.aprobado_nota ? 'Nota de aprobación: ' + esc(b.aprobado_nota) + '. ' : ''}Lo confirma el supervisor, sin depender de las fichadas. A medida que cargás los días reales el bono y el costo se recalculan con ellos; para cerrar tienen que estar todos (${B.pendientesCierre(est.personas.filter(p => p.bono_id === b.id)).length} sin confirmar).</p>`
-            : `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Montaje cerrado</b><button type="button" class="btn sec" id="r-reabrir">Reabrir para corregir días</button></div>${b.aprobado_nota ? '<p class="nota" style="margin:6px 0 0">Nota de aprobación: ' + esc(b.aprobado_nota) + '.</p>' : ''}`) : ''}</div></div>`;
+            : `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Montaje cerrado</b>${!('emitido_num_bono' in b) ? '<button type="button" class="btn sec" id="r-reabrir">Reabrir para corregir días</button>'
+              : b.emitido_num_bono ? '<span style="align-self:center">Emitido al histórico como bono N.º ' + esc(b.emitido_num_bono) + (b.emitido_en ? ' el ' + fch(b.emitido_en) : '') + '</span> <button type="button" class="btn sec" id="e-anular" title="Borra el bono del histórico; el montaje queda cerrado y se puede volver a emitir">Anular emisión</button>'
+              : '<label>Mes en que se paga<input type="month" id="e-mes"></label><label>Tipo y concepto de Tango<select id="e-tc">' + Object.keys(B.CONCEPTOS_TANGO).map(t => B.CONCEPTOS_TANGO[t].administrativo.map(c => '<option value="' + t + ':' + c + '">' + (t === 'montaje' ? 'Montaje' : 'Postventa') + ' · adm. ' + c + ' · oper. ' + B.CONCEPTOS_TANGO[t].operario[0] + '</option>').join('')).join('') + '</select></label><label>Pagado por<select id="e-pft"><option value="0">Tango</option><option value="1">Fuera de Tango</option></select></label><button type="button" class="btn" id="e-emitir">Emitir al histórico</button> <button type="button" class="btn sec" id="r-reabrir">Reabrir para corregir días</button>'}</div>${b.aprobado_nota ? '<p class="nota" style="margin:6px 0 0">Nota de aprobación: ' + esc(b.aprobado_nota) + '.</p>' : ''}`) : ''}</div></div>`;
       if (PR) h += PR.datalist('dl-proy', PR.filtrar(est.proy.lista)) + (est.proy.error ? '<div class="est av" style="margin-top:6px">No pude leer la lista de proyectos (' + esc(est.proy.error) + '). ¿Se corrió sql/rrhh_16_proyectos_y_presentismo.sql? Mientras tanto podés escribir el proyecto a mano.</div>' : '');
       $('bp-form').innerHTML = h;
     }
@@ -490,6 +492,29 @@
       if (!confirm('¿Cerrar el montaje con estos días reales?')) return;
       return cambiarEstado({ estado: 'cerrado', cerrado_por: est.uid || null, cerrado_en: new Date().toISOString() }, 'Montaje cerrado con los días reales.');
     }
+    /* ---- emisión al histórico de bonos ---- */
+    async function emitir() {
+      const b = bonoSel(); if (!b || !puedeEditar || estadoDe(b) !== 'cerrado' || b.emitido_num_bono) return;
+      const w = pesosDe(b), tc = String($('e-tc').value).split(':'); let evaluadas = 0;
+      const filas = filasDe(b).map(f => { const p = est.personas.find(x => x.bono_id === b.id && x.legajo === f.legajo), pc = B.evaluar({ plan: p.eval_plan, calidad: p.eval_calidad, herramientas: p.eval_herramientas, compromiso: p.eval_compromiso }, w);
+        if (pc != null && f.bono.total > 0) evaluadas++; return { legajo: f.legajo, grupo: f.grupo, importe: pc == null ? f.bono.total : f.bono.total * pc }; });
+      let num; try { num = (await traerTodo(sb, 'rrhh_bonos', 'num_bono', ['num_bono'])).reduce((m, x) => Math.max(m, Number(x.num_bono) || 0), 0) + 1; } catch (e) { return msg('No pude leer el histórico de bonos: ' + e.message, 'er'); }
+      const em = B.armarEmision({ numBono: num, nombre: b.nombre, proyecto: b.proyecto, tipo: tc[0], mes: $('e-mes').value, conceptoAdm: tc[1], fuera: $('e-pft').value === '1', filas });
+      if (em.error) return msg(em.error, 'er');
+      if (!confirm('Se va a emitir el bono N.º ' + num + ' en ' + em.bono.periodo_hasta + ': ' + em.personas.length + ' persona(s), $ ' + ars(em.bono.monto) + '.\n' + (evaluadas ? evaluadas + ' con evaluación (cobran bono × evaluación); ' + (em.personas.length - evaluadas) + ' sin evaluar (cobran el bono completo).' : 'Nadie tiene evaluación cargada: cobran el bono completo.') + '\n¿Seguimos?')) return;
+      let r = await sb.from('rrhh_bonos').insert(em.bono); if (r.error) return msg('No pude emitir: ' + r.error.message, 'er');
+      const deshacer = () => sb.from('rrhh_bonos').delete().eq('num_bono', num);
+      r = await sb.from('rrhh_bonos_persona').insert(em.personas); if (r.error) { await deshacer(); return msg('No pude emitir (no quedó nada cargado): ' + r.error.message, 'er'); }
+      r = await sb.from('rrhh_bonoproy').update({ emitido_num_bono: num, emitido_en: new Date().toISOString(), emitido_por: est.uid || null }).eq('id', b.id); if (r.error) { await deshacer(); return msg('No pude emitir (no quedó nada cargado): ' + r.error.message, 'er'); }
+      await cargar(); msg('Emitido: bono N.º ' + num + ' en el histórico, ' + em.personas.length + ' persona(s), $ ' + ars(em.bono.monto) + '.', 'ok');
+    }
+    async function anularEmision() {
+      const b = bonoSel(); if (!b || !puedeEditar || !b.emitido_num_bono) return;
+      if (!confirm('¿Anular la emisión? Se borra el bono N.º ' + b.emitido_num_bono + ' del histórico (deja de contar en lo que cobró cada persona).')) return;
+      let r = await sb.from('rrhh_bonos').delete().eq('num_bono', b.emitido_num_bono); if (r.error) return msg('No pude anular: ' + r.error.message, 'er');
+      r = await sb.from('rrhh_bonoproy').update({ emitido_num_bono: null, emitido_en: null, emitido_por: null }).eq('id', b.id); if (r.error) return msg('Borré el bono del histórico pero no pude desmarcar el montaje: ' + r.error.message, 'er');
+      await cargar(); msg('Emisión anulada. El montaje sigue cerrado y se puede volver a emitir.', 'ok');
+    }
     async function guardarBono() {
       const b = bonoSel(), tc = numPlano($('b-tc').value), pre = numPlano($('b-pre').value), ter = numPlano($('b-ter').value);
       const conAj = !!$('b-aj'), preb = conAj ? numPlano($('b-preb').value) : null, aj = conAj ? numPlano($('b-aj').value) : null;
@@ -544,6 +569,7 @@
         $('e-bruto').value = e.bruto == null ? '' : e.bruto; $('e-copar').value = e.copar == null ? '' : e.copar; $('e-jornal').value = e.jornal == null ? '' : e.jornal; $('e-adic').value = e.adicional == null ? '' : e.adicional; return; }
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
       if (t.id === 'p-ok') return guardarPersona();
+      if (t.id === 'e-emitir') return emitir(); if (t.id === 'e-anular') return anularEmision();
       if (t.id === 'a-aprobar') return aprobar(); if (t.id === 'r-ok') return guardarReal(); if (t.id === 'r-copiar') return copiarPrevisto(); if (t.id === 'r-cerrar') return cerrar();
       if (t.id === 'a-volver') { if (!confirm('¿Volver a precálculo? Se puede corregir la planificación y hay que aprobar de nuevo. Los días reales ya cargados no se borran.')) return; return cambiarEstado({ estado: 'precalculo' }, 'Volvió a precálculo.'); }
       if (t.id === 'r-reabrir') { if (!confirm('¿Reabrir el montaje para corregir los días reales?')) return; return cambiarEstado({ estado: 'aprobado', cerrado_por: null, cerrado_en: null }, 'Reabierto: corregí los días reales y volvé a cerrarlo.'); }

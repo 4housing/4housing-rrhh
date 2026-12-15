@@ -124,5 +124,24 @@
     if (!(he >= 0)) return { error: 'Las horas extra reales no son un número.' };
     return { real_llegada: a, real_salida: b, real_horas_extra: he };
   }
-  return { PARAMS, PESOS_EVAL, ESTADOS, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar, ajustePresupuesto, validarAprobacion, fechasDe, pendientesCierre, validarReal };
+  /** Conceptos de Tango con que se liquida el bono, por tipo y grupo (los administrativos de montaje tienen dos). */
+  const CONCEPTOS_TANGO = { montaje: { administrativo: [55015, 55016], operario: [55025] }, posventa: { administrativo: [55020], operario: [55029] } };
+  /**
+   * Arma la emisión de un montaje cerrado hacia el histórico de bonos (rrhh_bonos + rrhh_bonos_persona).
+   * x: { numBono, nombre, proyecto, tipo ('montaje'|'posventa'), mes ('AAAA-MM' = mes en que se PAGA), conceptoAdm, fuera (pagado fuera de Tango),
+   *      filas: [{ legajo, grupo, importe }] }  → { error } | { bono, personas }
+   */
+  function armarEmision(x) {
+    const c = CONCEPTOS_TANGO[x && x.tipo]; if (!c) return { error: 'Elegí si el bono es de montaje o de postventa.' };
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(x.mes || ''))) return { error: 'Falta el mes en que se paga el bono.' };
+    const cAdm = Number(x.conceptoAdm); if (!c.administrativo.includes(cAdm)) return { error: 'El concepto de administrativos no corresponde a ese tipo de bono.' };
+    if (!(Number(x.numBono) > 0)) return { error: 'No pude determinar el número de bono.' };
+    const r2 = v => Math.round(N(v) * 100) / 100;
+    const personas = (x.filas || []).map(f => ({ num_bono: Number(x.numBono), legajo: Number(f.legajo), importe: r2(f.importe), concepto: f.grupo === 'operario' ? c.operario[0] : cAdm })).filter(p => p.importe > 0);
+    if (!personas.length) return { error: 'Nadie tiene bono a cobrar: no hay nada para emitir.' };
+    const nombre = String(x.nombre || '').trim();
+    return { personas, bono: { num_bono: Number(x.numBono), nombre, proyecto: String(x.proyecto || '').trim() || nombre, tipo: x.tipo, etiqueta_periodo: x.mes.replace('-', ''), periodo_desde: x.mes, periodo_hasta: x.mes,
+      monto: r2(personas.reduce((s, p) => s + p.importe, 0)), origen: 'app', pagado_fuera_tango: !!x.fuera } };
+  }
+  return { CONCEPTOS_TANGO, armarEmision, PARAMS, PESOS_EVAL, ESTADOS, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar, ajustePresupuesto, validarAprobacion, fechasDe, pendientesCierre, validarReal };
 });

@@ -59,3 +59,20 @@ test('un concepto excluido dentro de una baja (p. ej. devolución de Ganancias) 
   assert.deepEqual(C.agrupar(r, 'familia').map(x => [x.clave, x.total]), [['Bajas e indemnizaciones', 700], ['Adelantos y descuentos (no son costo)', 500]]);
   assert.equal(C.agrupar(r, 'familia', new Set(C.FAMILIAS.filter(f => f !== C.F.ADEL))).reduce((s, x) => s + x.total, 0), 700);   // destildada: queda el costo de siempre
 });
+
+test('histórico con detalle: cada bono y cada efectivo va al renglón de su concepto de Tango', () => {
+  const cat2 = cat.concat([['55015', 'Bono Montaje - ADM'], ['55025', 'Bono Montaje - OPE'], ['55029', 'Bono Posventa - OPE'], ['55000', 'Coparticipación Adm.'], ['55010', 'Coparticipación Ope.']]
+    .filter(([n]) => !cat.some(c => c.empresa === '4H_OC' && String(c.nro_concepto) === n)).map(([n, d]) => ({ nro_concepto: n, empresa: '4H_OC', descripcion: d, trata: n < '55012' ? 'costo' : 'directo_proyecto' })));
+  const extras = {
+    efectivoDet: new Map([['2026-06', [{ legajo: 1, grupo: 'adm', centavos: 1000 }, { legajo: 2, grupo: 'ope', centavos: 2000 }, { legajo: 3, grupo: 'zzz', centavos: 300 }]]]),
+    bonosDet: new Map([['2026-06', [{ legajo: 1, centavos: 500, tipo: 'montaje', grupo: 'administrativo', fuera: true }, { legajo: 2, centavos: 700, tipo: 'montaje', grupo: 'operario_nqn', fuera: false },
+      { legajo: 2, centavos: 100, tipo: 'montaje', grupo: 'operario', concepto: 55029, fuera: true }, { legajo: 3, centavos: 40, tipo: 'produccion', grupo: 'operario', fuera: true }, { legajo: 4, centavos: 60, tipo: 'montaje', grupo: '', fuera: true }]]]) };
+  const r = C.construir({ '2026-06': [fila(1, '4H', '1000', 100)] }, cat2, null, extras);
+  const g = Object.fromEntries(C.agrupar(r, 'concepto').map(x => [x.nro + ' ' + x.descripcion, x.total]));
+  assert.equal(g['55000 Coparticipación Adm.'], 10); assert.equal(g['55010 Coparticipación Ope.'], 20); assert.equal(g['— Efectivo sin detalle (hojas Admin, Ope y Gcia)'], 3);
+  assert.equal(g['55015 Bono Montaje - ADM'], 5); assert.equal(g['55025 Bono Montaje - OPE'], 7); assert.equal(g['55029 Bono Posventa - OPE'], 1);
+  assert.equal(g['— Bonos del histórico sin concepto de Tango'], 1); assert.equal(r.avisos.bonosSinConcepto, 1);
+  // con bonos en la liquidación del mes, del histórico solo entran los pagados fuera de Tango
+  const r2 = C.construir({ '2026-06': [fila(9, '4H_OC', '55025', 40)] }, cat2, null, extras), g2 = Object.fromEntries(C.agrupar(r2, 'concepto').map(x => [x.nro, x.total]));
+  assert.equal(g2['55025'], 40); assert.equal(g2['55015'], 5);
+});
