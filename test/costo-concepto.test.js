@@ -52,3 +52,9 @@ test('las vacaciones tienen su propia familia por defecto y siguen las licencias
   const r = C.construir({ '2026-10': [fila(1, '4H', '1490', 80), fila(1, '4H', '1029', 20)] }, c2);
   assert.deepEqual(Object.fromEntries(C.agrupar(r, 'familia').map(x => [x.clave, x.total])), { 'Vacaciones': 80, 'Licencias pagadas': 20 });
 });
+
+test('un concepto excluido dentro de una baja (p. ej. devolución de Ganancias) no es costo: igual que el informe por empleado', () => {
+  const c2 = cat.concat([{ nro_concepto: '91000', empresa: '4H', descripcion: 'Devolución Imp. Ganancias', grupo_sistema: 'No Remunerativo', trata: 'excluir' }]);
+  const r = C.construir({ '2026-11': [fila(1, '4H', '10000', 700, { tipo_liquidacion: 'Bajas' }), fila(1, '4H', '91000', 500, { tipo_liquidacion: 'Bajas' })] }, c2);
+  assert.deepEqual(C.agrupar(r, 'familia').map(x => [x.clave, x.total]), [['SAC', 700]].map(([, v]) => ['Bajas e indemnizaciones', v]));
+});
