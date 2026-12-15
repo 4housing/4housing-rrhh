@@ -46,6 +46,7 @@
       <div id="cc-estado"></div>
       <div class="card"><div class="card-h"><h3>Costo del mes por grupo</h3></div><div class="card-b" id="cc-grupos"></div></div>
       <div class="card"><div class="card-h"><h3>Del costo del efectivo a lo que se pagó</h3></div><div class="card-b" id="cc-puente"></div></div>
+      <div class="card"><div class="card-h"><h3>Del Cuesta total al Costo Excel</h3><label style="margin-left:auto">Grupo <select id="cc-pc-grupo"><option value="">Todos</option><option value="mens">Mensualizados</option><option value="ope">Operarios</option><option value="nqn">Neuquén</option></select></label></div><div class="card-b" id="cc-pc"></div></div>
       <div class="card"><div class="card-h"><h3>Controles</h3></div><div class="card-b" id="cc-ctl"></div></div>
       <div class="card"><div class="card-h"><h3>F.931 contra el recibo 4H</h3></div><div class="card-b" id="cc-f931"></div></div>
       <p class="nota">«Efectivo Tango» = lo que Tango liquidó en 4H_OC (conceptos 55xxx y el redondeo): es contra lo que comparan las solapas de efectivo de mensualizados, operarios y Neuquén. El grupo se decide como en las solapas de efectivo: Neuquén si la persona es del grupo «Operario NQN», operarios si es jornalizada y mensualizados el resto. En operarios el efectivo Tango incluye el adelanto de copar (55041), tal cual se pagó. El F.931 se carga en la solapa anterior.</p>`;
@@ -107,6 +108,8 @@
         colP('ocInf', 'Costo OC\n(informe)'), colP('oc', 'Costo OC\n(conceptos)'), colP('benef', 'Beneficios\ncuenta RRHH'), colP('bono', 'Bono\nproyecto'), colP('adel', 'Adelantos\nde copar'), colP('lineas', 'Gratif. y\nlíneas'), colP('otros', 'Otros'), colP('total', 'Efectivo\npagado'), colP('dif', 'Dif. con\nTango', 84)],
         pie: rows => ['TOTAL'].concat(['ocInf', 'oc', 'benef', 'bono', 'adel', 'lineas', 'otros', 'total', 'dif'].map(k => ars(tot[k] == null ? rows.reduce((s, f) => s + (f[k] || 0), 0) : tot[k]))) });
       est.gridP.render(filasP);
+      // panel con casillas: del Cuesta total al Costo Excel (por grupo o todos)
+      if (root.RRHHPuenteCosto) { const gsel = $('cc-pc-grupo').value, lista = est.inf.filas.filter(f => !gsel || grupoDe(f.legajo) === gsel); if (est.pc) est.pc.actualizar(lista); else est.pc = root.RRHHPuenteCosto.pintar($('cc-pc'), { Tabla, esc, ars, id: 'conciliacion-puente-costo-v1', filas: lista }); }
       est.gridC = Tabla.crear({ el: $('cc-ctl'), id: 'conciliacion-ctl-v2', columnas: colsC, esc, compacta: true, vacio: 'Sin controles.' });
       est.gridC.render(r.controles);
       // F.931 contra el recibo (mismas líneas que la solapa anterior)
@@ -131,6 +134,7 @@
     $('cc-periodo').addEventListener('change', ev => { est.periodo = ev.target.value; cargar(); });
     $('cc-tol').addEventListener('change', () => { if (est.filas) pintar(); });
     $('cc-xlsx').addEventListener('click', exportar);
+    $('cc-pc-grupo').addEventListener('change', () => { if (est.filas) pintar(); });
     await cargar();
   }
 
