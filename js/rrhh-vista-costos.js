@@ -92,7 +92,6 @@
       </div>
       <div id="cs-alertas"></div>
       <div id="cs-tabla"><div class="empty">Cargando…</div></div>
-      <div class="card" id="cs-puente-card" style="margin-top:10px"><div class="card-h"><h3>Del Cuesta total al Costo Excel</h3></div><div class="card-b" id="cs-puente"></div></div>
       <p class="nota">Los importes se muestran sin centavos; en el detalle de cada persona y en el Excel exportado van completos. «Cobra en el bolsillo» = neto del recibo + todo lo liquidado por OC (incluye bono y descuentos, p. ej. Combo Hogar). «Cuesta» no incluye el Combo Hogar (va a la cuenta de RRHH) y sí incluye Aguinaldo y Bajas, que se muestran aparte y no entran al valor hora. Podés ordenar con un clic en el título, filtrar con ▾ (varios valores a la vez) y ajustar el ancho arrastrando el borde de la columna.</p>
       <div id="cs-modal"></div>`;
     const $ = id => document.getElementById(id);
@@ -156,12 +155,7 @@
         const v = c[0] === 'valorHoraTrabajada' ? null : tot[c[0]];
         return c[3] === 'p' ? pct(v) : num(v, false); }); },
     });
-    let puente = null;
-    function pintarPuente(lista) {           // panel con casillas: de dónde viene la diferencia entre Cuesta total y Costo Excel (sobre lo filtrado)
-      if (!root.RRHHPuenteCosto || !$('cs-puente')) return;
-      if (puente) puente.actualizar(lista); else puente = root.RRHHPuenteCosto.pintar($('cs-puente'), { Tabla, esc, ars: n => num(n, false), id: 'costos-puente-v1', filas: lista });
-    }
-    function pintarTabla() { const l = filtradas(); grid.render(l); pintarPuente(l); }
+    function pintarTabla() { grid.render(filtradas()); }
 
     function abrirDetalle(legajo) {
       const f = est.informe.filas.find(x => x.legajo === legajo); if (!f) return;

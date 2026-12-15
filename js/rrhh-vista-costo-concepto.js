@@ -73,7 +73,7 @@
     function recalcular() {
       const ps = lista(), fm = Object.fromEntries(ps.map(p => [p, est.filas[p] || []]));
       est.res = CC.construir(fm, catalogo, overrides, extras);
-      if (!est.ok) est.ok = new Set(est.res.familias.filter(f => f !== CC.F.BENEF));          // por defecto como «Costo por mes»: sin los beneficios de la cuenta RRHH
+      if (!est.ok) est.ok = new Set(est.res.familias.filter(f => f !== CC.F.BENEF && f !== CC.F.ADEL));          // por defecto como «Costo por mes»: sin los beneficios de la cuenta RRHH ni los adelantos y descuentos
       pintarFamilias(); pintarTabs(); pintarAlertas(); pintar();
     }
     function pintarFamilias() {
@@ -108,7 +108,7 @@
           pie: rows => ['TOTAL', ...ps.map(p => num(sumC(rows, p))), num(rows.reduce((t, f) => t + Math.round(f.total * 100), 0) / 100)] });
         est.grid.render(filas, { agrupar: true });
         aplicarCss();
-        $('cc-nota').innerHTML = 'Cada fila gris es una familia, con su total por mes. <b>Tocá una familia para abrir sus conceptos</b> (por ejemplo «Licencias pagadas»), y <b>tocá un concepto para ver las personas</b> abajo. Con los filtros de cada columna (▾) y las casillas de arriba podés mirar lo que quieras. El total suma solo las familias tildadas; «Costo por mes» da el mismo total con todas tildadas menos «Beneficios (cuenta RRHH)».'
+        $('cc-nota').innerHTML = 'Cada fila gris es una familia, con su total por mes. <b>Tocá una familia para abrir sus conceptos</b> (por ejemplo «Licencias pagadas»), y <b>tocá un concepto para ver las personas</b> abajo. Con los filtros de cada columna (▾) y las casillas de arriba podés mirar lo que quieras. El total suma solo las familias tildadas; «Costo por mes» da el mismo total con todas tildadas menos «Beneficios (cuenta RRHH)» y «Adelantos y descuentos»; con esas dos tildadas también, el total es el del «Costo Excel».'
           + ' <button type="button" class="btn-mini" data-abrir="1">Abrir todas</button> <button type="button" class="btn-mini" data-abrir="0">Cerrar todas</button>';
       } else if (est.vista === 'concepto') {
         const filas = CC.agrupar(est.res, 'concepto', ok).map(f => ({ ...f, defecto: f.claveConcepto.startsWith('hist|') ? null : porDefecto(f.empresa, f.nro) }))

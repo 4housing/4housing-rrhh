@@ -4,7 +4,7 @@
    (overrides: Map 'empresa|nro' → familia, tabla rrhh_concepto_familia). Como la familia se decide al leer, cambiarla reclasifica todos los meses ya cargados.
    Reglas por defecto (de las banderas del catálogo, no del nombre):
      línea aguinaldo → «SAC» · línea bajas → «Bajas e indemnizaciones»
-     trata 'excluir' (adelantos) y 'retencion' → no son costo: no aparecen · sin catalogar o sin tratamiento definido → «Sin clasificar»
+     trata 'excluir' (adelantos, descuentos) → «Adelantos y descuentos (no son costo)», que la pantalla trae destildada · 'retencion' → no aparece · sin catalogar o sin tratamiento definido → «Sin clasificar»
      trata 'directo_proyecto' → «Bonos de proyecto» · 'cuenta_rrhh' → «Beneficios (cuenta RRHH)»
      trata 'costo': 4H OC → «Efectivo (coparticipación y otros)» · grupo Contribuciones → «Contribuciones patronales»
                     tipo de hora vacaciones → «Vacaciones» · enfermedad, ART o justificada → «Licencias pagadas» · el resto → «Sueldos trabajados»
@@ -20,8 +20,8 @@
   'use strict';
   const cent = x => Math.round((Number(x) || 0) * 100);
   const F = { TRAB: 'Sueldos trabajados', LIC: 'Licencias pagadas', VAC: 'Vacaciones', AJU: 'Ajustes retroactivos', GRAT: 'Gratificaciones y compensaciones', SAC: 'SAC', BAJAS: 'Bajas e indemnizaciones', CONTRIB: 'Contribuciones patronales',
-              BONOS: 'Bonos de proyecto', EFVO: 'Efectivo (coparticipación y otros)', BENEF: 'Beneficios (cuenta RRHH)', SIN: 'Sin clasificar' };
-  const FAMILIAS = [F.TRAB, F.LIC, F.VAC, F.AJU, F.GRAT, F.SAC, F.BAJAS, F.CONTRIB, F.BONOS, F.EFVO, F.BENEF, F.SIN];
+              BONOS: 'Bonos de proyecto', EFVO: 'Efectivo (coparticipación y otros)', BENEF: 'Beneficios (cuenta RRHH)', ADEL: 'Adelantos y descuentos (no son costo)', SIN: 'Sin clasificar' };
+  const FAMILIAS = [F.TRAB, F.LIC, F.VAC, F.AJU, F.GRAT, F.SAC, F.BAJAS, F.CONTRIB, F.BONOS, F.EFVO, F.BENEF, F.ADEL, F.SIN];
   const LICENCIAS = ['enfermedad', 'art', 'justificada'];
   const claveDe = (empresa, nro) => empresa + '|' + nro;
 
@@ -29,7 +29,8 @@
   function familiaDe(fila, c, overrides) {
     const k = claveDe(fila.empresa, fila.nro_concepto);
     if (c && fila.empresa === '4H' && c.grupo_sistema === 'Retenciones') return null;    // lo que se le descuenta a la persona no es costo (ni siquiera en un aguinaldo o una baja)
-    if (c && (c.trata === 'excluir' || c.trata === 'retencion')) return null;                // lo excluido no es costo ni dentro de un aguinaldo o una baja (p. ej. 91000 Devolución Ganancias): igual que el informe de costo por empleado
+    if (c && c.trata === 'excluir') return F.ADEL;                                             // adelantos y descuentos (p. ej. 55041, 91000 Devolución Ganancias): no son costo, pero están en el Costo Excel; viene destildada como los beneficios
+    if (c && c.trata === 'retencion') return null;
     const porTipo = Calc.lineaDeFila(fila, null);                                          // liquidación de tipo Aguinaldo o Bajas: manda sobre el concepto
     if (porTipo === 'aguinaldo') return F.SAC;
     if (porTipo === 'bajas') return F.BAJAS;
@@ -40,7 +41,7 @@
     if (linea === 'bajas') return F.BAJAS;
     const trata = c.trata;
     if (!trata) return F.SIN;
-    if (trata === 'excluir' || trata === 'retencion') return null;
+    if (trata === 'retencion') return null;
     if (trata === 'directo_proyecto') return F.BONOS;
     if (trata === 'cuenta_rrhh') return F.BENEF;
     if (trata !== 'costo') return F.SIN;
