@@ -81,5 +81,19 @@
     if (!notas || !(tot > 0) || ks.some(k => notas[k] == null || notas[k] === '' || !Number.isFinite(Number(notas[k])) || notas[k] < 0 || notas[k] > 100)) return null;
     return ks.reduce((s, k) => s + N(pesos[k]) * Number(notas[k]), 0) / tot / 100;
   }
-  return { PARAMS, PESOS_EVAL, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar };
+  /**
+   * Presupuesto de BONO (lo que el PM tiene en el costeo para bonos) contra el bono calculado, y el ajuste que haría falta para entrar.
+   * bonoCalculado: suma de los bonos SIN ajustar, en pesos · presupuestoBonoUsd · tipoCambio · ajustePct: porcentaje aplicado hoy (0 a 100; 100 = sin ajuste)
+   * → null si falta el presupuesto o el tipo de cambio; si no { presupuestoPesos, bonoCalculado, bonoAjustado, diferencia (presupuesto − bono ajustado, en pesos), diferenciaUsd, entra,
+   *     pctMaximo: el mayor porcentaje (0 a 100, hacia abajo con un decimal) con el que el bono entra en el presupuesto; 100 si ya entra completo }
+   */
+  function ajustePresupuesto(bonoCalculado, presupuestoBonoUsd, tipoCambio, ajustePct) {
+    const pre = Number(presupuestoBonoUsd), tc = Number(tipoCambio), calc = N(bonoCalculado);
+    if (presupuestoBonoUsd == null || presupuestoBonoUsd === '' || !(pre >= 0) || !(tc > 0)) return null;
+    const pct = ajustePct == null || !Number.isFinite(Number(ajustePct)) ? 100 : Math.min(100, Math.max(0, Number(ajustePct)));
+    const presupuestoPesos = pre * tc, bonoAjustado = calc * pct / 100, dif = presupuestoPesos - bonoAjustado;
+    const pctMaximo = calc > 0 ? Math.min(100, Math.floor(presupuestoPesos / calc * 1000 + 1e-9) / 10) : 100;
+    return { presupuestoPesos, bonoCalculado: calc, bonoAjustado, diferencia: dif, diferenciaUsd: dif / tc, entra: dif >= -0.005, pctMaximo };
+  }
+  return { PARAMS, PESOS_EVAL, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar, ajustePresupuesto };
 });

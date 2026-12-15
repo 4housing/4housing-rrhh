@@ -66,15 +66,17 @@
       if (o) { const ad = H.vigenteAdicional(est.adic, cat, per); return { e: { grupo: 'operario', jornal: Number(o.valor_hora), adicional: ad ? Number(ad.adicional_hora) : 0 }, fuente: 'categoría ' + cat + ' (' + o.periodo + ')' + (ad ? ' + adicional ' + ad.periodo : ''), sinAdicional: !ad }; }
       return null;
     }
+    /** Porcentaje de ajuste del bono (0 a 100; 100 = sin ajuste). Sin la columna (falta sql/rrhh_87) vale 100. */
+    const pctAjuste = b => { const n = Number(b && b.ajuste_pct); return b && b.ajuste_pct != null && Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 100; };
     function filasDe(b) {
-      const fer = new Set([...est.feriados, ...(b.feriados || [])]), flags = { finDeSemana: b.fin_de_semana, domingoAdicional: b.domingo_adicional };
+      const fer = new Set([...est.feriados, ...(b.feriados || [])]), flags = { finDeSemana: b.fin_de_semana, domingoAdicional: b.domingo_adicional }, aj = pctAjuste(b) / 100;
       return est.personas.filter(p => p.bono_id === b.id).map(p => {
         const r0 = escalaDe(p.legajo, p.llegada), e = r0 && r0.e, dias = { ...B.contarDias(p.llegada, p.salida, fer), horasExtra: Number(p.horas_extra) || 0 };
         const f = { legajo: p.legajo, persona: est.nombres.get(p.legajo) || '(sin padrón)', llegada: p.llegada, salida: p.salida, dias, sinBono: p.sin_bono, obs: p.obs, sinEscala: !e, grupo: e ? e.grupo : 'administrativo', fuente: r0 ? r0.fuente : '', sinAdicional: !!(r0 && r0.sinAdicional) };
         if (e) {
-          const v = B.valores(e.grupo, e), bo = B.bonoPersona(dias, v, flags), bo2 = p.sin_bono ? { ...bo, total: 0 } : bo;
-          f.bono = bo2; f.costo = B.costoPersona(e.grupo, dias, v, bo2);
-        } else { f.bono = { total: 0 }; f.costo = { bono: 0, sueldo: 0, descanso: 0, ccss: 0, total: 0 }; }
+          const v = B.valores(e.grupo, e), bo = B.bonoPersona(dias, v, flags), calc = p.sin_bono ? 0 : bo.total, bo2 = { ...bo, total: calc * aj };      // el ajuste (porcentaje para entrar en el presupuesto de bono) se aplica al bono de todos
+          f.bonoCalc = calc; f.bono = bo2; f.costo = B.costoPersona(e.grupo, dias, v, bo2);
+        } else { f.bonoCalc = 0; f.bono = { total: 0 }; f.costo = { bono: 0, sueldo: 0, descanso: 0, ccss: 0, total: 0 }; }
         return f;
       });
     }
@@ -92,7 +94,9 @@
           <label>Proyecto<input id="b-proy" list="dl-proy" autocomplete="off" size="26" value="${esc(b.proyecto || '')}"></label>
           <label>T. de cambio ($/USD)<input id="b-tc" size="9" value="${b.tipo_cambio == null ? '' : String(b.tipo_cambio).replace('.', ',')}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="b-tcc" title="Promedio del dólar blue en Compras entre la primera llegada y la última salida">Tomar de Compras</button>' : ''}
           <label>Presupuesto (USD)<input id="b-pre" size="9" value="${b.presupuesto_usd == null ? '' : String(b.presupuesto_usd).replace('.', ',')}"></label>
-          <label>Tercerizado (USD)<input id="b-ter" size="9" value="${b.tercerizado_usd == null ? '' : String(b.tercerizado_usd).replace('.', ',')}"></label>
+<label>Tercerizado (USD)<input id="b-ter" size="9" value="${b.tercerizado_usd == null ? '' : String(b.tercerizado_usd).replace('.', ',')}"></label>
+          ${'ajuste_pct' in b ? `<label title="Lo que el PM tiene en el costeo del proyecto para bonos (sin pasajes ni viáticos)">Presupuesto de bono (USD)<input id="b-preb" size="9" value="${b.presupuesto_bono_usd == null ? '' : String(b.presupuesto_bono_usd).replace('.', ',')}"></label>
+          <label title="Porcentaje del bono calculado que se paga. 100 = completo.">Ajuste del bono (%)<input id="b-aj" size="5" inputmode="decimal" value="${String(pctAjuste(b)).replace('.', ',')}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="b-ajmax" title="Pone el mayor porcentaje con el que el bono entra en el presupuesto de bono">Usar el máximo que entra</button>' : ''}` : ''}
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-fds"${b.fin_de_semana ? ' checked' : ''}> Fin de semana (domingo como sábado)</label>
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-dom"${b.domingo_adicional ? ' checked' : ''}> Domingo adicional</label>
           ${puedeEditar ? '<button type="button" class="btn" id="b-guardar">Guardar</button> <button type="button" class="btn sec" id="b-borrar">Borrar precálculo</button>' : ''}</div>
@@ -110,13 +114,17 @@
       pintarForm(); const b = bonoSel();
       if (!b) { $('bp-res').innerHTML = ''; $('bp-tabla').innerHTML = '<div class="empty">Elegí un precálculo o creá uno nuevo (a mano, o con la planilla que manda producción).</div>'; return; }
       const filas = filasDe(b), r = B.resumen(filas, { tipoCambio: b.tipo_cambio, presupuestoUsd: b.presupuesto_usd, tercerizadoUsd: b.tercerizado_usd });
+      const bonoCalc = filas.reduce((s, f) => s + (f.bonoCalc || 0), 0), ap = 'ajuste_pct' in b ? B.ajustePresupuesto(bonoCalc, b.presupuesto_bono_usd, b.tipo_cambio, pctAjuste(b)) : null; est.ajuste = ap;
+      const lineaAj = !('ajuste_pct' in b) ? '' : '<br><b>Presupuesto de bono:</b> ' + (ap ? 'bono calculado $ ' + ars(ap.bonoCalculado) + (pctAjuste(b) < 100 ? ' · con ajuste del ' + pct(pctAjuste(b) / 100) + ' → $ ' + ars(ap.bonoAjustado) : '') + ' · presupuesto $ ' + ars(ap.presupuestoPesos)
+        + ' · ' + (ap.entra ? '<span style="color:#2e6b3a">entra, quedan ' + usd(Math.abs(ap.diferenciaUsd)) + ' USD</span>' : '<span style="color:#a12a2a"><b>se pasa ' + usd(Math.abs(ap.diferenciaUsd)) + ' USD</b> · para entrar habría que pagar como máximo el ' + pct(ap.pctMaximo / 100) + ' del bono</span>')
+        : '<i>cargá el presupuesto de bono (USD) y el tipo de cambio para comparar</i>' + (pctAjuste(b) < 100 ? ' · ajuste aplicado: ' + pct(pctAjuste(b) / 100) : ''));
       const falta = filas.filter(f => f.sinEscala);
       const cmp = (c, t) => (c ? '<b>' + t + ':</b> ' + (c.diferencia >= 0 ? 'queda ' : 'se pasa ') + usd(Math.abs(c.diferencia)) + ' USD (' + pct(Math.abs(c.porcentaje)) + ')' : '');
       $('bp-res').innerHTML = `<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7">
         <b>Costo total:</b> $ ${ars(r.total.total)}${r.totalUsd != null ? ' · USD ' + usd(r.totalUsd) : ' · <i>cargá el tipo de cambio para ver USD</i>'}
         (bono $ ${ars(r.total.bono)} · sueldo $ ${ars(r.total.sueldo)} · descanso $ ${ars(r.total.descanso)} · cargas $ ${ars(r.total.ccss)})<br>
         Administrativos $ ${ars(r.porGrupo.administrativo.total)} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
-        ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}
+        ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}${lineaAj}
         ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en «Escalas salariales» o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (Escalas salariales, paso 4).</span>' : ''}</div></div>`;
       const cols = (puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', min: 104, anchoMin: 104, texto: () => '', html: f => '<button type="button" class="btn-mini" data-pedit="' + f.legajo + '">Editar</button> <button type="button" class="btn-mini" data-pquitar="' + f.legajo + '" title="Quitar del precálculo">✕</button>' }] : []).concat([
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
@@ -437,10 +445,12 @@
     }
     async function guardarBono() {
       const b = bonoSel(), tc = numPlano($('b-tc').value), pre = numPlano($('b-pre').value), ter = numPlano($('b-ter').value);
-      if ([tc, pre, ter].some(x => Number.isNaN(x))) return msg('Revisá los números: usá solo cifras y coma o punto decimal.', 'er');
+      const conAj = !!$('b-aj'), preb = conAj ? numPlano($('b-preb').value) : null, aj = conAj ? numPlano($('b-aj').value) : null;
+      if ([tc, pre, ter, preb, aj].some(x => Number.isNaN(x))) return msg('Revisá los números: usá solo cifras y coma o punto decimal.', 'er');
+      if (conAj && aj != null && (aj < 0 || aj > 100)) return msg('El ajuste del bono va de 0 a 100 (100 = se paga completo).', 'er');
       const proyTxt = $('b-proy').value.trim(), pOk = PR && proyTxt ? PR.valido(proyTxt, est.proy.lista) : null;
       if (proyTxt && est.proy.lista.length && !pOk) return msg('Elegí el proyecto de la lista.', 'er');
-      const { error } = await sb.from('rrhh_bonoproy').update({ proyecto: (pOk ? pOk.nombre : proyTxt) || null, tipo_cambio: tc, presupuesto_usd: pre, tercerizado_usd: ter, fin_de_semana: $('b-fds').checked, domingo_adicional: $('b-dom').checked }).eq('id', b.id);
+      const { error } = await sb.from('rrhh_bonoproy').update({ proyecto: (pOk ? pOk.nombre : proyTxt) || null, tipo_cambio: tc, presupuesto_usd: pre, tercerizado_usd: ter, fin_de_semana: $('b-fds').checked, domingo_adicional: $('b-dom').checked, ...(conAj ? { presupuesto_bono_usd: preb, ajuste_pct: aj == null ? 100 : aj } : {}) }).eq('id', b.id);
       if (error) return msg('No pude guardar: ' + error.message, 'er'); await cargar(); msg('Guardado.', 'ok');
     }
     async function tomarTc() {
@@ -489,6 +499,7 @@
       if (t.id === 'p-ok') return guardarPersona();
       if (t.dataset.pedit) { const p = est.personas.find(x => x.bono_id === est.sel && x.legajo === Number(t.dataset.pedit)); if (!p || !$('p-leg')) return; $('p-leg').value = String(p.legajo); $('p-lle').value = String(p.llegada || '').slice(0, 10); $('p-ini').value = String(p.inicio || '').slice(0, 10); $('p-fin').value = String(p.fin || '').slice(0, 10); $('p-sal').value = String(p.salida || '').slice(0, 10); $('p-he').value = p.horas_extra == null ? '' : String(p.horas_extra).replace('.', ','); $('p-obs').value = p.obs || ''; $('p-leg').scrollIntoView({ block: 'center' }); return msg('Corregí los datos de ' + (est.nombres.get(p.legajo) || p.legajo) + ' y apretá «Agregar / actualizar».'); }
       if (t.dataset.pquitar) { const l = Number(t.dataset.pquitar); if (!puedeEditar || !confirm('¿Quitar a ' + (est.nombres.get(l) || l) + ' de este precálculo?')) return; const { error } = await sb.from('rrhh_bonoproy_persona').delete().eq('bono_id', est.sel).eq('legajo', l); if (error) return msg('No pude quitar: ' + error.message, 'er'); await cargar(); return msg('Quitado.', 'ok'); }
+      if (t.id === 'b-ajmax') { if (!est.ajuste) return msg('Para calcular el máximo cargá y guardá primero el presupuesto de bono (USD) y el tipo de cambio.', 'er'); $('b-aj').value = String(est.ajuste.pctMaximo).replace('.', ','); return msg('Ajuste propuesto: ' + String(est.ajuste.pctMaximo).replace('.', ',') + ' %. Apretá «Guardar» para aplicarlo.', 'av'); }
       if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
       if (t.id === 'b-borrar') { if (!confirm('¿Borrar este precálculo y su planilla? No se puede deshacer.')) return; const { error } = await sb.from('rrhh_bonoproy').delete().eq('id', est.sel); if (error) return msg('No pude borrar: ' + error.message, 'er'); est.sel = null; await cargar(); return msg('Borrado.', 'ok'); }
       if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos(); if (t.id === 'c-cat-ok') return guardarCatalogo(); if (t.id === 'c-aac-ok') return est.leAac && guardarAdicional(est.leAac); if (t.id === 'c-aac-add') return agregarAdicional(); if (t.id === 'u-calc') return calcularMes(); if (t.id === 'u-ipc') return proponerIpc(); if (t.id === 'u-guardar') return guardarMes();
