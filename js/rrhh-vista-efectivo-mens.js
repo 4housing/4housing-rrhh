@@ -194,7 +194,7 @@
       const c = { ...ctx, $main: nuevo };
       if (tab === 'copar') root.RRHHVistaCoparAdmin.montar({ ...c, Copar: ctx.Copar });
       else if (tab === 'extras') root.RRHHVistaExtras.montar({ ...c, Ext: ctx.Ext });
-      else if (tab === 'beneficios') root.RRHHVistaBeneficios.montar({ ...c, Ben: ctx.Ben });
+      else if (tab === 'beneficios') root.RRHHVistaBeneficios.montar({ ...c, Ben: ctx.Ben, grupoFijo: 'mens' });
       else liquidacion(c);
     }
     document.getElementById('em-tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-em]'); if (b) abrir(b.dataset.em); });
