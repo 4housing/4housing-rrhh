@@ -101,7 +101,8 @@
       $('cs-tabla').innerHTML = '<div class="empty">Cargando…</div>';
       if (!cache[est.periodo]) {
         try {
-          const filas = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', est.periodo));
+          let filas = (await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,empresa,tipo_liquidacion,nro_concepto,importe,cantidad', est.periodo));
+          if (root.RRHHEfectivoApp && root.RRHHEfectivoApp.desdeApp(est.periodo)) filas = root.RRHHEfectivoApp.aplicar(filas, await root.RRHHEfectivoApp.traer(sb, est.periodo), est.periodo);   // desde diciembre 2026 el efectivo lo emite la app
           const Ing = root.RRHHIngresos, inf0 = Informe.construir({ filas, catalogo, empleados });
           const e0 = Ing ? Ing.conEfectivoHistorico(inf0, efMes.get(est.periodo)) : { informe: inf0, agregado: 0 };
           const b0 = Ing ? Ing.conBonosHistoricos(e0.informe, histMes.get(est.periodo)) : { informe: e0.informe, agregado: 0 };

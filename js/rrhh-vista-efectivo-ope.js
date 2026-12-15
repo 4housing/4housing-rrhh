@@ -123,6 +123,7 @@
         est.res.benCols = est.ben.beneficios.filter(b => b.activo !== false).map(b => ({ id: Number(b.id), nombre: b.nombre, modo: b.modo }));
         est.res.avisos = avisos.concat(est.res.avisos);
         if (PERM.editar.has('costos') && root.RRHHConciliacion && est.res.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'ope', personas: est.res.filas.length, totalApp: est.res.totales.total, totalTango: est.res.filas.some(f => f.tango != null) ? est.res.totales.tango : null });
+        if (PERM.editar.has('costos') && root.RRHHEfectivoApp && !cerrado(est.mes)) { const bn = new Map(est.ben.beneficios.map(b => [Number(b.id), b.nombre])); root.RRHHEfectivoApp.guardar(sb, { periodo: est.mes, grupo: 'ope', filas: est.res.filas.map(f => root.RRHHEfectivoApp.deFila('ope', f, bn)) }); }
         // dias/horas llegan como { sabado, feriado } y Map(horas) → el cálculo los lee con esos nombres
       } catch (e) { msg('No pude calcular ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
       pintar();

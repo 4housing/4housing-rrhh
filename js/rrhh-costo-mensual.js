@@ -107,7 +107,9 @@
       if (error) throw new Error('catálogo: ' + error.message);
       cat = data || [];
     }
-    const filas = await traerFilas(sb, periodo);
+    let filas = await traerFilas(sb, periodo);
+    const EA = typeof globalThis !== "undefined" ? globalThis.RRHHEfectivoApp : null;
+    if (EA && EA.desdeApp(periodo)) filas = EA.aplicar(filas, await EA.traer(sb, periodo), periodo);   // desde diciembre 2026 el efectivo lo emite la app
     if (!filas.length) throw new Error('No hay liquidación cargada para ' + periodo + '.');
     const al = Calc.calcularPeriodo(filas, cat).alertas;
     const pend = al.sinCatalogar.length + al.sinTrata.length;
