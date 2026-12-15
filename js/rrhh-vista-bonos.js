@@ -28,7 +28,7 @@
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Bonos, Calc, Tabla, titulo, Pedidos, VistaPedidos } = ctx;
-    titulo('Bonos (histórico)', 'Histórico de bonos por bono, proyecto y persona, y lo liquidado por mes. Los bonos nuevos se calculan en «Bonos de proyecto»');
+    titulo('Bonos (histórico y pedidos)', 'Todos los bonos en un solo lugar: el histórico pagado y los pedidos de Montaje y Postventa, por bono, proyecto y persona, y lo liquidado por mes. Los bonos nuevos se calculan en «Bonos de proyecto»');
     const verHist = PERM.ver.has('costos'), verPed = !!(Pedidos && VistaPedidos) && (PERM.ver.has('bonos_carga') || PERM.ver.has('bonos_autoriza'));
     if (!verHist && !verPed) { $main.innerHTML = '<div class="empty">Para ver los bonos hace falta permiso de <b>Ver</b> en «Costos» (histórico) o en «bonos_carga» / «bonos_autoriza» (pedidos de Montaje y Postventa). Pedíselo a dirección en el portal.</div>'; return; }
     const puedeEditar = verHist && PERM.editar.has('costos'), verLiq = verHist && PERM.ver.has('liquidacion');
@@ -55,7 +55,16 @@
         try { est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento'); } catch (e) { est.empleados = []; }   // nombres en los pedidos
         if (!verHist) { pintarTabs(); pintar(); return; }
         est.bonos = await traerTodo(sb, 'rrhh_bonos', '*');
-        est.personas = await traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe');
+        try { est.personas = await traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe,concepto'); est.hayConcepto = true; }
+        catch (e) { est.personas = await traerTodo(sb, 'rrhh_bonos_persona', 'num_bono,legajo,importe'); est.hayConcepto = false; }      // sin rrhh_85: no hay columna «concepto»
+        est.filasPed = [];
+        if (verPed) {                                              // los pedidos se muestran junto al histórico (solo lectura: no suman a ningún costo)
+          try {
+            const pedidos = await traerTodo(sb, 'rrhh_bono_pedidos', 'id,tipo,proyecto,desde,hasta,estado,conformidad_nro'), lineas = await traerTodo(sb, 'rrhh_bono_pedido_lineas', 'id,pedido_id');
+            let importes = null; try { importes = await traerTodo(sb, 'rrhh_bono_pedido_importes', 'linea_id,importe'); } catch (e) { importes = null; }
+            est.filasPed = Bonos.filasPedidos(pedidos, lineas, importes);
+          } catch (e) { est.filasPed = []; }
+        }
         est.bonosMes = []; try { est.bonosMes = await traerTodo(sb, 'rrhh_bonos_mes', 'num_bono,mes,monto'); } catch (e) { /* sin rrhh_21: cada bono va en el último mes de su período */ }
         est.empleados = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,departamento');
         if (verLiq) {
@@ -104,14 +113,14 @@
       if (est.vista === 'bono') {
         const tot = new Map(), cant = new Map();
         for (const p of est.personas) { tot.set(p.num_bono, (tot.get(p.num_bono) || 0) + Math.round(p.importe * 100)); cant.set(p.num_bono, (cant.get(p.num_bono) || 0) + 1); }
-        const filas = est.bonos.map(b => ({ ...b, personas: cant.get(b.num_bono) || 0, total: (tot.get(b.num_bono) || 0) / 100 }));
+        const filas = est.bonos.map(b => ({ ...b, personas: cant.get(b.num_bono) || 0, total: (tot.get(b.num_bono) || 0) / 100, estadoTxt: 'Pagado', origen: 'historico' })).concat(est.filasPed || []);
         armar('bonos-bono', [
-          colNum('num_bono', 'N°', { cls: 'izq', texto: f => String(f.num_bono) }), colTxt('nombre', 'Bono', { sticky: true }), colTxt('proyecto', 'Proyecto'),
-          colTxt('tipo', 'Tipo', { min: 120, texto: f => tipoTxt(f.tipo), html: f => (puedeEditar ? '<select data-tipo="' + f.num_bono + '" style="width:100%;box-sizing:border-box">' + ['montaje', 'posventa', 'produccion'].map(k => '<option value="' + k + '"' + ((f.tipo === k || (k === 'montaje' && f.tipo === 'sin_discriminar')) ? ' selected' : '') + '>' + esc(Bonos.TIPOS[k]) + '</option>').join('') + '</select>' : esc(tipoTxt(f.tipo))) }), colTxt('etiqueta_periodo', 'Período', { texto: f => f.etiqueta_periodo || '—' }),
+          colNum('num_bono', 'N°', { cls: 'izq', texto: f => (f.num_bono == null ? '' : String(f.num_bono)), valor: f => (f.num_bono == null ? 1e9 : f.num_bono) }), colTxt('nombre', 'Bono', { sticky: true }), colTxt('proyecto', 'Proyecto'), colTxt('estadoTxt', 'Estado', { min: 90 }), colTxt('pagadoPor', 'Pagado por', { min: 100, texto: f => (f.origen === 'pedido' ? '—' : f.pagado_fuera_tango ? 'Fuera de Tango' : 'Tango') }),
+          colTxt('tipo', 'Tipo', { min: 120, texto: f => tipoTxt(f.tipo), html: f => (puedeEditar && f.num_bono != null ? '<select data-tipo="' + f.num_bono + '" style="width:100%;box-sizing:border-box">' + ['montaje', 'posventa', 'produccion'].map(k => '<option value="' + k + '"' + ((f.tipo === k || (k === 'montaje' && f.tipo === 'sin_discriminar')) ? ' selected' : '') + '>' + esc(Bonos.TIPOS[k]) + '</option>').join('') + '</select>' : esc(tipoTxt(f.tipo))) }), colTxt('etiqueta_periodo', 'Período', { texto: f => f.etiqueta_periodo || '—' }),
           colNum('personas', 'Personas'), colNum('total', 'Total personas'), colNum('monto', 'Monto planilla'), colNum('caja', 'Caja pagada'),
-        ], { pie: rows => ['', 'TOTAL · ' + rows.length + ' bonos', '', '', '', '', num(rows.reduce((s, f) => s + f.total, 0)), num(rows.reduce((s, f) => s + (f.monto || 0), 0)), num(rows.reduce((s, f) => s + (f.caja || 0), 0))] });
+        ], { pie: rows => { const h = rows.filter(f => f.origen !== 'pedido'); return ['', 'TOTAL · ' + h.length + ' bonos pagados' + (rows.length > h.length ? ' (+ ' + (rows.length - h.length) + ' pedidos)' : ''), '', '', '', '', '', '', num(h.reduce((s, f) => s + f.total, 0)), num(h.reduce((s, f) => s + (f.monto || 0), 0)), num(h.reduce((s, f) => s + (f.caja || 0), 0))]; } });
         grid.render(filas);
-        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». Lo que no se pudo clasificar figura como Montaje: el tipo de cada bono se cambia desde el desplegable de la columna «Tipo».';
+        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». Lo que no se pudo clasificar figura como Montaje: el tipo de cada bono se cambia desde el desplegable de la columna «Tipo». «Fuera de Tango» = se liquidó y pagó aparte de Tango (no está en las conciliaciones mensuales). Los renglones «pedido» son los de Montaje y Postventa: se muestran acá para verlo todo junto, pero todavía no suman al costo ni a lo cobrado por persona.';
         avisosTipo();
       } else if (est.vista === 'proyecto') {
         const filas = Bonos.resumenProyectos(est.bonos, est.personas);
@@ -123,8 +132,8 @@
         grid.render(filas);
         $('bn-nota').textContent = 'Los bonos de un mismo proyecto se suman (p. ej. «COMARCA RESTO - 1», «- 2»…). «Personas» cuenta personas distintas.';
       } else if (est.vista === 'persona') {
-        const det = new Map(Bonos.detallePersonas(est.bonos, est.personas, est.empleados).map(r => [r.num_bono + '|' + r.legajo, r]));
-        const filas = root.RRHHIngresos.repartirPorMes(est.bonos, est.personas, est.bonosMes).map(x => Object.assign({}, det.get(x.num_bono + '|' + x.legajo), { mes: x.mes, importe: x.importe }));   // una fila por persona, bono y mes de pago
+        const det = new Map(Bonos.detallePersonas(est.bonos, est.personas, est.empleados).map(r => [r.num_bono + '|' + r.legajo, r])), conc = new Map(est.personas.map(p => [p.num_bono + '|' + p.legajo, p.concepto]));
+        const filas = root.RRHHIngresos.repartirPorMes(est.bonos, est.personas, est.bonosMes).map(x => Object.assign({}, det.get(x.num_bono + '|' + x.legajo), { mes: x.mes, importe: x.importe, concepto: conc.get(x.num_bono + '|' + x.legajo) == null ? '' : conc.get(x.num_bono + '|' + x.legajo) }));   // una fila por persona, bono y mes de pago
         armar('bonos-persona-v2', [
           colNum('legajo', 'Legajo', { cls: 'izq', sticky: true, min: 70, texto: f => String(f.legajo) }),
           colTxt('nombre', 'Empleado', { sticky: true, min: 200, texto: f => f.nombre || '(sin padrón)', valor: f => f.nombre || '(sin padrón)' }),
@@ -132,7 +141,8 @@
           colTxt('bono', 'Bono'), colTxt('proyecto', 'Proyecto'), colTxt('tipo', 'Tipo', { texto: f => tipoTxt(f.tipo) }), colTxt('etiqueta', 'Período'),
           colTxt('mes', 'Mes de pago', { texto: f => (f.mes ? nombreMes(f.mes) : '—'), valor: f => f.mes || '' }),
           colNum('importe', 'Importe'),
-        ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0))] });
+          colTxt('concepto', 'Concepto\nTango', { min: 84, texto: f => String(f.concepto == null ? '' : f.concepto), html: f => (puedeEditar && est.hayConcepto ? '<input type="text" inputmode="numeric" data-conc="' + f.num_bono + '|' + f.legajo + '" value="' + esc(String(f.concepto == null ? '' : f.concepto)) + '" style="width:70px" aria-label="Concepto de Tango pagado">' : esc(String(f.concepto == null ? '' : f.concepto))) }),
+        ], { pie: rows => ['', 'TOTAL · ' + new Set(rows.map(r => r.legajo)).size + ' personas', '', '', '', '', '', '', num(rows.reduce((s, f) => s + f.importe, 0)), ''] });
         grid.render(filas);
         $('bn-nota').textContent = 'Una fila por persona, bono y mes de pago: es el mes contable de «Resumen bonos», el mismo en que figura cobrado en «Ingresos por persona» y «Costo por mes». Los nombres y departamentos salen del padrón: si una persona figura «(sin padrón)», falta cargarla.';
       } else {
@@ -198,6 +208,15 @@
       await cargar();
     }
 
+    $('bn-tabla').addEventListener('change', async ev => {   // concepto de Tango pagado por persona y bono (se guarda al salir del campo)
+      const c = ev.target; if (!c.dataset || !c.dataset.conc || !puedeEditar) return;
+      const [nb, lg] = c.dataset.conc.split('|').map(Number), txt = c.value.trim();
+      if (txt !== '' && !/^\d{1,6}$/.test(txt)) { avisosTipo('<div class="est mal">El concepto tiene que ser un número de Tango (por ejemplo 55015).</div>'); return; }
+      const { error } = await sb.from('rrhh_bonos_persona').update({ concepto: txt === '' ? null : Number(txt) }).eq('num_bono', nb).eq('legajo', lg);
+      if (error) { avisosTipo('<div class="est mal">No pude guardar el concepto: ' + esc(error.message) + '. ¿Corriste sql/rrhh_85_bonos_pagado_fuera_tango.sql?</div>'); return; }
+      est.personas.forEach(p => { if (p.num_bono === nb && p.legajo === lg) p.concepto = txt === '' ? null : Number(txt); });
+      avisosTipo('<div class="est ok">Concepto guardado (bono ' + nb + ', legajo ' + lg + ').</div>');
+    });
     $('bn-tabla').addEventListener('change', async ev => {   // cambio del tipo de un bono desde el desplegable
       const t = ev.target; if (!t.dataset || !t.dataset.tipo || !puedeEditar) return; const n = Number(t.dataset.tipo), b = est.bonos.find(x => x.num_bono === n); if (!b) return;
       const { error } = await sb.from('rrhh_bonos').update({ tipo: t.value }).eq('num_bono', n);
