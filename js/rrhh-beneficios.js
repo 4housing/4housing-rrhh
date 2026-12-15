@@ -85,5 +85,14 @@
         importe: b.modo === 'individual' ? r2(num(f.importes[b.id])) : null, bonificado: b.modo === 'uniforme' ? !!f.bonif[b.id] : false })))
     };
   }
-  return { SAC_PCT, mesBase, aporte, impactoDe, importeSugerido, armar, totalesDe, paraGuardar };
+  /** Beneficios por grupo ('mens' | 'ope'): deja solo lo del grupo. valores: filas de rrhh_beneficio_mes (con .grupo; sin grupo = 'mens'); usos: filas de rrhh_beneficio_uso;
+   *  gr: Map legajo → 'Operario'|'Mensualizado'. Los adelantos de copar NO existen para operarios (son neutros: se anotan en Préstamos, no acá). → { valores, usos, beneficios } */
+  const esAdelanto = b => /^adelantos? de copar/i.test(String((b && b.nombre) || '').trim());
+  function porGrupo(o) {
+    const g = o.grupo === 'ope' ? 'ope' : 'mens', nombre = g === 'ope' ? 'Operario' : 'Mensualizado';
+    const del = l => (o.gr && o.gr.get(Number(l))) === nombre;
+    return { valores: (o.valores || []).filter(v => (v.grupo || 'mens') === g), usos: (o.usos || []).filter(u => del(u.legajo)),
+      beneficios: (o.beneficios || []).filter(b => g !== 'ope' || !esAdelanto(b)), legajos: [...(o.gr || new Map()).entries()].filter(([, x]) => x === nombre).map(([l]) => Number(l)) };
+  }
+  return { SAC_PCT, porGrupo, esAdelanto, mesBase, aporte, impactoDe, importeSugerido, armar, totalesDe, paraGuardar };
 });

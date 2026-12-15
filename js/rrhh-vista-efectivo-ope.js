@@ -58,7 +58,7 @@
         est.emp = (await traerTodo(sb, 'rrhh_empleados', '*', ['legajo'])).map(e => ({ ...e, categoria: e.categoria_escala || e.categoria_recibo || '', jornalizado: e.tipo_pago === 'jornalizado' }));
         est.esc = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,valor_hora', ['grupo', 'categoria', 'periodo'], { grupo: 'operario' });
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
-        est.ben = { beneficios: await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']), valores: await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor', ['periodo', 'beneficio_id']),
+        est.ben = { beneficios: await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']), valores: (await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor,grupo', ['periodo', 'beneficio_id'])).filter(v => v.grupo === 'ope'),
           usos: await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado', ['periodo', 'beneficio_id', 'legajo']) };
         est.pagosBono = null;
         if (Be) { try { est.pagosBono = Be.pagos({ bonos: await traerTodo(sb, 'rrhh_bono_extra', 'id,nombre,activo', ['id']), hitos: await traerTodo(sb, 'rrhh_bono_extra_hito', 'bono_id,nro,descripcion,referencia,periodo,porcentaje', ['bono_id', 'nro']),

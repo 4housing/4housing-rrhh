@@ -59,3 +59,17 @@ test('SAC (modo sac): 50% del copar del mes de quien está tildado; sin importe 
   assert.deepEqual(g.usos.map(u => [u.legajo, u.importe, u.bonificado]), [[1, null, false], [3, null, false]]);
   assert.equal(B2.SAC_PCT, 0.5);
 });
+
+// Beneficios por grupo (datos sintéticos)
+test('porGrupo: cada grupo ve y guarda lo suyo; a operarios no les aparece el adelanto de copar', () => {
+  const B = require('../js/rrhh-beneficios.js');
+  const gr = new Map([[1, 'Mensualizado'], [2, 'Operario'], [3, 'Operario']]);
+  const beneficios = [{ id: 1, nombre: 'Combo Hogar' }, { id: 2, nombre: 'Adelanto de Coparticipación' }];
+  const valores = [{ beneficio_id: 1, periodo: '2026-11', valor: 50000, grupo: 'mens' }, { beneficio_id: 1, periodo: '2026-11', valor: 50000, grupo: 'ope' }, { beneficio_id: 1, periodo: '2026-10', valor: 1 }];
+  const usos = [{ beneficio_id: 1, periodo: '2026-11', legajo: 1 }, { beneficio_id: 1, periodo: '2026-11', legajo: 2 }];
+  const m = B.porGrupo({ grupo: 'mens', valores, usos, beneficios, gr }), o = B.porGrupo({ grupo: 'ope', valores, usos, beneficios, gr });
+  assert.equal(m.valores.length, 2); assert.equal(o.valores.length, 1);                 // sin grupo = mensualizados
+  assert.deepEqual(m.usos.map(u => u.legajo), [1]); assert.deepEqual(o.usos.map(u => u.legajo), [2]);
+  assert.equal(m.beneficios.length, 2); assert.deepEqual(o.beneficios.map(b => b.id), [1]);
+  assert.deepEqual(o.legajos.sort(), [2, 3]);
+});
