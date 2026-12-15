@@ -122,8 +122,9 @@
       const falta = filas.filter(f => f.sinEscala);
       const cmp = (c, t) => (c ? '<b>' + t + ':</b> ' + (c.diferencia >= 0 ? 'queda ' : 'se pasa ') + usd(Math.abs(c.diferencia)) + ' USD (' + pct(Math.abs(c.porcentaje)) + ')' : '');
       $('bp-res').innerHTML = `<div class="card"><div class="card-b" style="font-size:13px;line-height:1.7">
-        <b>Costo total:</b> $ ${ars(r.total.total)}${r.totalUsd != null ? ' · USD ' + usd(r.totalUsd) : ' · <i>cargá el tipo de cambio para ver USD</i>'}
-        (bono $ ${ars(r.total.bono)} · sueldo $ ${ars(r.total.sueldo)} · descanso $ ${ars(r.total.descanso)} · cargas $ ${ars(r.total.ccss)})<br>
+        <b>Cobran las personas (bono):</b> $ ${ars(r.total.bono)} · es lo que se le informa a cada una, en la columna «Cobra (bono)»<br>
+        <b>Costo para la empresa:</b> $ ${ars(r.total.total)}${r.totalUsd != null ? ' · USD ' + usd(r.totalUsd) : ' · <i>cargá el tipo de cambio para ver USD</i>'}
+        (bono $ ${ars(r.total.bono)} · sueldo de los días $ ${ars(r.total.sueldo)} · descanso, 1 día cada 5, $ ${ars(r.total.descanso)} · cargas $ ${ars(r.total.ccss)})<br>
         Administrativos $ ${ars(r.porGrupo.administrativo.total)}${b.sueldo_adm === false ? ' <i>(solo bono: no se contempla su sueldo)</i>' : ''} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
         ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}${lineaAj}
         ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en «Escalas salariales» o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (Escalas salariales, paso 4).</span>' : ''}</div></div>`;
@@ -134,13 +135,14 @@
         { k: 'se', titulo: 'Días\nsem.', tipo: 'n', min: 52, texto: f => String(f.dias.semana), valor: f => f.dias.semana }, { k: 'sb', titulo: 'Sába-\ndos', tipo: 'n', min: 52, texto: f => String(f.dias.sabados), valor: f => f.dias.sabados },
         { k: 'dm', titulo: 'Do-\nmingos', tipo: 'n', min: 52, texto: f => String(f.dias.domingos), valor: f => f.dias.domingos }, { k: 'fe', titulo: 'Feria-\ndos', tipo: 'n', min: 52, texto: f => String(f.dias.feriados), valor: f => f.dias.feriados },
         { k: 'he', titulo: 'Hs\nextra', tipo: 'n', min: 52, texto: f => String(f.dias.horasExtra), valor: f => f.dias.horasExtra },
-        { k: 'bono', titulo: 'Bono', tipo: 'n', min: 70, texto: f => ars(f.bono.total), valor: f => f.bono.total }, { k: 'sue', titulo: 'Sueldo\ny desc.', tipo: 'n', min: 80, texto: f => ars(f.costo.sueldo + f.costo.descanso), valor: f => f.costo.sueldo + f.costo.descanso },
-        { k: 'car', titulo: 'Car-\ngas', tipo: 'n', min: 66, texto: f => ars(f.costo.ccss), valor: f => f.costo.ccss }, { k: 'tot', titulo: 'Total', tipo: 'n', min: 74, texto: f => ars(f.costo.total), valor: f => f.costo.total },
+        { k: 'bono', titulo: 'Cobra\n(bono)', tipo: 'n', min: 70, texto: f => ars(f.bono.total), valor: f => f.bono.total }, { k: 'sue', titulo: 'Sueldo\ndías', tipo: 'n', min: 70, texto: f => ars(f.costo.sueldo), valor: f => f.costo.sueldo },
+        { k: 'des', titulo: 'Des-\ncanso', tipo: 'n', min: 66, texto: f => ars(f.costo.descanso), valor: f => f.costo.descanso },
+        { k: 'car', titulo: 'Car-\ngas', tipo: 'n', min: 66, texto: f => ars(f.costo.ccss), valor: f => f.costo.ccss }, { k: 'tot', titulo: 'Costo\nempresa', tipo: 'n', min: 74, texto: f => ars(f.costo.total), valor: f => f.costo.total },
         { k: 'sb2', titulo: 'Sin\nbono', cls: 'izq', min: 46, texto: f => (f.sinBono ? 'Sí' : ''), html: f => '<input type="checkbox" data-sinbono="' + f.legajo + '"' + (f.sinBono ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + '>' }]);
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-pre-v1', columnas: cols, esc, compacta: true, fijo: true, filaAttrs: f => (f.sinEscala ? 'style="background:#fbf6e6"' : ''),
         pie: rows => (puedeEditar ? [''] : []).concat(['', 'TOTAL · ' + rows.length + ' pers.', '', String(rows.reduce((s, f) => s + f.dias.semana, 0)), String(rows.reduce((s, f) => s + f.dias.sabados, 0)), String(rows.reduce((s, f) => s + f.dias.domingos, 0)), String(rows.reduce((s, f) => s + f.dias.feriados, 0)), String(rows.reduce((s, f) => s + f.dias.horasExtra, 0)),
-          ars(rows.reduce((s, f) => s + f.bono.total, 0)), ars(rows.reduce((s, f) => s + f.costo.sueldo + f.costo.descanso, 0)), ars(rows.reduce((s, f) => s + f.costo.ccss, 0)), ars(rows.reduce((s, f) => s + f.costo.total, 0)), '']) });
+          ars(rows.reduce((s, f) => s + f.bono.total, 0)), ars(rows.reduce((s, f) => s + f.costo.sueldo, 0)), ars(rows.reduce((s, f) => s + f.costo.descanso, 0)), ars(rows.reduce((s, f) => s + f.costo.ccss, 0)), ars(rows.reduce((s, f) => s + f.costo.total, 0)), '']) });
       est.grid.render(filas);
     }
 
