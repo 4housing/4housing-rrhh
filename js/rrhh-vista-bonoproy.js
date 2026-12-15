@@ -68,11 +68,14 @@
     }
     /** Porcentaje de ajuste del bono (0 a 100; 100 = sin ajuste). Sin la columna (falta sql/rrhh_87) vale 100. */
     const pctAjuste = b => { const n = Number(b && b.ajuste_pct); return b && b.ajuste_pct != null && Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 100; };
-    function filasDe(b) {
+    /** Estado del precálculo. Sin las columnas de sql/rrhh_88 no hay aprobación ni cierre: todo queda como «precálculo». */
+    const hayCierre = b => !!b && 'aprobado_en' in b, estadoDe = b => (hayCierre(b) && B.ESTADOS[b.estado] ? b.estado : 'precalculo');
+    function filasDe(b, o) {
       const fer = new Set([...est.feriados, ...(b.feriados || [])]), flags = { finDeSemana: b.fin_de_semana, domingoAdicional: b.domingo_adicional }, aj = pctAjuste(b) / 100;
+      const usarReal = !(o && o.previsto) && estadoDe(b) !== 'precalculo';      // aprobado o cerrado: quien ya tiene los días reales confirmados se calcula con esos
       return est.personas.filter(p => p.bono_id === b.id).map(p => {
-        const r0 = escalaDe(p.legajo, p.llegada), e = r0 && r0.e, dias = { ...B.contarDias(p.llegada, p.salida, fer), horasExtra: Number(p.horas_extra) || 0 };
-        const f = { legajo: p.legajo, persona: est.nombres.get(p.legajo) || '(sin padrón)', llegada: p.llegada, salida: p.salida, dias, sinBono: p.sin_bono, obs: p.obs, sinEscala: !e, grupo: e ? e.grupo : 'administrativo', fuente: r0 ? r0.fuente : '', sinAdicional: !!(r0 && r0.sinAdicional) };
+        const fd = B.fechasDe(p, usarReal), r0 = escalaDe(p.legajo, fd.llegada), e = r0 && r0.e, dias = { ...B.contarDias(fd.llegada, fd.salida, fer), horasExtra: fd.horasExtra };
+        const f = { legajo: p.legajo, persona: est.nombres.get(p.legajo) || '(sin padrón)', llegada: fd.llegada, salida: fd.salida, real: fd.real, dias, sinBono: p.sin_bono, obs: p.obs, sinEscala: !e, grupo: e ? e.grupo : 'administrativo', fuente: r0 ? r0.fuente : '', sinAdicional: !!(r0 && r0.sinAdicional) };
         if (e) {
           const v = B.valores(e.grupo, e), bo = B.bonoPersona(dias, v, flags), calc = p.sin_bono ? 0 : bo.total, bo2 = { ...bo, total: calc * aj };      // el ajuste (porcentaje para entrar en el presupuesto de bono) se aplica al bono de todos
           f.bonoCalc = calc; f.bono = bo2; f.sinSueldo = e.grupo !== 'operario' && b.sueldo_adm === false; f.costo = B.costoPersona(e.grupo, dias, v, bo2, null, { sinSueldo: f.sinSueldo });
@@ -90,7 +93,8 @@
       if (est.nuevo && puedeEditar) h += `<div class="card"><div class="card-h"><h3>Nuevo precálculo</h3></div><div class="card-b"><div class="barra">
           <label>Proyecto<input id="n-proy" list="dl-proy" autocomplete="off" placeholder="Buscá IF o PL…" size="26"></label><label>Nombre (si lo dejás vacío, el del proyecto)<input id="n-nombre" placeholder="p. ej. Montaje Obra X"></label><label>Tipo<select id="n-tipo"><option value="montaje">Montaje</option><option value="posventa">Posventa</option><option value="produccion">Producción</option><option value="otro">Otro</option></select></label>
           <label>Planilla (Excel, opcional)<input type="file" id="n-file" accept=".xlsx,.xls"></label><button type="button" class="btn" id="n-ok">Crear</button> <button type="button" class="btn sec" id="n-no">Cancelar</button></div><p class="nota" style="margin:6px 0 0">Sin planilla se crea vacío y cargás las personas a mano, una por una, con sus fechas de viaje y regreso. Con planilla se leen todas juntas.</p></div></div>`;
-      if (b) h += `<div class="card"><div class="card-h"><h3>${esc(b.nombre)}</h3></div><div class="card-b"><div class="barra">
+      const eb = estadoDe(b), fch = x => { const d = x ? new Date(x) : null; return d && !isNaN(d) ? d.toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : ''; };
+      if (b) h += `<div class="card"><div class="card-h"><h3>${esc(b.nombre)}${hayCierre(b) ? ' <span class="est ' + (eb === 'precalculo' ? 'av' : 'ok') + '" style="font-size:12px;font-weight:normal;margin-left:8px">' + esc(B.ESTADOS[eb]) + (eb !== 'precalculo' && b.aprobado_en ? ' · aprobado el ' + fch(b.aprobado_en) : '') + (eb === 'cerrado' && b.cerrado_en ? ' · cerrado el ' + fch(b.cerrado_en) : '') + '</span>' : ''}</h3></div><div class="card-b"><div class="barra">
           <label>Proyecto<input id="b-proy" list="dl-proy" autocomplete="off" size="26" value="${esc(b.proyecto || '')}"></label>
           <label>T. de cambio ($/USD)<input id="b-tc" size="9" value="${b.tipo_cambio == null ? '' : String(b.tipo_cambio).replace('.', ',')}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="b-tcc" title="Promedio del dólar blue en Compras entre la primera llegada y la última salida">Tomar de Compras</button>' : ''}
           <label>Presupuesto (USD)<input id="b-pre" size="9" value="${b.presupuesto_usd == null ? '' : String(b.presupuesto_usd).replace('.', ',')}"></label>
@@ -101,12 +105,20 @@
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-dom"${b.domingo_adicional ? ' checked' : ''}> Domingo adicional</label>
           ${'sueldo_adm' in b ? `<label style="flex-direction:row;gap:5px;align-items:center" title="Tildado: el costo suma el sueldo (recibo + coparticipación), el descanso y las cargas de los administrativos. Destildado: de los administrativos se cuenta solo el bono, porque siguen trabajando igual acá o allá. Los operarios se cuentan siempre."><input type="checkbox" id="b-sadm"${b.sueldo_adm === false ? '' : ' checked'}> Contemplar sueldo de administrativos</label>` : ''}
           ${puedeEditar ? '<button type="button" class="btn" id="b-guardar">Guardar</button> <button type="button" class="btn sec" id="b-borrar">Borrar precálculo</button>' : ''}</div>
-          ${puedeEditar ? `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Persona a mano</b>
+          ${puedeEditar && eb === 'precalculo' ? `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Persona a mano</b>
             <label>Persona<select id="p-leg"><option value="">— elegir —</option>${est.empleados.filter(e => e.activo !== false).slice().sort((a, c) => String(a.nombre).localeCompare(String(c.nombre))).map(e => '<option value="' + e.legajo + '">' + esc(e.nombre + ' (' + e.legajo + ')') + '</option>').join('')}</select></label>
             <label>Viaje (llegada)<input type="date" id="p-lle"></label><label>Inicio en obra<input type="date" id="p-ini"></label><label>Fin en obra<input type="date" id="p-fin"></label><label>Regreso (salida)<input type="date" id="p-sal"></label>
             <label>Hs extra<input id="p-he" size="5" inputmode="decimal"></label><label>Observaciones<input id="p-obs" size="18" maxlength="200"></label>
             <button type="button" class="btn" id="p-ok">Agregar / actualizar</button></div>
-            <p class="nota" style="margin:6px 0 0">Los sábados, domingos y feriados se cuentan solos entre el viaje y el regreso (con los feriados cargados). Si la persona ya está en el precálculo, se actualizan sus fechas. Para corregir a alguien, tocá «Editar» en su fila.</p>` : ''}</div></div>`;
+            <p class="nota" style="margin:6px 0 0">Los sábados, domingos y feriados se cuentan solos entre el viaje y el regreso (con los feriados cargados). Si la persona ya está en el precálculo, se actualizan sus fechas. Para corregir a alguien, tocá «Editar» en su fila.</p>` : ''}
+          ${hayCierre(b) && puedeEditar ? (eb === 'precalculo' ? `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Aprobación</b><label>Nota (obligatoria si supera el presupuesto de bono)<input id="a-nota" size="40" maxlength="300"></label><button type="button" class="btn" id="a-aprobar">Aprobar</button></div><p class="nota" style="margin:6px 0 0">Al aprobar, la planificación queda fija y se habilita la carga de los días reales para el cierre.</p>`
+            : eb === 'aprobado' ? `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Cierre: días reales</b>
+              <label>Persona<select id="r-leg"><option value="">— elegir —</option>${est.personas.filter(p => p.bono_id === b.id).map(p => '<option value="' + p.legajo + '">' + esc((est.nombres.get(p.legajo) || '(sin padrón)') + ' (' + p.legajo + ')' + (p.real_llegada && p.real_salida ? ' ✓' : '')) + '</option>').join('')}</select></label>
+              <label>Viaje real<input type="date" id="r-lle"></label><label>Regreso real<input type="date" id="r-sal"></label><label>Hs extra reales<input id="r-he" size="5" inputmode="decimal"></label>
+              <button type="button" class="btn" id="r-ok">Guardar días reales</button> <button type="button" class="btn sec" id="r-copiar" title="A quienes todavía no tienen días reales les pone los previstos">Fue como estaba previsto (los que faltan)</button>
+              <button type="button" class="btn" id="r-cerrar">Cerrar montaje</button> <button type="button" class="btn sec" id="a-volver">Volver a precálculo</button></div>
+              <p class="nota" style="margin:6px 0 0">${b.aprobado_nota ? 'Nota de aprobación: ' + esc(b.aprobado_nota) + '. ' : ''}Lo confirma el supervisor, sin depender de las fichadas. A medida que cargás los días reales el bono y el costo se recalculan con ellos; para cerrar tienen que estar todos (${B.pendientesCierre(est.personas.filter(p => p.bono_id === b.id)).length} sin confirmar).</p>`
+            : `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Montaje cerrado</b><button type="button" class="btn sec" id="r-reabrir">Reabrir para corregir días</button></div>${b.aprobado_nota ? '<p class="nota" style="margin:6px 0 0">Nota de aprobación: ' + esc(b.aprobado_nota) + '.</p>' : ''}`) : ''}</div></div>`;
       if (PR) h += PR.datalist('dl-proy', PR.filtrar(est.proy.lista)) + (est.proy.error ? '<div class="est av" style="margin-top:6px">No pude leer la lista de proyectos (' + esc(est.proy.error) + '). ¿Se corrió sql/rrhh_16_proyectos_y_presentismo.sql? Mientras tanto podés escribir el proyecto a mano.</div>' : '');
       $('bp-form').innerHTML = h;
     }
@@ -126,12 +138,12 @@
         <b>Costo para la empresa:</b> $ ${ars(r.total.total)}${r.totalUsd != null ? ' · USD ' + usd(r.totalUsd) : ' · <i>cargá el tipo de cambio para ver USD</i>'}
         (bono $ ${ars(r.total.bono)} · sueldo de los días $ ${ars(r.total.sueldo)} · descanso, 1 día cada 5, $ ${ars(r.total.descanso)} · cargas $ ${ars(r.total.ccss)})<br>
         Administrativos $ ${ars(r.porGrupo.administrativo.total)}${b.sueldo_adm === false ? ' <i>(solo bono: no se contempla su sueldo)</i>' : ''} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
-        ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}${lineaAj}
+        ${(() => { if (estadoDe(b) === 'precalculo' || !filas.some(f => f.real)) return ''; const rp = B.resumen(filasDe(b, { previsto: true }), {}); return '<b>Previsto al aprobar:</b> cobraban $ ' + ars(rp.total.bono) + ' · costo $ ' + ars(rp.total.total) + ' → <b>con los días reales:</b> cobran $ ' + ars(r.total.bono) + ' · costo $ ' + ars(r.total.total) + ' (' + filas.filter(f => f.real).length + ' de ' + filas.length + ' personas confirmadas)<br>'; })()}${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}${lineaAj}
         ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en «Escalas salariales» o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (Escalas salariales, paso 4).</span>' : ''}</div></div>`;
-      const cols = (puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', min: 104, anchoMin: 104, texto: () => '', html: f => '<button type="button" class="btn-mini" data-pedit="' + f.legajo + '">Editar</button> <button type="button" class="btn-mini" data-pquitar="' + f.legajo + '" title="Quitar del precálculo">✕</button>' }] : []).concat([
+      const cols = (puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', min: 104, anchoMin: 104, texto: () => '', html: f => (estadoDe(b) === 'cerrado' ? '' : '<button type="button" class="btn-mini" data-pedit="' + f.legajo + '">' + (estadoDe(b) === 'aprobado' ? 'Días reales' : 'Editar') + '</button>' + (estadoDe(b) === 'precalculo' ? ' <button type="button" class="btn-mini" data-pquitar="' + f.legajo + '" title="Quitar del precálculo">✕</button>' : '')) }] : []).concat([
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 88, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona + ' · ' + (f.grupo === 'operario' ? 'operario' : 'administrativo') + (f.fuente ? ' · escala: ' + f.fuente : '') + (f.obs ? ' — ' + f.obs : '')) + '">' + esc(corto(f.persona)) + (f.sinEscala ? ' ⚠' : '') + '</span>', valor: f => f.persona },
-        { k: 'per', titulo: 'Período', cls: 'izq', min: 88, texto: f => dmy(f.llegada).slice(0, 5) + '-' + dmy(f.salida).slice(0, 5), valor: f => f.llegada },
+        { k: 'per', titulo: 'Período', cls: 'izq', min: 96, texto: f => dmy(f.llegada).slice(0, 5) + '-' + dmy(f.salida).slice(0, 5) + (f.real ? ' ✓' : ''), html: f => '<span title="' + (f.real ? 'Días reales confirmados en el cierre' : estadoDe(b) === 'precalculo' ? 'Fechas previstas' : 'Fechas previstas: todavía sin días reales') + '">' + esc(dmy(f.llegada).slice(0, 5) + '-' + dmy(f.salida).slice(0, 5)) + (f.real ? ' ✓' : '') + '</span>', valor: f => f.llegada },
         { k: 'se', titulo: 'Días\nsem.', tipo: 'n', min: 52, texto: f => String(f.dias.semana), valor: f => f.dias.semana }, { k: 'sb', titulo: 'Sába-\ndos', tipo: 'n', min: 52, texto: f => String(f.dias.sabados), valor: f => f.dias.sabados },
         { k: 'dm', titulo: 'Do-\nmingos', tipo: 'n', min: 52, texto: f => String(f.dias.domingos), valor: f => f.dias.domingos }, { k: 'fe', titulo: 'Feria-\ndos', tipo: 'n', min: 52, texto: f => String(f.dias.feriados), valor: f => f.dias.feriados },
         { k: 'he', titulo: 'Hs\nextra', tipo: 'n', min: 52, texto: f => String(f.dias.horasExtra), valor: f => f.dias.horasExtra },
@@ -446,6 +458,38 @@
       if (error) return msg('No pude guardar la persona: ' + error.message, 'er');
       await cargar(); msg((est.nombres.get(x.legajo) || x.legajo) + ' guardado.' + (r.aviso ? ' Aviso: ' + r.aviso : ''), r.aviso ? 'av' : 'ok');
     }
+    /* ---- aprobación y cierre ---- */
+    async function cambiarEstado(cambios, okMsg) {
+      const { error } = await sb.from('rrhh_bonoproy').update(cambios).eq('id', est.sel);
+      if (error) return msg('No pude guardar: ' + error.message + '. ¿Corriste sql/rrhh_88_bonoproy_aprobacion_cierre.sql?', 'er');
+      await cargar(); msg(okMsg, 'ok');
+    }
+    async function aprobar() {
+      const b = bonoSel(); if (!b || !puedeEditar) return;
+      const nota = $('a-nota').value.trim(), v = B.validarAprobacion(est.ajuste, nota, est.personas.filter(p => p.bono_id === b.id).length);
+      if (v.error) return msg(v.error, 'er');
+      if (!confirm('¿Aprobar «' + b.nombre + '»?' + (v.fueraDePresupuesto ? ' Supera el presupuesto de bono; queda registrada tu nota.' : '') + ' La planificación queda fija.')) return;
+      return cambiarEstado({ estado: 'aprobado', aprobado_por: est.uid || null, aprobado_en: new Date().toISOString(), aprobado_nota: nota || null }, 'Aprobado. Al volver del montaje cargá los días reales para cerrarlo.');
+    }
+    async function guardarReal() {
+      const l = Number($('r-leg').value); if (!l) return msg('Elegí la persona.', 'er');
+      const v = B.validarReal({ llegada: $('r-lle').value, salida: $('r-sal').value, horasExtra: $('r-he').value }); if (v.error) return msg(v.error, 'er');
+      const { error } = await sb.from('rrhh_bonoproy_persona').update(v).eq('bono_id', est.sel).eq('legajo', l);
+      if (error) return msg('No pude guardar los días reales: ' + error.message, 'er');
+      await cargar(); msg('Días reales de ' + (est.nombres.get(l) || l) + ' guardados.', 'ok');
+    }
+    async function copiarPrevisto() {
+      const falta = est.personas.filter(p => p.bono_id === est.sel && (!p.real_llegada || !p.real_salida)); if (!falta.length) return msg('Todas las personas ya tienen sus días reales.', 'ok');
+      if (!confirm('A ' + falta.length + ' persona(s) sin días reales se les van a poner los previstos. ¿Seguimos?')) return;
+      for (const p of falta) { const { error } = await sb.from('rrhh_bonoproy_persona').update({ real_llegada: p.llegada, real_salida: p.salida, real_horas_extra: Number(p.horas_extra) || 0 }).eq('bono_id', est.sel).eq('legajo', p.legajo); if (error) return msg('No pude guardar: ' + error.message, 'er'); }
+      await cargar(); msg('Listo: ' + falta.length + ' persona(s) con los días previstos como reales.', 'ok');
+    }
+    async function cerrar() {
+      const pend = B.pendientesCierre(est.personas.filter(p => p.bono_id === est.sel));
+      if (pend.length) return msg('Faltan los días reales de ' + pend.length + ' persona(s): ' + pend.map(l => est.nombres.get(l) || l).join(', ') + '.', 'er');
+      if (!confirm('¿Cerrar el montaje con estos días reales?')) return;
+      return cambiarEstado({ estado: 'cerrado', cerrado_por: est.uid || null, cerrado_en: new Date().toISOString() }, 'Montaje cerrado con los días reales.');
+    }
     async function guardarBono() {
       const b = bonoSel(), tc = numPlano($('b-tc').value), pre = numPlano($('b-pre').value), ter = numPlano($('b-ter').value);
       const conAj = !!$('b-aj'), preb = conAj ? numPlano($('b-preb').value) : null, aj = conAj ? numPlano($('b-aj').value) : null;
@@ -500,6 +544,10 @@
         $('e-bruto').value = e.bruto == null ? '' : e.bruto; $('e-copar').value = e.copar == null ? '' : e.copar; $('e-jornal').value = e.jornal == null ? '' : e.jornal; $('e-adic').value = e.adicional == null ? '' : e.adicional; return; }
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
       if (t.id === 'p-ok') return guardarPersona();
+      if (t.id === 'a-aprobar') return aprobar(); if (t.id === 'r-ok') return guardarReal(); if (t.id === 'r-copiar') return copiarPrevisto(); if (t.id === 'r-cerrar') return cerrar();
+      if (t.id === 'a-volver') { if (!confirm('¿Volver a precálculo? Se puede corregir la planificación y hay que aprobar de nuevo. Los días reales ya cargados no se borran.')) return; return cambiarEstado({ estado: 'precalculo' }, 'Volvió a precálculo.'); }
+      if (t.id === 'r-reabrir') { if (!confirm('¿Reabrir el montaje para corregir los días reales?')) return; return cambiarEstado({ estado: 'aprobado', cerrado_por: null, cerrado_en: null }, 'Reabierto: corregí los días reales y volvé a cerrarlo.'); }
+      if (t.dataset.pedit && $('r-leg')) { const p = est.personas.find(x => x.bono_id === est.sel && x.legajo === Number(t.dataset.pedit)); if (!p) return; $('r-leg').value = String(p.legajo); $('r-lle').value = String(p.real_llegada || p.llegada || '').slice(0, 10); $('r-sal').value = String(p.real_salida || p.salida || '').slice(0, 10); $('r-he').value = String(p.real_horas_extra != null ? p.real_horas_extra : (p.horas_extra || '')).replace('.', ','); $('r-leg').scrollIntoView({ block: 'center' }); return msg('Confirmá o corregí los días reales de ' + (est.nombres.get(p.legajo) || p.legajo) + ' y apretá «Guardar días reales».'); }
       if (t.dataset.pedit) { const p = est.personas.find(x => x.bono_id === est.sel && x.legajo === Number(t.dataset.pedit)); if (!p || !$('p-leg')) return; $('p-leg').value = String(p.legajo); $('p-lle').value = String(p.llegada || '').slice(0, 10); $('p-ini').value = String(p.inicio || '').slice(0, 10); $('p-fin').value = String(p.fin || '').slice(0, 10); $('p-sal').value = String(p.salida || '').slice(0, 10); $('p-he').value = p.horas_extra == null ? '' : String(p.horas_extra).replace('.', ','); $('p-obs').value = p.obs || ''; $('p-leg').scrollIntoView({ block: 'center' }); return msg('Corregí los datos de ' + (est.nombres.get(p.legajo) || p.legajo) + ' y apretá «Agregar / actualizar».'); }
       if (t.dataset.pquitar) { const l = Number(t.dataset.pquitar); if (!puedeEditar || !confirm('¿Quitar a ' + (est.nombres.get(l) || l) + ' de este precálculo?')) return; const { error } = await sb.from('rrhh_bonoproy_persona').delete().eq('bono_id', est.sel).eq('legajo', l); if (error) return msg('No pude quitar: ' + error.message, 'er'); await cargar(); return msg('Quitado.', 'ok'); }
       if (t.id === 'b-ajmax') { if (!est.ajuste) return msg('Para calcular el máximo cargá y guardá primero el presupuesto de bono (USD) y el tipo de cambio.', 'er'); $('b-aj').value = String(est.ajuste.pctMaximo).replace('.', ','); return msg('Ajuste propuesto: ' + String(est.ajuste.pctMaximo).replace('.', ',') + ' %. Apretá «Guardar» para aplicarlo.', 'av'); }

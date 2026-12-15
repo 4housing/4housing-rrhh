@@ -97,5 +97,32 @@
     const pctMaximo = calc > 0 ? Math.min(100, Math.floor(presupuestoPesos / calc * 1000 + 1e-9) / 10) : 100;
     return { presupuestoPesos, bonoCalculado: calc, bonoAjustado, diferencia: dif, diferenciaUsd: dif / tc, entra: dif >= -0.005, pctMaximo };
   }
-  return { PARAMS, PESOS_EVAL, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar, ajustePresupuesto };
+  /* ---- aprobación y cierre ----
+     Estados del precálculo: 'precalculo' (se arma y se evalúa) → 'aprobado' (se van al montaje; la planificación queda fija) → 'cerrado' (al volver, con los días reales confirmados). */
+  const ESTADOS = { precalculo: 'Precálculo', aprobado: 'Aprobado', cerrado: 'Cerrado' };
+  /** ¿Se puede aprobar? ajuste: salida de ajustePresupuesto (o null si no hay presupuesto de bono cargado) · nota: texto. Fuera de presupuesto exige una nota. → { error } | { ok:true, fueraDePresupuesto } */
+  function validarAprobacion(ajuste, nota, personas) {
+    if (!(personas > 0)) return { error: 'No hay personas cargadas: no hay nada para aprobar.' };
+    const fuera = !!(ajuste && !ajuste.entra);
+    if (fuera && !String(nota || '').trim()) return { error: 'El bono supera el presupuesto de bono: para aprobarlo igual hay que escribir una nota con el motivo (o aplicar el ajuste de porcentaje).' };
+    return { ok: true, fueraDePresupuesto: fuera };
+  }
+  /** Fechas con las que se calcula una persona: las reales (cierre) si están completas y se piden; si no, las previstas. p: fila de rrhh_bonoproy_persona. */
+  function fechasDe(p, usarReal) {
+    const real = !!(usarReal && p.real_llegada && p.real_salida);
+    return real ? { llegada: String(p.real_llegada).slice(0, 10), salida: String(p.real_salida).slice(0, 10), horasExtra: N(p.real_horas_extra), real: true }
+                : { llegada: String(p.llegada).slice(0, 10), salida: String(p.salida).slice(0, 10), horasExtra: N(p.horas_extra), real: false };
+  }
+  /** Legajos a los que todavía les falta confirmar las fechas reales (sin eso no se puede cerrar). */
+  function pendientesCierre(personas) { return (personas || []).filter(p => !p.real_llegada || !p.real_salida).map(p => p.legajo); }
+  /** Valida las fechas reales de una persona ('AAAA-MM-DD'). → { error } | { real_llegada, real_salida, real_horas_extra } */
+  function validarReal(x) {
+    const iso = v => (/^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null), a = iso(x && x.llegada), b = iso(x && x.salida);
+    if (!a || !b) return { error: 'Faltan la fecha real de viaje o la de regreso.' };
+    if (b < a) return { error: 'El regreso real es anterior al viaje real.' };
+    const he = x.horasExtra == null || String(x.horasExtra).trim() === '' ? 0 : Number(String(x.horasExtra).replace(',', '.'));
+    if (!(he >= 0)) return { error: 'Las horas extra reales no son un número.' };
+    return { real_llegada: a, real_salida: b, real_horas_extra: he };
+  }
+  return { PARAMS, PESOS_EVAL, ESTADOS, valores, contarDias, bonoPersona, costoPersona, resumen, evaluar, ajustePresupuesto, validarAprobacion, fechasDe, pendientesCierre, validarReal };
 });
