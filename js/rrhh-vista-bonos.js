@@ -113,14 +113,18 @@
       if (est.vista === 'bono') {
         const tot = new Map(), cant = new Map();
         for (const p of est.personas) { tot.set(p.num_bono, (tot.get(p.num_bono) || 0) + Math.round(p.importe * 100)); cant.set(p.num_bono, (cant.get(p.num_bono) || 0) + 1); }
-        const filas = est.bonos.map(b => ({ ...b, personas: cant.get(b.num_bono) || 0, total: (tot.get(b.num_bono) || 0) / 100, estadoTxt: 'Pagado', origen: 'historico' })).concat(est.filasPed || []);
+        const hayMarca = est.bonos.some(b => 'pagado_fuera_tango' in b), hayNota = est.bonos.some(b => 'caja_nota' in b);      // sin rrhh_85 / rrhh_86 esas columnas no existen
+        const filas = est.bonos.map(b => { const total = (tot.get(b.num_bono) || 0) / 100; return { ...b, personas: cant.get(b.num_bono) || 0, total, difCaja: b.caja == null ? null : Math.round((total - Number(b.caja)) * 100) / 100, estadoTxt: 'Pagado', origenBase: b.origen, origen: 'historico' }; }).concat(est.filasPed || []);
         armar('bonos-bono', [
-          colNum('num_bono', 'N°', { cls: 'izq', texto: f => (f.num_bono == null ? '' : String(f.num_bono)), valor: f => (f.num_bono == null ? 1e9 : f.num_bono) }), colTxt('nombre', 'Bono', { sticky: true }), colTxt('proyecto', 'Proyecto'), colTxt('estadoTxt', 'Estado', { min: 90 }), colTxt('pagadoPor', 'Pagado por', { min: 100, texto: f => (f.origen === 'pedido' ? '—' : f.pagado_fuera_tango ? 'Fuera de Tango' : 'Tango') }),
+          colNum('num_bono', 'N°', { cls: 'izq', texto: f => (f.num_bono == null ? '' : String(f.num_bono)), valor: f => (f.num_bono == null ? 1e9 : f.num_bono) }), colTxt('nombre', 'Bono', { sticky: true }), colTxt('proyecto', 'Proyecto'), colTxt('estadoTxt', 'Estado', { min: 90 }), colTxt('pagadoPor', 'Pagado por', { min: 124, texto: f => (f.origen === 'pedido' ? '—' : f.pagado_fuera_tango ? 'Fuera de Tango' : 'Tango'), html: f => (f.origen === 'pedido' ? '—' : puedeEditar && hayMarca ? '<select data-pft="' + f.num_bono + '" style="width:100%;box-sizing:border-box"><option value="1"' + (f.pagado_fuera_tango ? ' selected' : '') + '>Fuera de Tango</option><option value="0"' + (f.pagado_fuera_tango ? '' : ' selected') + '>Tango</option></select>' : esc(f.pagado_fuera_tango ? 'Fuera de Tango' : 'Tango')) }),
           colTxt('tipo', 'Tipo', { min: 120, texto: f => tipoTxt(f.tipo), html: f => (puedeEditar && f.num_bono != null ? '<select data-tipo="' + f.num_bono + '" style="width:100%;box-sizing:border-box">' + ['montaje', 'posventa', 'produccion'].map(k => '<option value="' + k + '"' + ((f.tipo === k || (k === 'montaje' && f.tipo === 'sin_discriminar')) ? ' selected' : '') + '>' + esc(Bonos.TIPOS[k]) + '</option>').join('') + '</select>' : esc(tipoTxt(f.tipo))) }), colTxt('etiqueta_periodo', 'Período', { texto: f => f.etiqueta_periodo || '—' }),
-          colNum('personas', 'Personas'), colNum('total', 'Total personas'), colNum('monto', 'Monto planilla'), colNum('caja', 'Caja pagada'),
-        ], { pie: rows => { const h = rows.filter(f => f.origen !== 'pedido'); return ['', 'TOTAL · ' + h.length + ' bonos pagados' + (rows.length > h.length ? ' (+ ' + (rows.length - h.length) + ' pedidos)' : ''), '', '', '', '', '', '', num(h.reduce((s, f) => s + f.total, 0)), num(h.reduce((s, f) => s + (f.monto || 0), 0)), num(h.reduce((s, f) => s + (f.caja || 0), 0))]; } });
+          colNum('personas', 'Personas'), colNum('total', 'Total personas'), colNum('monto', 'Monto planilla'),
+          colNum('caja', 'Caja pagada', { min: 118, html: f => (f.origen !== 'pedido' && puedeEditar ? '<input type="text" inputmode="decimal" data-caja="' + f.num_bono + '" value="' + esc(f.caja == null ? '' : Number(f.caja).toLocaleString('es-AR', { maximumFractionDigits: 2 })) + '" style="width:104px;text-align:right" aria-label="Caja pagada del bono ' + f.num_bono + '">' : esc(num(f.caja))) }),
+          colNum('difCaja', 'Dif. con\ncaja', { texto: f => (f.difCaja == null ? '—' : num(f.difCaja)), valor: f => f.difCaja || 0 }),
+        ].concat(hayNota ? [colTxt('caja_nota', 'Nota de caja', { min: 200, texto: f => f.caja_nota || '', html: f => (f.origen !== 'pedido' && puedeEditar ? '<input type="text" data-cajanota="' + f.num_bono + '" value="' + esc(f.caja_nota || '') + '" maxlength="300" style="width:100%;box-sizing:border-box" aria-label="Nota de caja del bono ' + f.num_bono + '">' : esc(f.caja_nota || '')) })] : []),
+        { pie: rows => { const h = rows.filter(f => f.origen !== 'pedido'); return ['', 'TOTAL · ' + h.length + ' bonos pagados' + (rows.length > h.length ? ' (+ ' + (rows.length - h.length) + ' pedidos)' : ''), '', '', '', '', '', '', num(h.reduce((s, f) => s + f.total, 0)), num(h.reduce((s, f) => s + (f.monto || 0), 0)), num(h.reduce((s, f) => s + (f.caja || 0), 0)), num(h.reduce((s, f) => s + (f.difCaja || 0), 0))].concat(hayNota ? [''] : []); } });
         grid.render(filas);
-        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». Lo que no se pudo clasificar figura como Montaje: el tipo de cada bono se cambia desde el desplegable de la columna «Tipo». «Fuera de Tango» = se liquidó y pagó aparte de Tango (no está en las conciliaciones mensuales). Los renglones «pedido» son los de Montaje y Postventa: se muestran acá para verlo todo junto, pero todavía no suman al costo ni a lo cobrado por persona.';
+        $('bn-nota').textContent = 'Un renglón por bono. «Total personas» es la suma de lo asignado a cada persona; tiene que coincidir con el «Monto planilla». Lo que no se pudo clasificar figura como Montaje: el tipo de cada bono se cambia desde el desplegable de la columna «Tipo». «Fuera de Tango» = se liquidó y pagó aparte de Tango (no está en las conciliaciones mensuales); se cambia desde el desplegable. «Caja pagada» es lo que salió de la caja: se puede corregir a mano (se guarda al salir del campo) y «Dif. con caja» = total personas − caja; en «Nota de caja» anotá el porqué (p. ej. pagos en dos etapas, o una parte liquidada por Tango). Los renglones «pedido» son los de Montaje y Postventa: se muestran acá para verlo todo junto, pero todavía no suman al costo ni a lo cobrado por persona.';
         avisosTipo();
       } else if (est.vista === 'proyecto') {
         const filas = Bonos.resumenProyectos(est.bonos, est.personas);
@@ -208,6 +212,23 @@
       await cargar();
     }
 
+    $('bn-tabla').addEventListener('change', async ev => {   // «Pagado por», caja pagada y nota de caja de un bono (se guardan al cambiar / salir del campo)
+      const t = ev.target, d = t.dataset || {}; if (!puedeEditar || (d.pft == null && d.caja == null && d.cajanota == null)) return;
+      const n = Number(d.pft != null ? d.pft : d.caja != null ? d.caja : d.cajanota), b = est.bonos.find(x => x.num_bono === n); if (!b) return;
+      let cambio;
+      if (d.pft != null) cambio = { pagado_fuera_tango: t.value === '1' };
+      else if (d.cajanota != null) cambio = { caja_nota: t.value.trim() || null };
+      else {
+        const txt = t.value.trim(), v = txt === '' ? null : Number(txt.replace(/\./g, '').replace(',', '.'));
+        if (v !== null && !Number.isFinite(v)) { avisosTipo('<div class="est mal">La caja pagada tiene que ser un importe (por ejemplo 6.182.000).</div>'); return; }
+        cambio = { caja: v };
+      }
+      const { error } = await sb.from('rrhh_bonos').update(cambio).eq('num_bono', n);
+      if (error) { avisosTipo('<div class="est mal">No pude guardar el bono ' + n + ': ' + esc(error.message) + '. Si dice que falta una columna, corré sql/rrhh_85 y sql/rrhh_86.</div>'); return; }
+      Object.assign(b, cambio);
+      if (d.pft == null) pintar();                                // recalcula la diferencia y el total
+      avisosTipo('<div class="est ok">Bono ' + n + ' guardado.</div>');
+    });
     $('bn-tabla').addEventListener('change', async ev => {   // concepto de Tango pagado por persona y bono (se guarda al salir del campo)
       const c = ev.target; if (!c.dataset || !c.dataset.conc || !puedeEditar) return;
       const [nb, lg] = c.dataset.conc.split('|').map(Number), txt = c.value.trim();
