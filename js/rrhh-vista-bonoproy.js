@@ -84,10 +84,10 @@
       const b = bonoSel();
       const opts = est.bonos.map(x => '<option value="' + x.id + '"' + (x.id === est.sel ? ' selected' : '') + '>' + esc(x.nombre) + '</option>').join('');
       let h = `<div class="barra"><label>Precálculo<select id="bp-sel"><option value="">— elegir —</option>${opts}</select></label>`
-        + (puedeEditar ? ' <button type="button" class="btn sec" id="bp-nuevo">Nuevo desde la planilla de producción</button> <a href="#" id="bp-modelo" class="btn-mini">Descargar modelo vacío</a>' : '') + '</div>';
+        + (puedeEditar ? ' <button type="button" class="btn sec" id="bp-nuevo">Nuevo precálculo (a mano o con Excel)</button> <a href="#" id="bp-modelo" class="btn-mini">Descargar modelo vacío</a>' : '') + '</div>';
       if (est.nuevo && puedeEditar) h += `<div class="card"><div class="card-h"><h3>Nuevo precálculo</h3></div><div class="card-b"><div class="barra">
           <label>Proyecto<input id="n-proy" list="dl-proy" autocomplete="off" placeholder="Buscá IF o PL…" size="26"></label><label>Nombre (si lo dejás vacío, el del proyecto)<input id="n-nombre" placeholder="p. ej. Montaje Obra X"></label><label>Tipo<select id="n-tipo"><option value="montaje">Montaje</option><option value="posventa">Posventa</option><option value="produccion">Producción</option><option value="otro">Otro</option></select></label>
-          <label>Planilla (Excel)<input type="file" id="n-file" accept=".xlsx,.xls"></label><button type="button" class="btn" id="n-ok">Leer y guardar</button> <button type="button" class="btn sec" id="n-no">Cancelar</button></div></div></div>`;
+          <label>Planilla (Excel, opcional)<input type="file" id="n-file" accept=".xlsx,.xls"></label><button type="button" class="btn" id="n-ok">Crear</button> <button type="button" class="btn sec" id="n-no">Cancelar</button></div><p class="nota" style="margin:6px 0 0">Sin planilla se crea vacío y cargás las personas a mano, una por una, con sus fechas de viaje y regreso. Con planilla se leen todas juntas.</p></div></div>`;
       if (b) h += `<div class="card"><div class="card-h"><h3>${esc(b.nombre)}</h3></div><div class="card-b"><div class="barra">
           <label>Proyecto<input id="b-proy" list="dl-proy" autocomplete="off" size="26" value="${esc(b.proyecto || '')}"></label>
           <label>T. de cambio ($/USD)<input id="b-tc" size="9" value="${b.tipo_cambio == null ? '' : String(b.tipo_cambio).replace('.', ',')}"></label>${puedeEditar ? '<button type="button" class="btn-mini" id="b-tcc" title="Promedio del dólar blue en Compras entre la primera llegada y la última salida">Tomar de Compras</button>' : ''}
@@ -95,14 +95,20 @@
           <label>Tercerizado (USD)<input id="b-ter" size="9" value="${b.tercerizado_usd == null ? '' : String(b.tercerizado_usd).replace('.', ',')}"></label>
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-fds"${b.fin_de_semana ? ' checked' : ''}> Fin de semana (domingo como sábado)</label>
           <label style="flex-direction:row;gap:5px;align-items:center"><input type="checkbox" id="b-dom"${b.domingo_adicional ? ' checked' : ''}> Domingo adicional</label>
-          ${puedeEditar ? '<button type="button" class="btn" id="b-guardar">Guardar</button> <button type="button" class="btn sec" id="b-borrar">Borrar precálculo</button>' : ''}</div></div></div>`;
+          ${puedeEditar ? '<button type="button" class="btn" id="b-guardar">Guardar</button> <button type="button" class="btn sec" id="b-borrar">Borrar precálculo</button>' : ''}</div>
+          ${puedeEditar ? `<div class="barra" style="margin-top:10px;border-top:1px solid #e3e0d6;padding-top:10px"><b style="align-self:center">Persona a mano</b>
+            <label>Persona<select id="p-leg"><option value="">— elegir —</option>${est.empleados.filter(e => e.activo !== false).slice().sort((a, c) => String(a.nombre).localeCompare(String(c.nombre))).map(e => '<option value="' + e.legajo + '">' + esc(e.nombre + ' (' + e.legajo + ')') + '</option>').join('')}</select></label>
+            <label>Viaje (llegada)<input type="date" id="p-lle"></label><label>Inicio en obra<input type="date" id="p-ini"></label><label>Fin en obra<input type="date" id="p-fin"></label><label>Regreso (salida)<input type="date" id="p-sal"></label>
+            <label>Hs extra<input id="p-he" size="5" inputmode="decimal"></label><label>Observaciones<input id="p-obs" size="18" maxlength="200"></label>
+            <button type="button" class="btn" id="p-ok">Agregar / actualizar</button></div>
+            <p class="nota" style="margin:6px 0 0">Los sábados, domingos y feriados se cuentan solos entre el viaje y el regreso (con los feriados cargados). Si la persona ya está en el precálculo, se actualizan sus fechas. Para corregir a alguien, tocá «Editar» en su fila.</p>` : ''}</div></div>`;
       if (PR) h += PR.datalist('dl-proy', PR.filtrar(est.proy.lista)) + (est.proy.error ? '<div class="est av" style="margin-top:6px">No pude leer la lista de proyectos (' + esc(est.proy.error) + '). ¿Se corrió sql/rrhh_16_proyectos_y_presentismo.sql? Mientras tanto podés escribir el proyecto a mano.</div>' : '');
       $('bp-form').innerHTML = h;
     }
 
     function pintarPre() {
       pintarForm(); const b = bonoSel();
-      if (!b) { $('bp-res').innerHTML = ''; $('bp-tabla').innerHTML = '<div class="empty">Elegí un precálculo o creá uno nuevo con la planilla que manda producción.</div>'; return; }
+      if (!b) { $('bp-res').innerHTML = ''; $('bp-tabla').innerHTML = '<div class="empty">Elegí un precálculo o creá uno nuevo (a mano, o con la planilla que manda producción).</div>'; return; }
       const filas = filasDe(b), r = B.resumen(filas, { tipoCambio: b.tipo_cambio, presupuestoUsd: b.presupuesto_usd, tercerizadoUsd: b.tercerizado_usd });
       const falta = filas.filter(f => f.sinEscala);
       const cmp = (c, t) => (c ? '<b>' + t + ':</b> ' + (c.diferencia >= 0 ? 'queda ' : 'se pasa ') + usd(Math.abs(c.diferencia)) + ' USD (' + pct(Math.abs(c.porcentaje)) + ')' : '');
@@ -112,7 +118,7 @@
         Administrativos $ ${ars(r.porGrupo.administrativo.total)} · Operarios $ ${ars(r.porGrupo.operario.total)}<br>
         ${cmp(r.contraPresupuesto, 'Contra presupuesto')}${r.contraPresupuesto && r.contraTercerizado ? ' · ' : ''}${cmp(r.contraTercerizado, 'Contra tercerizado')}
         ${falta.length ? '<br><span style="color:#a15c00">⚠ ' + falta.length + ' persona(s) sin escala (cuentan como $ 0): ' + esc(falta.map(f => f.legajo).join(', ')) + '. Asignales una categoría en «Escalas salariales» o cargales una escala individual.</span>' : ''}${filas.some(f => f.sinAdicional) ? '<br><span style="color:#a15c00">⚠ ' + filas.filter(f => f.sinAdicional).length + ' operario(s) con escala por categoría: el adicional por hora se toma como 0 porque no hay adicional cargado para su categoría (Escalas salariales, paso 4).</span>' : ''}</div></div>`;
-      const cols = [
+      const cols = (puedeEditar ? [{ k: 'acc', titulo: '', cls: 'izq', min: 104, anchoMin: 104, texto: () => '', html: f => '<button type="button" class="btn-mini" data-pedit="' + f.legajo + '">Editar</button> <button type="button" class="btn-mini" data-pquitar="' + f.legajo + '" title="Quitar del precálculo">✕</button>' }] : []).concat([
         { k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 50, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 88, texto: f => corto(f.persona), html: f => '<span title="' + esc(f.legajo + ' · ' + f.persona + ' · ' + (f.grupo === 'operario' ? 'operario' : 'administrativo') + (f.fuente ? ' · escala: ' + f.fuente : '') + (f.obs ? ' — ' + f.obs : '')) + '">' + esc(corto(f.persona)) + (f.sinEscala ? ' ⚠' : '') + '</span>', valor: f => f.persona },
         { k: 'per', titulo: 'Período', cls: 'izq', min: 88, texto: f => dmy(f.llegada).slice(0, 5) + '-' + dmy(f.salida).slice(0, 5), valor: f => f.llegada },
@@ -121,11 +127,11 @@
         { k: 'he', titulo: 'Hs\nextra', tipo: 'n', min: 52, texto: f => String(f.dias.horasExtra), valor: f => f.dias.horasExtra },
         { k: 'bono', titulo: 'Bono', tipo: 'n', min: 70, texto: f => ars(f.bono.total), valor: f => f.bono.total }, { k: 'sue', titulo: 'Sueldo\ny desc.', tipo: 'n', min: 80, texto: f => ars(f.costo.sueldo + f.costo.descanso), valor: f => f.costo.sueldo + f.costo.descanso },
         { k: 'car', titulo: 'Car-\ngas', tipo: 'n', min: 66, texto: f => ars(f.costo.ccss), valor: f => f.costo.ccss }, { k: 'tot', titulo: 'Total', tipo: 'n', min: 74, texto: f => ars(f.costo.total), valor: f => f.costo.total },
-        { k: 'sb2', titulo: 'Sin\nbono', cls: 'izq', min: 46, texto: f => (f.sinBono ? 'Sí' : ''), html: f => '<input type="checkbox" data-sinbono="' + f.legajo + '"' + (f.sinBono ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + '>' }];
+        { k: 'sb2', titulo: 'Sin\nbono', cls: 'izq', min: 46, texto: f => (f.sinBono ? 'Sí' : ''), html: f => '<input type="checkbox" data-sinbono="' + f.legajo + '"' + (f.sinBono ? ' checked' : '') + (puedeEditar ? '' : ' disabled') + '>' }]);
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('bp-tabla'), id: 'bonoproy-pre-v1', columnas: cols, esc, compacta: true, fijo: true, filaAttrs: f => (f.sinEscala ? 'style="background:#fbf6e6"' : ''),
-        pie: rows => ['', 'TOTAL · ' + rows.length + ' pers.', '', String(rows.reduce((s, f) => s + f.dias.semana, 0)), String(rows.reduce((s, f) => s + f.dias.sabados, 0)), String(rows.reduce((s, f) => s + f.dias.domingos, 0)), String(rows.reduce((s, f) => s + f.dias.feriados, 0)), String(rows.reduce((s, f) => s + f.dias.horasExtra, 0)),
-          ars(rows.reduce((s, f) => s + f.bono.total, 0)), ars(rows.reduce((s, f) => s + f.costo.sueldo + f.costo.descanso, 0)), ars(rows.reduce((s, f) => s + f.costo.ccss, 0)), ars(rows.reduce((s, f) => s + f.costo.total, 0)), ''] });
+        pie: rows => (puedeEditar ? [''] : []).concat(['', 'TOTAL · ' + rows.length + ' pers.', '', String(rows.reduce((s, f) => s + f.dias.semana, 0)), String(rows.reduce((s, f) => s + f.dias.sabados, 0)), String(rows.reduce((s, f) => s + f.dias.domingos, 0)), String(rows.reduce((s, f) => s + f.dias.feriados, 0)), String(rows.reduce((s, f) => s + f.dias.horasExtra, 0)),
+          ars(rows.reduce((s, f) => s + f.bono.total, 0)), ars(rows.reduce((s, f) => s + f.costo.sueldo + f.costo.descanso, 0)), ars(rows.reduce((s, f) => s + f.costo.ccss, 0)), ars(rows.reduce((s, f) => s + f.costo.total, 0)), '']) });
       est.grid.render(filas);
     }
 
@@ -410,15 +416,24 @@
       const proyTxt = $('n-proy').value.trim(), pOk = PR && proyTxt ? PR.valido(proyTxt, est.proy.lista) : null;
       if (proyTxt && est.proy.lista.length && !pOk) return msg('Elegí el proyecto de la lista (escribí el código, por ejemplo PL0030, y elegí la opción).', 'er');
       const proyecto = pOk ? pOk.nombre : proyTxt, nombre = $('n-nombre').value.trim() || proyecto, f = $('n-file').files[0];
-      if (!nombre) return msg('Elegí el proyecto o escribí un nombre para el precálculo.', 'er'); if (!f) return msg('Elegí la planilla de producción (Excel).', 'er');
-      msg('Leyendo la planilla…');
-      let lec; try { lec = P.leer(hojaMatriz(await leerExcel(f), 'planificacion'), est.nombres); } catch (e) { return msg('No pude leer el Excel: ' + e.message, 'er'); }
+      if (!nombre) return msg('Elegí el proyecto o escribí un nombre para el precálculo.', 'er');
+      let lec = { filas: [], avisos: [], errores: [] };                // sin planilla: se crea vacío y las personas se cargan a mano
+      if (f) { msg('Leyendo la planilla…'); try { lec = P.leer(hojaMatriz(await leerExcel(f), 'planificacion'), est.nombres); } catch (e) { return msg('No pude leer el Excel: ' + e.message, 'er'); } }
       if (lec.errores.length) return msg('La planilla tiene errores, corregilos y volvé a subirla: ' + lec.errores.join(' · '), 'er');
       const { data: b, error } = await sb.from('rrhh_bonoproy').insert({ nombre, proyecto: proyecto || null, tipo: $('n-tipo').value }).select().single();
       if (error) return msg('No pude guardar: ' + error.message, 'er');
-      const { error: e2 } = await sb.from('rrhh_bonoproy_persona').insert(lec.filas.map(x => ({ bono_id: b.id, legajo: x.legajo, llegada: x.llegada, inicio: x.inicio, fin: x.fin, salida: x.salida, horas_extra: x.horasExtra, obs: x.obs || null })));
+      const { error: e2 } = !lec.filas.length ? { error: null } : await sb.from('rrhh_bonoproy_persona').insert(lec.filas.map(x => ({ bono_id: b.id, legajo: x.legajo, llegada: x.llegada, inicio: x.inicio, fin: x.fin, salida: x.salida, horas_extra: x.horasExtra, obs: x.obs || null })));
       if (e2) { await sb.from('rrhh_bonoproy').delete().eq('id', b.id); return msg('No pude guardar las personas: ' + e2.message, 'er'); }
-      est.nuevo = false; est.sel = b.id; await cargar(); msg(lec.filas.length + ' personas cargadas.' + (lec.avisos.length ? ' Avisos: ' + lec.avisos.join(' · ') : ''), lec.avisos.length ? 'av' : 'ok');
+      est.nuevo = false; est.sel = b.id; await cargar(); msg(!f ? 'Precálculo creado. Cargá las personas a mano, abajo.' : lec.filas.length + ' personas cargadas.' + (lec.avisos.length ? ' Avisos: ' + lec.avisos.join(' · ') : ''), lec.avisos.length ? 'av' : 'ok');
+    }
+    /** Agrega (o actualiza) una persona cargada a mano en el precálculo elegido. */
+    async function guardarPersona() {
+      const b = bonoSel(); if (!b || !puedeEditar) return;
+      const r = P.validarPersona({ legajo: $('p-leg').value, llegada: $('p-lle').value, inicio: $('p-ini').value, fin: $('p-fin').value, salida: $('p-sal').value, horasExtra: $('p-he').value, obs: $('p-obs').value }, est.nombres);
+      if (r.error) return msg(r.error, 'er');
+      const x = r.fila, { error } = await sb.from('rrhh_bonoproy_persona').upsert({ bono_id: b.id, legajo: x.legajo, llegada: x.llegada, inicio: x.inicio, fin: x.fin, salida: x.salida, horas_extra: x.horasExtra, obs: x.obs }, { onConflict: 'bono_id,legajo' });
+      if (error) return msg('No pude guardar la persona: ' + error.message, 'er');
+      await cargar(); msg((est.nombres.get(x.legajo) || x.legajo) + ' guardado.' + (r.aviso ? ' Aviso: ' + r.aviso : ''), r.aviso ? 'av' : 'ok');
     }
     async function guardarBono() {
       const b = bonoSel(), tc = numPlano($('b-tc').value), pre = numPlano($('b-pre').value), ter = numPlano($('b-ter').value);
@@ -471,6 +486,9 @@
       if (t.dataset.edit) { const l = Number(t.dataset.edit), e = est.escalas.get(l) || { legajo: l, grupo: (escalaCat(l, new Date().toISOString().slice(0, 7)) || { e: {} }).e.grupo || 'administrativo' }; $('e-leg').value = e.legajo; $('e-grupo').value = e.grupo; $('e-grupo').dispatchEvent(new Event('change', { bubbles: true })); $('e-leg').dispatchEvent(new Event('change', { bubbles: true })); const card = $('e-card'); if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
         $('e-bruto').value = e.bruto == null ? '' : e.bruto; $('e-copar').value = e.copar == null ? '' : e.copar; $('e-jornal').value = e.jornal == null ? '' : e.jornal; $('e-adic').value = e.adicional == null ? '' : e.adicional; return; }
       if (t.id === 'bp-nuevo') { est.nuevo = true; return pintarForm(); } if (t.id === 'n-no') { est.nuevo = false; return pintarForm(); } if (t.id === 'n-ok') return crearNuevo();
+      if (t.id === 'p-ok') return guardarPersona();
+      if (t.dataset.pedit) { const p = est.personas.find(x => x.bono_id === est.sel && x.legajo === Number(t.dataset.pedit)); if (!p || !$('p-leg')) return; $('p-leg').value = String(p.legajo); $('p-lle').value = String(p.llegada || '').slice(0, 10); $('p-ini').value = String(p.inicio || '').slice(0, 10); $('p-fin').value = String(p.fin || '').slice(0, 10); $('p-sal').value = String(p.salida || '').slice(0, 10); $('p-he').value = p.horas_extra == null ? '' : String(p.horas_extra).replace('.', ','); $('p-obs').value = p.obs || ''; $('p-leg').scrollIntoView({ block: 'center' }); return msg('Corregí los datos de ' + (est.nombres.get(p.legajo) || p.legajo) + ' y apretá «Agregar / actualizar».'); }
+      if (t.dataset.pquitar) { const l = Number(t.dataset.pquitar); if (!puedeEditar || !confirm('¿Quitar a ' + (est.nombres.get(l) || l) + ' de este precálculo?')) return; const { error } = await sb.from('rrhh_bonoproy_persona').delete().eq('bono_id', est.sel).eq('legajo', l); if (error) return msg('No pude quitar: ' + error.message, 'er'); await cargar(); return msg('Quitado.', 'ok'); }
       if (t.id === 'b-guardar') return guardarBono(); if (t.id === 'b-tcc') return tomarTc();
       if (t.id === 'b-borrar') { if (!confirm('¿Borrar este precálculo y su planilla? No se puede deshacer.')) return; const { error } = await sb.from('rrhh_bonoproy').delete().eq('id', est.sel); if (error) return msg('No pude borrar: ' + error.message, 'er'); est.sel = null; await cargar(); return msg('Borrado.', 'ok'); }
       if (t.id === 'e-ok') return escalaDelForm(); if (t.id === 'w-ok') return guardarPesos(); if (t.id === 'c-ok') return importarSueldos(); if (t.id === 'c-cat-ok') return guardarCatalogo(); if (t.id === 'c-aac-ok') return est.leAac && guardarAdicional(est.leAac); if (t.id === 'c-aac-add') return agregarAdicional(); if (t.id === 'u-calc') return calcularMes(); if (t.id === 'u-ipc') return proponerIpc(); if (t.id === 'u-guardar') return guardarMes();
