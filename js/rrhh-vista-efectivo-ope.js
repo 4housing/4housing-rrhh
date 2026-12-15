@@ -183,14 +183,14 @@
   function montar(ctx) {
     const { $main, PERM } = ctx;
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver el efectivo de operarios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
-    const TABS = [['copar', 'Coparticipación'], ['liquidacion', 'Liquidación']];
+    const TABS = [['copar', 'Coparticipación'], ['beneficios', 'Beneficios'], ['liquidacion', 'Liquidación']];
     $main.innerHTML = '<div class="barra" id="eo-tabs" style="margin-bottom:8px">' + TABS.map(t => '<button type="button" class="btn sec" data-eo="' + t[0] + '">' + t[1] + '</button>').join(' ') + '</div><div id="eo-cuerpo"></div>';
     function abrir(tab) {
       RECUERDO.tab = tab;
       document.querySelectorAll('[data-eo]').forEach(b => b.classList.toggle('sec', b.dataset.eo !== tab));
       const viejo = document.getElementById('eo-cuerpo'), nuevo = document.createElement('div'); nuevo.id = 'eo-cuerpo'; viejo.replaceWith(nuevo);
       const c = { ...ctx, $main: nuevo };
-      if (tab === 'copar') root.RRHHVistaCopar.montar(c); else liquidacion(c);
+      if (tab === 'copar') root.RRHHVistaCopar.montar(c); else if (tab === 'beneficios') root.RRHHVistaBeneficios.montar({ ...c, Ben: ctx.Ben, grupoFijo: 'ope' }); else liquidacion(c);
     }
     document.getElementById('eo-tabs').addEventListener('click', ev => { const b = ev.target.closest('[data-eo]'); if (b) abrir(b.dataset.eo); });
     abrir(TABS.some(t => t[0] === RECUERDO.tab) ? RECUERDO.tab : 'copar');

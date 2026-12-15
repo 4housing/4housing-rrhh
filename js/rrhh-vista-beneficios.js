@@ -28,11 +28,11 @@
   }
 
   async function montar(ctx) {
-    const { sb, $main, esc, PERM, XLSX, Ben: B, Tabla, titulo, Efm: E } = ctx;
-    titulo('Beneficios', 'Combo Hogar, cochera, viáticos, OSDE, monotributo y adicionales: quién y cuánto, mes a mes');
+    const { sb, $main, esc, PERM, XLSX, Ben: B, Tabla, titulo, Efm: E, grupoFijo } = ctx;
+    titulo(grupoFijo === 'ope' ? 'Efectivo operarios' : grupoFijo === 'mens' ? 'Efectivo mensualizados' : 'Beneficios', 'Beneficios ' + (grupoFijo === 'ope' ? 'de operarios' : grupoFijo === 'mens' ? 'de mensualizados' : '') + ': Combo Hogar, cochera, viáticos, OSDE, monotributo y adicionales: quién y cuánto, mes a mes');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los beneficios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), puede = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { beneficios: [], valores: [], usos: [], emp: [], escCat: [], mes: mesHoy, res: null, grid: null, sucio: false, sub: 'resumen', soloCon: true, grupo: 'mens', gr: new Map() };
+    const est = { beneficios: [], valores: [], usos: [], emp: [], escCat: [], mes: mesHoy, res: null, grid: null, sucio: false, sub: 'resumen', soloCon: true, grupo: grupoFijo || 'mens', gr: new Map() };
     $main.innerHTML = '<div id="be-fijo" style="position:sticky;top:0;z-index:15;background:var(--bg,#eceae1);padding-bottom:4px"><div class="barra"><label>Mes <select id="be-mes"></select></label><label>Grupo <select id="be-grupo"><option value="mens">Mensualizados</option><option value="ope">Operarios</option></select></label><span class="sp"></span>'
       + (puede ? '<button type="button" class="btn" id="be-guardar" disabled>Guardar mes</button>' : '') + '<button type="button" class="btn sec" id="be-xlsx">Exportar a Excel</button></div>'
       + '<div class="barra" id="be-tabs" style="margin:6px 0"></div><div class="est" id="be-msg" style="margin:6px 0"></div><div id="be-cab"></div></div><div id="be-tabla"></div><div id="be-pie"></div>'
@@ -134,6 +134,7 @@
       if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>';
     }
 
+    if (grupoFijo) { $('be-grupo').value = grupoFijo; $('be-grupo').closest('label').style.display = 'none'; }      // cada solapa de efectivo trabaja solo su grupo
     $('be-grupo').addEventListener('change', ev => {
       if (est.sucio && !confirm('Hay cambios sin guardar en ' + mmy(est.mes) + '. Si cambiás de grupo se pierden. ¿Seguir?')) { ev.target.value = est.grupo; return; }
       est.grupo = ev.target.value; est.sub = 'resumen'; recalcular(); marcarSucio(false); msg('');
