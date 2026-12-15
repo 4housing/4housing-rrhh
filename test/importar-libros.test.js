@@ -40,3 +40,10 @@ test('ordenar: por mes, repetidos como error y marca de reemplazo', () => {
   assert.equal(r[1].reemplaza, false);
   assert.ok(r[2].errores[0].includes('ya viene'));
 });
+test('una fila de encabezado repetida dentro de la hoja se saltea', () => {
+  const m = liq('05/2026', [[1, 1000, 100, 40]]);
+  m.splice(1, 0, ['Legajo', 'Tipo', 'Período', 'Nro', 'x', 'Grupo', 'Importe', 'Cant', 'Valor']);
+  const a = L.analizarLibro({ archivo: 'm.xlsx', nombres: ['Liquidacion Mensual', 'Admin'], leer: n => (n === 'Admin' ? [['Legajo', 'E', 1], [2, 'x', 5]] : m) });
+  assert.deepEqual(a.errores, []);
+  assert.equal(a.res4h.filas.length, 1);
+});

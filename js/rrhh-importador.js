@@ -105,6 +105,7 @@
     for (let i = 1; i < matriz.length; i++) {
       const r = matriz[i];
       if (!r || r[idx.legajo] == null || r[idx.legajo] === '') continue;   // fila vacía
+      if (typeof r[idx.legajo] === 'string' && norm(r[idx.legajo]) === 'legajo') continue;   // encabezado repetido (mayo 2026 trae uno en la fila 2)
       const legajo = aEntero(r[idx.legajo]), nro = aEntero(r[idx.nro_concepto]);
       const importe = aNumero(r[idx.importe]), cantidad = aNumero(r[idx.cantidad]), valor = aNumero(r[idx.valor]);
       const tipo = texto(r[idx.tipo_liquidacion]), per = aFechaISO(r[idx.periodo]);
