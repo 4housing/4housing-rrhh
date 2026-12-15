@@ -41,7 +41,7 @@
   }
 
   /**
-   * o: { periodo, beneficios:[{id,nombre,signo,modo,activo,orden}], valores:[{beneficio_id,periodo,valor}], usos:[{beneficio_id,periodo,legajo,importe,bonificado}], emp:[{legajo,nombre,activo}], copar: Map|objeto legajo → copar del mes (para el modo 'sac') }
+   * o: { periodo, beneficios:[{id,nombre,signo,modo,activo,orden}], valores:[{beneficio_id,periodo,valor}], usos:[{beneficio_id,periodo,legajo,importe,bonificado,nota?}], emp:[{legajo,nombre,activo}], copar: Map|objeto legajo → copar del mes (para el modo 'sac') }
    * → { beneficios:[{ id,nombre,signo,modo,valor,guardado,base }], filas:[{ legajo,nombre,marcas:{id:bool},bonif:{id:bool},importes:{id:n},impacto }],
    *     totales:{ porBeneficio:{id:importe}, impacto }, avisos:[] }
    */
@@ -57,8 +57,8 @@
     const pend = info.filter(b => !b.guardado);
     if (pend.length) avisos.push('Sin guardar para ' + periodo + ': ' + pend.map(b => b.nombre + (b.base ? ' (propuesta de ' + b.base + ')' : ' (sin valor anterior)')).join(', ') + '.');
     const fila = (legajo, nombre) => {
-      const f = { legajo, nombre: nombre || '', copar: num(cop.get(legajo)), marcas: {}, bonif: {}, importes: {}, impacto: 0 };
-      for (const b of info) { const u = src.get(b.id).get(legajo); f.marcas[b.id] = !!u; f.bonif[b.id] = !!(u && u.bonificado); f.importes[b.id] = u && u.importe != null ? num(u.importe) : 0; }
+      const f = { legajo, nombre: nombre || '', copar: num(cop.get(legajo)), marcas: {}, bonif: {}, importes: {}, notas: {}, impacto: 0 };
+      for (const b of info) { const u = src.get(b.id).get(legajo); f.marcas[b.id] = !!u; f.bonif[b.id] = !!(u && u.bonificado); f.importes[b.id] = u && u.importe != null ? num(u.importe) : 0; f.notas[b.id] = (u && u.nota) || ''; }
       f.impacto = impactoDe(f, info); return f;
     };
     const filas = [], vistos = new Set();
@@ -81,8 +81,8 @@
   function paraGuardar(res, periodo) {
     return {
       valores: res.beneficios.map(b => ({ beneficio_id: b.id, periodo, valor: b.modo !== 'uniforme' ? 0 : r2(b.valor) })),
-      usos: res.beneficios.flatMap(b => res.filas.filter(f => f.marcas[b.id]).map(f => ({ beneficio_id: b.id, periodo, legajo: f.legajo,
-        importe: b.modo === 'individual' ? r2(num(f.importes[b.id])) : null, bonificado: b.modo === 'uniforme' ? !!f.bonif[b.id] : false })))
+      usos: res.beneficios.flatMap(b => res.filas.filter(f => f.marcas[b.id]).map(f => Object.assign({ beneficio_id: b.id, periodo, legajo: f.legajo,
+        importe: b.modo === 'individual' ? r2(num(f.importes[b.id])) : null, bonificado: b.modo === 'uniforme' ? !!f.bonif[b.id] : false }, (f.notas && f.notas[b.id]) ? { nota: String(f.notas[b.id]).slice(0, 200) } : {})))
     };
   }
   /** Beneficios por grupo ('mens' | 'ope'): deja solo lo del grupo. valores: filas de rrhh_beneficio_mes (con .grupo; sin grupo = 'mens'); usos: filas de rrhh_beneficio_uso;
