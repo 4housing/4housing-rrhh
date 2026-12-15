@@ -104,20 +104,27 @@
     function pintarControl() {
       const faltan = CAMPOS.filter(([k]) => est.valores[k] == null).map(([, t]) => t);
       const r = Calc.controlF931(est.filas, catalogo, f931ParaControl(), { tolerancia: tolerancia() });
+      const J = root.RRHHJustificaciones, just = est.just || new Map();
+      const jCtl = l => J.clave('f931', l.etiqueta), difiere = l => Number.isFinite(l.f931) && !l.ok && !l.informativo;
+      const celdaJ = (control, hay) => { if (!hay) return '<td></td>'; const j = just.get(control); return '<td class="izq">' + (j ? '<span class="est ok" title="' + esc(j.nota) + '">✓ justificada</span> <span style="font-size:12px">' + esc(j.nota) + '</span> ' : '') + (puedeEditar ? '<button type="button" class="btn sec" data-just="' + esc(control) + '">' + (j ? 'Editar' : 'Justificar') + '</button>' : '') + '</td>'; };
       const fila = l => '<tr class="' + (l.informativo ? 'inf' : '') + '"><td class="izq">' + esc(l.etiqueta) + (l.contra ? ' <i>(contra ' + l.contra + ')</i>' : '') + (l.informativo ? ' <i>(informativa)</i>' : '') + '</td><td>' + fmt(l.liquidacion) + '</td><td>' + fmt(l.f931)
         + '</td><td class="' + (Number.isFinite(l.f931) && !l.ok && !l.informativo ? 'neg' : '') + '">' + (Number.isFinite(l.f931) ? fmt(l.diferencia) : '—') + '</td><td>'
-        + (!Number.isFinite(l.f931) ? '—' : l.ok ? '<span class="est ok">✓ coincide</span>' : l.informativo ? '<span class="est">diferencia</span>' : '<span class="est mal">✗ difiere</span>') + '</td></tr>';
+        + (!Number.isFinite(l.f931) ? '—' : l.ok ? '<span class="est ok">✓ coincide</span>' : l.informativo ? '<span class="est">diferencia</span>' : '<span class="est mal">✗ difiere</span>') + '</td>' + celdaJ(jCtl(l), difiere(l)) + '</tr>';
       const e = r.empleados;
       const filaEmp = '<tr><td class="izq">Empleados (legajos liquidados en el recibo)</td><td>' + e.liquidados + '</td><td>' + (e.f931 == null ? '—' : e.f931) + '</td><td>' + (e.f931 == null ? '—' : e.liquidados - e.f931)
-        + '</td><td>' + (e.f931 == null ? '—' : e.ok ? '<span class="est ok">✓ coincide</span>' : '<span class="est mal">✗ difiere</span>') + '</td></tr>';
-      $('ct-tabla').innerHTML = '<div class="tblwrap chico"><table class="tbl"><thead><tr><th class="izq">Concepto</th><th>Liquidación</th><th>F.931</th><th>Diferencia</th><th>Estado</th></tr></thead><tbody>'
+        + '</td><td>' + (e.f931 == null ? '—' : e.ok ? '<span class="est ok">✓ coincide</span>' : '<span class="est mal">✗ difiere</span>') + '</td>' + celdaJ(J.clave('f931', 'Empleados'), e.f931 != null && !e.ok) + '</tr>';
+      $('ct-tabla').innerHTML = '<div class="tblwrap chico"><table class="tbl"><thead><tr><th class="izq">Concepto</th><th>Liquidación</th><th>F.931</th><th>Diferencia</th><th>Estado</th><th class="izq">Justificación</th></tr></thead><tbody>'
         + r.lineas.map(fila).join('') + filaEmp + '</tbody></table></div>'
         + (r.sinCatalogar.length ? '<div class="est mal">Hay conceptos sin catalogar (' + esc(r.sinCatalogar.join(', ')) + '): las sumas de la liquidación pueden estar incompletas.</div>' : '')
         + '<p class="nota">Diferencia = liquidación − F.931. Las líneas informativas no bloquean el control. «Aportes» son las retenciones al empleado, no costo de la empresa. «Remuneraciones topeadas» es una estimación: resta a los haberes lo que cada legajo supera el tope de jubilación (retención de jubilación ÷ 11 %); explica la diferencia de Remuneraciones si el F.931 trae la remuneración ya topeada.</p>';
       const v = $('ct-veredicto');
       if (faltan.length) { v.className = 'est av'; v.textContent = 'Falta cargar: ' + faltan.join(', '); }
       else if (r.ok) { v.className = 'est ok'; v.textContent = 'Sin diferencias (tolerancia $ ' + fmt(tolerancia()) + ')'; }
-      else { v.className = 'est mal'; v.textContent = 'Hay diferencias para revisar con el contador'; }
+      else {
+        const rs = J.resumen(r.lineas.filter(difiere).map(l => ({ control: jCtl(l), difiere: true })).concat(e.f931 != null && !e.ok ? [{ control: J.clave('f931', 'Empleados'), difiere: true }] : []), just);
+        if (rs.difieren && !rs.pendientes.length) { v.className = 'est ok'; v.textContent = 'Diferencias justificadas (' + rs.justificadas + '): revisadas con nota'; }
+        else { v.className = 'est mal'; v.textContent = 'Hay diferencias para revisar con el contador' + (rs.justificadas ? ' · ' + rs.justificadas + ' ya justificada(s)' : ''); }
+      }
     }
 
     async function cargarPeriodo() {
@@ -128,9 +135,18 @@
         if (r.error) throw new Error('F.931: ' + r.error.message);
         est.guardado = (r.data || [])[0] || null;
       } catch (e) { $('ct-tabla').innerHTML = '<div class="empty">No pude cargar el mes: ' + esc(e.message) + '</div>'; return; }
-      est.valores = valoresDe(est.guardado);
+      est.valores = valoresDe(est.guardado); est.just = await root.RRHHJustificaciones.traer(sb, est.periodo);
       pintarEstado(); pintarForm(); pintarControl();
     }
+
+    $('ct-tabla').addEventListener('click', async ev => {
+      const b = ev.target.closest && ev.target.closest('[data-just]'); if (!b || !puedeEditar) return;
+      const control = b.dataset.just, ant = (est.just.get(control) || {}).nota || '';
+      const nota = window.prompt('Nota de la justificación (dejá vacío para quitarla):', ant); if (nota === null) return;
+      const er = await root.RRHHJustificaciones.guardar(sb, est.periodo, control, nota);
+      if (er) { window.alert('No pude guardar la justificación: ' + er + '. ¿Corriste sql/rrhh_84_control_justificacion.sql?'); return; }
+      est.just = await root.RRHHJustificaciones.traer(sb, est.periodo); pintarControl();
+    });
 
     async function alElegirPdf(ev) {
       const file = ev.target.files[0]; const $e = $('ct-pdf-est'); if (!file) return;
