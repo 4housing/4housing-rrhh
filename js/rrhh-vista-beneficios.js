@@ -32,8 +32,8 @@
     titulo('Beneficios', 'Combo Hogar, cochera, viáticos, OSDE, monotributo y adicionales: quién y cuánto, mes a mes');
     if (!PERM.ver.has('costos')) { $main.innerHTML = '<div class="empty">Para ver los beneficios hace falta permiso de <b>Ver</b> en «Costos». Pedíselo a dirección en el portal.</div>'; return; }
     const $ = id => document.getElementById(id), puede = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
-    const est = { beneficios: [], valores: [], usos: [], emp: [], escCat: [], mes: mesHoy, res: null, grid: null, sucio: false, sub: 'resumen', soloCon: true, grupo: 'todos', gr: new Map() };
-    $main.innerHTML = '<div id="be-fijo" style="position:sticky;top:0;z-index:15;background:var(--bg,#eceae1);padding-bottom:4px"><div class="barra"><label>Mes <select id="be-mes"></select></label><label>Grupo <select id="be-grupo"><option value="todos">Todos</option><option value="mens">Mensualizados</option><option value="ope">Operarios</option></select></label><span class="sp"></span>'
+    const est = { beneficios: [], valores: [], usos: [], emp: [], escCat: [], mes: mesHoy, res: null, grid: null, sucio: false, sub: 'resumen', soloCon: true, grupo: 'mens', gr: new Map() };
+    $main.innerHTML = '<div id="be-fijo" style="position:sticky;top:0;z-index:15;background:var(--bg,#eceae1);padding-bottom:4px"><div class="barra"><label>Mes <select id="be-mes"></select></label><label>Grupo <select id="be-grupo"><option value="mens">Mensualizados</option><option value="ope">Operarios</option></select></label><span class="sp"></span>'
       + (puede ? '<button type="button" class="btn" id="be-guardar" disabled>Guardar mes</button>' : '') + '<button type="button" class="btn sec" id="be-xlsx">Exportar a Excel</button></div>'
       + '<div class="barra" id="be-tabs" style="margin:6px 0"></div><div class="est" id="be-msg" style="margin:6px 0"></div><div id="be-cab"></div></div><div id="be-tabla"></div><div id="be-pie"></div>'
       + '<p class="nota">Un mes sin guardar muestra como propuesta lo del último mes guardado; tocá «Guardar mes» para que valga. '
@@ -51,15 +51,18 @@
     async function cargar() {
       msg('Cargando…');
       try {
-        est.beneficios = await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']);
-        est.valores = await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor', ['periodo', 'beneficio_id']);
-        est.usos = await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado', ['periodo', 'beneficio_id', 'legajo']);
+        est.beneficiosTodos = await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']);
+        est.valoresTodos = await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor,grupo', ['periodo', 'beneficio_id']);
+        est.usosTodos = await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado', ['periodo', 'beneficio_id', 'legajo']);
         est.emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo', ['legajo']);
         est.escCat = []; try { est.emp = (await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,tipo_pago', ['legajo'])).map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, categoria: e.categoria_escala || e.categoria_recibo || '', jornalizado: e.tipo_pago === 'jornalizado' })); est.gr = new Map(est.emp.map(e => [Number(e.legajo), e.jornalizado ? 'Operario' : 'Mensualizado'])); est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo']); } catch (e) { /* sin escala: el SAC queda en cero */ }
-      } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql?)', 'mal'); return; }
+      } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql y sql/rrhh_82_beneficio_grupo.sql?)', 'mal'); return; }
+      est.empTodos = est.emp; if (!est.gr.size) est.gr = new Map(est.emp.map(e => [Number(e.legajo), 'Mensualizado']));
       pintarMeses(); recalcular(); marcarSucio(false); msg('');
     }
-    function recalcular() { est.res = B.armar({ periodo: est.mes, beneficios: est.beneficios, valores: est.valores, usos: est.usos, emp: est.emp, copar: E ? E.coparMes(est.emp, est.escCat, est.mes) : new Map() }); if (est.sub !== 'resumen' && !est.res.beneficios.some(b => String(b.id) === est.sub)) est.sub = 'resumen'; pintar(); }
+    /** Cada grupo (mensualizados / operarios) tiene sus propios beneficios del mes: se recorta todo lo cargado al grupo elegido. */
+    function delGrupoDatos() { const g = B.porGrupo({ grupo: est.grupo, valores: est.valoresTodos, usos: est.usosTodos, beneficios: est.beneficiosTodos, gr: est.gr }); est.valores = g.valores; est.usos = g.usos; est.beneficios = g.beneficios; est.legajosGrupo = g.legajos; est.emp = est.empTodos.filter(e => (est.gr.get(Number(e.legajo)) === (est.grupo === 'ope' ? 'Operario' : 'Mensualizado'))); }
+    function recalcular() { delGrupoDatos(); est.res = B.armar({ periodo: est.mes, beneficios: est.beneficios, valores: est.valores, usos: est.usos, emp: est.emp, copar: E ? E.coparMes(est.emp, est.escCat, est.mes) : new Map() }); if (est.sub !== 'resumen' && !est.res.beneficios.some(b => String(b.id) === est.sub)) est.sub = 'resumen'; pintar(); }
 
     /** Historia del beneficio: valor por mes (uniforme) o total pagado por mes (individual), de los meses guardados. */
     function historia(b) {
@@ -131,7 +134,10 @@
       if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>';
     }
 
-    $('be-grupo').addEventListener('change', ev => { est.grupo = ev.target.value; pintar(); });
+    $('be-grupo').addEventListener('change', ev => {
+      if (est.sucio && !confirm('Hay cambios sin guardar en ' + mmy(est.mes) + '. Si cambiás de grupo se pierden. ¿Seguir?')) { ev.target.value = est.grupo; return; }
+      est.grupo = ev.target.value; est.sub = 'resumen'; recalcular(); marcarSucio(false); msg('');
+    });
     $('be-mes').addEventListener('change', async ev => {
       if (est.sucio && !confirm('Hay cambios sin guardar en ' + mmy(est.mes) + '. Si cambiás de mes se pierden. ¿Seguir?')) { ev.target.value = est.mes; return; }
       est.mes = ev.target.value; recalcular(); marcarSucio(false); msg('');
@@ -165,8 +171,8 @@
         const g = B.paraGuardar(est.res, est.mes), ids = g.valores.map(v => v.beneficio_id); if (!ids.length) return;
         msg('Guardando…'); $('be-guardar').disabled = true;
         try {
-          let e = (await sb.from('rrhh_beneficio_mes').upsert(g.valores, { onConflict: 'beneficio_id,periodo' })).error; if (e) throw e;
-          e = (await sb.from('rrhh_beneficio_uso').delete().eq('periodo', est.mes).in('beneficio_id', ids)).error; if (e) throw e;
+          let e = (await sb.from('rrhh_beneficio_mes').upsert(g.valores.map(v => Object.assign({}, v, { grupo: est.grupo })), { onConflict: 'beneficio_id,periodo,grupo' })).error; if (e) throw e;
+          if (est.legajosGrupo.length) { e = (await sb.from('rrhh_beneficio_uso').delete().eq('periodo', est.mes).in('beneficio_id', ids).in('legajo', est.legajosGrupo)).error; if (e) throw e; }   // solo las personas de este grupo
           for (let i = 0; i < g.usos.length; i += 500) { e = (await sb.from('rrhh_beneficio_uso').insert(g.usos.slice(i, i + 500))).error; if (e) throw e; }
         } catch (e) { msg('No pude guardar: ' + e.message + '. Volvé a tocar «Guardar mes» (los tildes se reescriben completos).', 'mal'); $('be-guardar').disabled = false; return; }
         await cargar(); msg('Guardado ' + mmy(est.mes) + '.', 'ok');
