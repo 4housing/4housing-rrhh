@@ -18,7 +18,8 @@
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Tabla } = ctx, A = ctx.Ade || root.RRHHAdelantosCopar;
-    if (ctx.titulo) ctx.titulo('Adelantos de Copar', 'Registro y proyección de las solicitudes de adelanto de coparticipación');
+    const C = Object.assign({ tabla: 'rrhh_adelanto_copar', sql: 'sql/rrhh_66_adelantos_copar.sql', nombre: 'Adelantos de Copar', sub: 'Registro y proyección de las solicitudes de adelanto de coparticipación', idt: 'adelantos-copar', archivo: 'adelantos_copar', sec: 'adelantos de copar' }, ctx.cfg || {});
+    if (ctx.titulo) ctx.titulo(C.nombre, C.sub);
     if (!PERM.ver.has('liquidacion')) { $main.innerHTML = '<div class="empty">Para ver los adelantos de copar hace falta permiso de <b>Ver</b> en «Liquidación». Pedíselo a dirección en el portal.</div>'; return; }
     const puede = PERM.editar.has('liquidacion'), $ = id => document.getElementById(id), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1), hoyIso = mesHoy + '-' + pad(hoy.getDate());
     const est = { lista: [], nombres: new Map(), gP: null, gR: null, tocoDesde: false };
@@ -39,8 +40,8 @@
     const msg = (t, c) => { const e = $('ad-msg'); e.className = 'est ' + (c || ''); e.textContent = t || ''; };
     async function cargar() {
       msg('Cargando…');
-      const r = await sb.from('rrhh_adelanto_copar').select('id,fecha_solicitud,legajo,importe,mes_pago,cuotas,mes_desde').order('fecha_solicitud');
-      if (r.error) { msg('No pude leer los adelantos: ' + r.error.message + ' (¿corriste sql/rrhh_66_adelantos_copar.sql?)', 'mal'); return; }
+      const r = await sb.from(C.tabla).select('id,fecha_solicitud,legajo,importe,mes_pago,cuotas,mes_desde').order('fecha_solicitud');
+      if (r.error) { msg('No pude leer los adelantos: ' + r.error.message + ' (¿corriste ' + C.sql + '?)', 'mal'); return; }
       est.lista = r.data || [];
       const e = await sb.from('rrhh_empleados').select('legajo,nombre').order('legajo').range(0, 999);
       est.nombres = new Map((e.data || []).map(x => [Number(x.legajo), x.nombre || '']));
@@ -53,7 +54,7 @@
         ...p.meses.map(m => ({ k: 'm' + m, titulo: mCorto(m), tipo: 'n', min: 92, texto: f => mon(f.porMes[m] || 0), valor: f => f.porMes[m] || 0 })),
         { k: 'pend', titulo: 'Pendiente', tipo: 'n', min: 96, texto: f => mon(f.pendiente), valor: f => f.pendiente }];
       cols.forEach(c => { c.fijo = true; });
-      est.gP = Tabla.crear({ el: $('ad-proy'), id: 'adelantos-copar-proy-v1', columnas: cols, esc, compacta: true, vacio: 'Todavía no hay adelantos registrados.',
+      est.gP = Tabla.crear({ el: $('ad-proy'), id: C.idt + '-proy-v1', columnas: cols, esc, compacta: true, vacio: 'Todavía no hay adelantos registrados.',
         pie: rows => cols.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length + ' pers.' : c.tipo === 'n' && c.k !== 'leg' ? mon(rows.reduce((s, f) => s + (c.valor(f) || 0), 0)) : '')) });
       est.gP.render(p.filas); est.proy = p;
       const rc = [];
@@ -67,7 +68,7 @@
         { k: 'desde', titulo: 'Descuento desde', cls: 'izq', min: 100, texto: f => mmy(f.mes_desde), valor: f => f.mes_desde },
         { k: 'cuota', titulo: 'Cuota', tipo: 'n', min: 100, texto: f => mon(A.r2(Number(f.importe) / Number(f.cuotas))), valor: f => Number(f.importe) / Number(f.cuotas) });
       rc.forEach(c => { c.fijo = true; });
-      est.gR = Tabla.crear({ el: $('ad-reg-t'), id: 'adelantos-copar-reg-v1', columnas: rc, esc, compacta: true, vacio: 'Todavía no hay solicitudes registradas.',
+      est.gR = Tabla.crear({ el: $('ad-reg-t'), id: C.idt + '-reg-v1', columnas: rc, esc, compacta: true, vacio: 'Todavía no hay solicitudes registradas.',
         pie: rows => rc.map(c => (c.k === 'persona' ? 'TOTAL · ' + rows.length : c.k === 'imp' ? mon(rows.reduce((s, f) => s + Number(f.importe), 0)) : '')) });
       est.gR.render(est.lista);
     }
@@ -85,7 +86,7 @@
         if (!pago || !desde) { msg('Poné el mes de pago y el mes desde el que se descuenta.', 'warn'); return; }
         if (!(cuo >= 1 && cuo <= 60)) { msg('Las cuotas van de 1 a 60.', 'warn'); return; }
         if (desde < pago && !confirm('El descuento empieza antes del mes de pago. ¿Es correcto?')) return;
-        const r = await sb.from('rrhh_adelanto_copar').insert({ fecha_solicitud: fecha, legajo: leg, importe: imp, mes_pago: pago, cuotas: cuo, mes_desde: desde });
+        const r = await sb.from(C.tabla).insert({ fecha_solicitud: fecha, legajo: leg, importe: imp, mes_pago: pago, cuotas: cuo, mes_desde: desde });
         if (r.error) { msg('No se pudo guardar: ' + r.error.message, 'mal'); return; }
         $('ad-leg').value = ''; $('ad-imp').value = ''; nomLeg(); await cargar(); msg('Registrado: legajo ' + leg + ', ' + mon(imp) + ' en ' + cuo + ' cuota(s).', 'ok');
       });
@@ -95,7 +96,7 @@
       if (b && puede) {
         const f = est.lista.find(x => String(x.id) === b.dataset.borrar); if (!f) return;
         if (!confirm('¿Borrar el adelanto de ' + mon(Number(f.importe)) + ' del legajo ' + f.legajo + ' (pago ' + mmy(f.mes_pago) + ')? Deja de contar en la Liquidación.')) return;
-        const r = await sb.from('rrhh_adelanto_copar').delete().eq('id', f.id);
+        const r = await sb.from(C.tabla).delete().eq('id', f.id);
         if (r.error) { msg('No se pudo borrar: ' + r.error.message, 'mal'); return; }
         await cargar(); msg('Borrado.', 'ok'); return;
       }
@@ -103,7 +104,7 @@
         const p = est.proy || { meses: [], filas: [] };
         const a1 = [['Legajo', 'Persona'].concat(p.meses.map(mmy), ['Pendiente'])].concat(p.filas.map(f => [f.legajo, f.nombre].concat(p.meses.map(m => f.porMes[m] || 0), [f.pendiente])));
         const a2 = [['Solicitud', 'Legajo', 'Persona', 'Importe', 'Mes de pago', 'Cuotas', 'Descuento desde']].concat(est.lista.map(f => [String(f.fecha_solicitud).slice(0, 10), f.legajo, est.nombres.get(Number(f.legajo)) || '', Number(f.importe), f.mes_pago, Number(f.cuotas), f.mes_desde]));
-        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Proyección'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Solicitudes'); XLSX.writeFile(wb, 'adelantos_copar.xlsx');
+        const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a1), 'Proyección'); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(a2), 'Solicitudes'); XLSX.writeFile(wb, C.archivo + '.xlsx');
       }
     });
     await cargar();
