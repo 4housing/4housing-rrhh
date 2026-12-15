@@ -45,6 +45,7 @@
         <button class="btn" id="cc-xlsx" type="button">Exportar a Excel</button></div>
       <div id="cc-estado"></div>
       <div class="card"><div class="card-h"><h3>Costo del mes por grupo</h3></div><div class="card-b" id="cc-grupos"></div></div>
+      <div class="card"><div class="card-h"><h3>Del costo del efectivo a lo que se pagó</h3></div><div class="card-b" id="cc-puente"></div></div>
       <div class="card"><div class="card-h"><h3>Controles</h3></div><div class="card-b" id="cc-ctl"></div></div>
       <div class="card"><div class="card-h"><h3>F.931 contra el recibo 4H</h3></div><div class="card-b" id="cc-f931"></div></div>
       <p class="nota">«Efectivo Tango» = lo que Tango liquidó en 4H_OC (conceptos 55xxx y el redondeo): es contra lo que comparan las solapas de efectivo de mensualizados, operarios y Neuquén. El grupo se decide como en las solapas de efectivo: Neuquén si la persona es del grupo «Operario NQN», operarios si es jornalizada y mensualizados el resto. En operarios el efectivo Tango incluye el adelanto de copar (55041), tal cual se pagó. El F.931 se carga en la solapa anterior.</p>`;
@@ -97,6 +98,15 @@
         html: f => (!jdif(f) ? '' : (est.just.has(jc(f)) ? '<span class="est ok" title="' + esc(est.just.get(jc(f)).nota) + '">✓</span> <span style="font-size:12px">' + esc(est.just.get(jc(f)).nota) + '</span> ' : '') + (puedeJ ? '<button type="button" class="btn sec" data-just="' + esc(jc(f)) + '">' + (est.just.has(jc(f)) ? 'Editar' : 'Justificar') + '</button>' : '')) });
       const rj = JJ.resumen(r.controles.map(f => ({ control: jc(f), difiere: !!jdif(f) })), est.just);
       $('cc-estado').innerHTML += (rj.difieren ? '<div class="alertas"><div class="est ' + (rj.pendientes.length ? 'mal' : 'ok') + '">' + (rj.pendientes.length ? rj.pendientes.length + ' diferencia(s) sin justificar' : 'Todas las diferencias están justificadas') + (rj.justificadas ? ' · ' + rj.justificadas + ' justificada(s)' : '') + '.</div></div>' : '');
+      // puente: efectivo costo OC (informe) → efectivo pagado, por grupo y concepto según el catálogo
+      const pu = K.puente(est.filas, catalogo, grupoDe, null), ETQ = { mens: 'Mensualizados', ope: 'Operarios', nqn: 'Neuquén', '': 'Sin grupo' };
+      const filasP = r.grupos.map(g => { const p = pu.get(g.clave) || { oc: 0, benef: 0, bono: 0, adel: 0, lineas: 0, otros: 0, total: 0 }; return { grupo: ETQ[g.clave] || g.etiqueta, ocInf: g.oc, ...p, pagado: g.efectivoTango, dif: Math.round((p.total - g.efectivoTango) * 100) / 100 }; });
+      const tot = filasP.reduce((s, f) => { for (const k of ['ocInf', 'oc', 'benef', 'bono', 'adel', 'lineas', 'otros', 'total', 'pagado']) s[k] = (s[k] || 0) + f[k]; return s; }, {});
+      const colP = (k, t, m) => ({ k, titulo: t, tipo: 'n', min: m || 96, fijo: true, texto: f => ars(f[k]), valor: f => f[k] || 0 });
+      est.gridP = Tabla.crear({ el: $('cc-puente'), id: 'conciliacion-puente-v1', esc, compacta: true, vacio: 'Sin datos.', columnas: [{ k: 'grupo', titulo: 'Grupo', tipo: 'txt', cls: 'izq', sticky: true, fijo: true, min: 110, texto: f => f.grupo },
+        colP('ocInf', 'Costo OC\n(informe)'), colP('oc', 'Costo OC\n(conceptos)'), colP('benef', 'Beneficios\ncuenta RRHH'), colP('bono', 'Bono\nproyecto'), colP('adel', 'Adelantos\nde copar'), colP('lineas', 'Gratif. y\nlíneas'), colP('otros', 'Otros'), colP('total', 'Efectivo\npagado'), colP('dif', 'Dif. con\nTango', 84)],
+        pie: rows => ['TOTAL'].concat(['ocInf', 'oc', 'benef', 'bono', 'adel', 'lineas', 'otros', 'total', 'dif'].map(k => ars(tot[k] == null ? rows.reduce((s, f) => s + (f[k] || 0), 0) : tot[k]))) });
+      est.gridP.render(filasP);
       est.gridC = Tabla.crear({ el: $('cc-ctl'), id: 'conciliacion-ctl-v2', columnas: colsC, esc, compacta: true, vacio: 'Sin controles.' });
       est.gridC.render(r.controles);
       // F.931 contra el recibo (mismas líneas que la solapa anterior)

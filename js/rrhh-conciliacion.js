@@ -53,5 +53,23 @@
   async function guardarFoto(sb, f) {
     try { if (!sb || !f || !f.periodo) return false; const { error } = await sb.from('rrhh_conciliacion_efectivo').upsert({ periodo: f.periodo, grupo: f.grupo, personas: f.personas || 0, total_app: r2(num(f.totalApp)), total_tango: f.totalTango == null ? null : r2(num(f.totalTango)), actualizado_en: new Date().toISOString() }, { onConflict: 'periodo,grupo' }); return !error; } catch (e) { return false; }
   }
-  return { GRUPOS, conciliar, guardarFoto };
+  /**
+   * «Puente» del efectivo: de qué está hecho lo que se pagó en efectivo (4H_OC desde el 55000) en cada grupo, separado por cómo trata el catálogo cada concepto:
+   *   oc (costo) · benef (cuenta RRHH: combo hogar, cochera, viáticos) · bono (directo a proyecto) · adel (excluir: adelantos de copar) · lineas (de una liquidación de Aguinaldo/Bajas: p. ej. gratificación por liquidación final) · otros (sin tratamiento)
+   * filas: [{empresa,legajo,nro_concepto,importe,tipo_liquidacion?}] · catalogo: [{empresa,nro_concepto,trata}] · grupoDe: legajo → 'mens'|'ope'|'nqn'|'' → Map grupo → { oc, benef, bono, adel, lineas, otros, total }
+   */
+  function puente(filas, catalogo, grupoDe, excluir) {
+    const cat = new Map((catalogo || []).map(c => [c.empresa + '|' + c.nro_concepto, c])), out = new Map();
+    for (const f of filas || []) {
+      const n = Number(f.nro_concepto); if (f.empresa !== '4H_OC' || n < 55000) continue;
+      const g = grupoDe(Number(f.legajo)) || ''; if (((excluir || {})[g] || []).includes(n)) continue;
+      const x = out.get(g) || { oc: 0, benef: 0, bono: 0, adel: 0, lineas: 0, otros: 0, total: 0 }; out.set(g, x);
+      const c = cat.get(f.empresa + '|' + f.nro_concepto), t = c ? c.trata : null, imp = num(f.importe);
+      const k = /^(aguinaldo|bajas)$/i.test(String(f.tipo_liquidacion || '')) ? 'lineas' : t === 'costo' ? 'oc' : t === 'cuenta_rrhh' ? 'benef' : t === 'directo_proyecto' ? 'bono' : t === 'excluir' ? 'adel' : 'otros';
+      x[k] += imp; x.total += imp;
+    }
+    for (const x of out.values()) for (const k of Object.keys(x)) x[k] = r2(x[k]);
+    return out;
+  }
+  return { GRUPOS, conciliar, guardarFoto, puente };
 });
