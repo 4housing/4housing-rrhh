@@ -14,6 +14,8 @@
      ocTotal           TODO lo liquidado por OC, con signo (es la columna «Bono» del Excel de control)
      cuestaSinBono     costo4H + oc + aguinaldo + bajas
      cuestaTotal       cuestaSinBono + bono
+     adelantos4H       no remunerativo del recibo con tratamiento «excluir» (adelantos, descuentos): está en el neto pero no en el costo
+     excluidosOC       lo liquidado por OC con tratamiento «excluir» (adelantos de copar): está en ocTotal pero no en el costo
      cobra             lo que la persona recibe en el bolsillo = neto4H + ocTotal (incluye bono y los descuentos OC, p.ej. Combo Hogar)
    Como el Excel (para comparar):
      totalCobradoExcel = neto + OC total      costoExcel = neto + cargas + OC total
@@ -27,7 +29,7 @@
   'use strict';
 
   const r2 = x => Math.round(x * 100) / 100;
-  const CAMPOS = ['neto4H', 'cargas', 'costo4H', 'oc', 'aguinaldo', 'bajas', 'bono', 'bonoMontaje', 'bonoPosventa', 'bonoOtro', 'cuentaRRHH', 'ocTotal',
+  const CAMPOS = ['neto4H', 'cargas', 'costo4H', 'oc', 'aguinaldo', 'bajas', 'bono', 'bonoMontaje', 'bonoPosventa', 'bonoOtro', 'cuentaRRHH', 'ocTotal', 'adelantos4H', 'excluidosOC',
                   'cuestaSinBono', 'cuestaTotal', 'cobra', 'costoExcel', 'totalCobradoExcel'];
   const div = (a, b) => (b ? a / b : null);
 
@@ -66,6 +68,7 @@
         oc: a.bono, aguinaldo: a.lineas.aguinaldo, bajas: a.lineas.bajas,
         bono: a.bonoDirecto, bonoMontaje: a.bonoTipo.montaje, bonoPosventa: a.bonoTipo.posventa, bonoOtro: a.bonoTipo.otro,
         cuentaRRHH: a.cuentaRRHH, ocTotal: a.totalOC,
+        adelantos4H: r2(a.noRemTotal - a.noRem), excluidosOC: a.excluidosOC,
         cuestaSinBono: a.cuestaConLineas, cuestaTotal: r2(a.cuestaConLineas + a.bonoDirecto),
         cobra: r2(a.netoAcreditado + a.totalOC),
         costoExcel: r2(a.netoAcreditado + a.cargas + a.totalOC),
