@@ -29,3 +29,12 @@ test('excluir: los adelantos neutros (55041) no entran al efectivo Tango del gru
   assert.equal(K.conciliar({ informeFilas, filas: f2, grupoDe, efHist: null }).grupos.find(g => g.clave === 'ope').efectivoTango, 200);
   assert.equal(K.conciliar({ informeFilas, filas: f2, grupoDe, efHist: null, excluir: { ope: [55041] } }).grupos.find(g => g.clave === 'ope').efectivoTango, 300);
 });
+
+test('puente: el efectivo pagado se abre por tratamiento del catálogo (costo, beneficios, adelantos, líneas); datos sintéticos', () => {
+  const K = require('../js/rrhh-conciliacion.js');
+  const cat = [{ empresa: '4H_OC', nro_concepto: '55010', trata: 'costo' }, { empresa: '4H_OC', nro_concepto: '55035', trata: 'cuenta_rrhh' }, { empresa: '4H_OC', nro_concepto: '55041', trata: 'excluir' }, { empresa: '4H_OC', nro_concepto: '55017', trata: 'costo' }];
+  const f = (l, n, i, t) => ({ empresa: '4H_OC', legajo: l, nro_concepto: n, importe: i, tipo_liquidacion: t || 'Mensual' });
+  const p = K.puente([f(1, 55010, 1000), f(1, 55035, -50), f(1, 55041, -300), f(2, 55017, 700), f(2, 55017, 100, 'Bajas'), f(3, 1000, 5), { empresa: '4H', legajo: 1, nro_concepto: 55010, importe: 9 }], cat, l => (l === 1 ? 'mens' : 'nqn'), null);
+  assert.deepEqual(p.get('mens'), { oc: 1000, benef: -50, bono: 0, adel: -300, lineas: 0, otros: 0, total: 650 });
+  assert.deepEqual(p.get('nqn'), { oc: 700, benef: 0, bono: 0, adel: 0, lineas: 100, otros: 0, total: 800 });
+});
