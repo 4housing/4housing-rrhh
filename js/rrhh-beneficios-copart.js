@@ -2,6 +2,7 @@
    RRHH · pasa el detalle de los Excel de Copar (Administrativos y Operarios, hoja «Detalle») a los usos de «Beneficios». Lógica pura, sin DOM ni red.
    Cada fila del Detalle: Tipo (col. C) · Período AAAAMM (D) · Legajo (E) · Importe (J) · comentario libre en alguna columna a la derecha.
      4- Hogar   → Combo Hogar (valor del mes + quién lo usa) · 5- Justino → Combo Justino (importe por persona, se descuenta)
+     1- Comisión Alq → «Comisión Rental - Alquiler» (55050) · 1- Comisión DTM → «Comisión Rental - Servicios (DTM)» (55051): importe por persona, a favor (suman al efectivo)
      6- Otros   → según el comentario: Cochera · Viáticos (viáticos, combustible, peajes, rendiciones) · SAC · Adicionales con nota
                   («Capacitación» por el curso de inglés, «Vacaciones trabajadas», «Sábado trabajado»).
    Quedan AFUERA, sin cargar: préstamos, compras, adelantos, hurto, errores de pago, tarjeta corporativa y lo que no se entiende (no son costo del sueldo).
@@ -13,7 +14,7 @@
   'use strict';
   const r2 = n => Math.round(n * 100) / 100;
   const sinTil = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const BEN = { hogar: 'Combo Hogar', justino: 'Combo Justino', cochera: 'Cochera', viaticos: 'Viáticos', sac: 'SAC', adicionales: 'Adicionales' };
+  const BEN = { hogar: 'Combo Hogar', justino: 'Combo Justino', cochera: 'Cochera', viaticos: 'Viáticos', sac: 'SAC', adicionales: 'Adicionales', comAlq: 'Comisión Rental - Alquiler', comServ: 'Comisión Rental - Servicios (DTM)' };
 
   /** Comentario de «Otros» → { ben, nota } (ben null = queda afuera; motivo explica por qué). */
   function clasificarOtros(comentario) {
@@ -56,6 +57,8 @@
       let ben = null, nota = '';
       if (/^4/.test(f.tipo) && /hogar/i.test(f.tipo)) ben = BEN.hogar;
       else if (/^5/.test(f.tipo) && /justino/i.test(f.tipo)) ben = BEN.justino;
+      else if (/^1/.test(f.tipo) && /comision/i.test(sinTil(f.tipo)) && /alq/i.test(f.tipo)) ben = BEN.comAlq;                       // = concepto 55050 de Tango
+      else if (/^1/.test(f.tipo) && /comision/i.test(sinTil(f.tipo)) && /dtm|serv/i.test(f.tipo)) ben = BEN.comServ;                 // = concepto 55051 de Tango
       else if (/^6/.test(f.tipo) && /otros/i.test(f.tipo)) { const c = clasificarOtros(f.comentario); if (!c.ben) { suma(c.motivo, f.importe); continue; } ben = c.ben; nota = c.nota || ''; }
       else continue;
       const k = [ben, f.periodo, a.grupo, f.legajo].join('|'), e = acc.get(k) || { ben, periodo: f.periodo, grupo: a.grupo, legajo: f.legajo, importe: 0, notas: new Set() };

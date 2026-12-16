@@ -43,3 +43,13 @@ test('la nota viaja con el uso al guardar un mes en Beneficios', () => {
   assert.equal(B.paraGuardar(res, '2025-04').usos[0].nota, 'Capacitación');
   res.filas[0].notas[7] = ''; assert.equal('nota' in B.paraGuardar(res, '2025-04').usos[0], false);   // sin nota no se manda la columna
 });
+
+test('armar: Comisión Alq y DTM de Copar → beneficios a favor por persona y mes (sin duplicar el total «Comisiones ARS»)', () => {
+  const C = require('../js/rrhh-beneficios-copart.js');
+  const f = (tipo, imp) => ({ tipo, periodo: '2025-06', legajo: 901, importe: imp, comentario: '' });
+  const r = C.armar([{ grupo: 'mens', filas: [f('1- Comision Alq', 500), f('1- Comision DTM', 300), f('2- Comisiones ARS', 800), f('2- Copart. ARS', 1000)] }], {});
+  const u = Object.fromEntries(r.usos.map(x => [x.ben, x.importe]));
+  assert.equal(u['Comisión Rental - Alquiler'], 500);
+  assert.equal(u['Comisión Rental - Servicios (DTM)'], 300);
+  assert.equal(r.usos.length, 2);
+});

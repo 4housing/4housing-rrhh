@@ -15,7 +15,7 @@
     const { sb, $el, esc, XLSX, Cop } = ctx;
     const est = { archivos: {}, res: null };
     $el.innerHTML = '<div class="card"><div class="card-h"><h3>Importar de Copar</h3></div><div class="card-b">'
-      + '<p class="nota">Elegí los Excel de Copar (<b>Administrativos</b> y/o <b>Operarios</b>): se lee la hoja «Detalle». Carga <b>Combo Hogar, Combo Justino, Cochera, Viáticos, SAC y Adicionales</b> (con nota) por persona y mes. '
+      + '<p class="nota">Elegí los Excel de Copar (<b>Administrativos</b> y/o <b>Operarios</b>): se lee la hoja «Detalle». Carga <b>Combo Hogar, Combo Justino, Cochera, Viáticos, SAC, Adicionales</b> (con nota) y las <b>comisiones</b> (Alquiler y DTM) por persona y mes. '
       + 'Quedan afuera préstamos, compras, adelantos, hurto, errores de pago y lo que no se entiende. <b>Los meses que ya están guardados en Beneficios no se tocan.</b></p>'
       + '<div class="barra" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label>Administrativos <input type="file" id="bc-adm" accept=".xlsx,.xls"></label><label>Operarios <input type="file" id="bc-ope" accept=".xlsx,.xls"></label>'
       + '<label>Desde <input type="month" id="bc-desde" value="2025-04"></label><label>Hasta <input type="month" id="bc-hasta" value="2026-06"></label></div>'
@@ -57,9 +57,10 @@
         const nombres = [...new Set(r.valores.map(v => v.ben))], idDe = {}, faltan = [];
         for (const n of nombres) {
           let b = bens.find(x => coincide(x.nombre, n));
-          if (!b && n === 'Combo Justino') {   // el único que se crea solo: descuento por persona, como el Combo Hogar
-            const ins = await sb.from('rrhh_beneficio').insert({ nombre: 'Combo Justino', signo: -1, modo: 'individual', orden: bens.length + 1 }).select('id,nombre').single();
-            if (ins.error) throw new Error('No pude crear «Combo Justino»: ' + ins.error.message); b = ins.data;
+          const CREAR = { 'Combo Justino': -1, [Cop.BEN.comAlq]: 1, [Cop.BEN.comServ]: 1 };   // los que se crean solos: Justino es descuento; las comisiones suman
+          if (!b && CREAR[n] !== undefined) {
+            const ins = await sb.from('rrhh_beneficio').insert({ nombre: n, signo: CREAR[n], modo: 'individual', orden: bens.length + 1 }).select('id,nombre').single();
+            if (ins.error) throw new Error('No pude crear «' + n + '»: ' + ins.error.message); b = ins.data; bens.push(b);
           }
           if (b) idDe[n] = b.id; else faltan.push(n);
         }

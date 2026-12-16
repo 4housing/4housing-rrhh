@@ -103,6 +103,9 @@
         const bens = est.ben.beneficios.filter(b => b.activo !== false && guardados.has(Number(b.id))), faltan = est.ben.beneficios.filter(b => b.activo !== false && !guardados.has(Number(b.id)));
         let benef = new Map(), benefDet = new Map();
         if (bens.length) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos, emp: est.emp, copar: E.coparMes(est.emp, est.escCat, est.mes) }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const d = {}; for (const b of r.beneficios) if (f.marcas[b.id]) d[b.id] = B.aporte(b, f); if (Object.keys(d).length) benefDet.set(Number(f.legajo), d); } }
+        // comisiones cargadas como beneficio (importadas de Copar): si Tango también las trae ese mes, no se cuentan dos veces (queda la de Beneficios)
+        if (otros) { const idsCom = bens.filter(b => /comision rental/.test(String(b.nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())).map(b => String(b.id));
+          if (idsCom.length) for (const [l, d] of benefDet) if (idsCom.some(i => d[i] != null) && otros.get(l)) { const o2 = Object.assign({}, otros.get(l)); delete o2[55050]; delete o2[55051]; otros.set(l, o2); } }
         if (faltan.length) avisos.push('Beneficios sin guardar en ' + mmy(est.mes) + ': ' + faltan.map(b => b.nombre).join(', ') + ' (no se cuentan; guardalos en la solapa Beneficios).');
         if (est.extrasError) avisos.push('No pude leer las extras (' + est.extrasError + '): no se cuentan. Hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación».');
         const empMes = E.empDelMes(est.emp, est.catMes, est.vig, est.mes);   // categoría vigente en el mes y vigencia por fechas
