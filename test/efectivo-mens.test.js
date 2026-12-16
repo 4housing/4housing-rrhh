@@ -114,3 +114,13 @@ test('empDelMes: categoría del mes y vigencia por fechas gana sobre activo=fals
   assert.equal(r[2].categoria, 'A');
   assert.equal(emp[0].activo, false); // no muta el original
 });
+
+test('otrosDeHistorico: dirección y quien cobró sin escala salen del histórico; con escala no se duplica', () => {
+  const esc = [{ grupo: 'administrativo', categoria: 'AAA', periodo: '2025-01', sueldo_recibo: 0, copar: 1000 }];
+  const catDe = new Map([[1, 'AAA'], [2, 'COMISION'], [3, 'SOCIOS']]);
+  const h = [{ legajo: 1, grupo: 'adm', importe: 1000 }, { legajo: 2, grupo: 'adm', importe: 500 }, { legajo: 3, grupo: 'dir', importe: 2000 }, { legajo: 1, grupo: 'dir', importe: 700 }, { legajo: 9, grupo: 'ope', importe: 50 }];
+  const r = E.otrosDeHistorico(h, catDe, esc, '2025-04');
+  assert.deepEqual([...r.keys()].sort(), [2, 3]);
+  assert.equal(r.get(2)[90002], 500);
+  assert.equal(r.get(3)[90001], 2000);
+});

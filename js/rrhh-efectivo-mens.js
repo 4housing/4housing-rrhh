@@ -20,7 +20,7 @@
   const VAC_DIAS = 25;                                                   // vacaciones trabajadas: bruto de recibo ÷ 25 por día (como «Vacaciones Liquidadas M» de Tango; verificado con 1 caso, verificalo con RRHH)
   // Conceptos que Tango liquida en efectivo y esta pantalla no calcula: se toman TAL CUAL LO LIQUIDÓ Tango cuando hay liquidación del mes («lo liquidado es lo que se pagó»).
   // 55051 «Comisión Rental - Servicios» es también la comisión DTM (decisión de administración). Las vacaciones se toman de Tango solo si la persona no tiene vacaciones cargadas en las novedades (evita contarlas dos veces).
-  const OTROS_TANGO = { 55050: 'Comisión Rental - Alquiler', 55051: 'Comisión Rental - Servicios (DTM)', 55055: 'Comisión - Ventas', 55200: 'Vacaciones liquidadas' };
+  const OTROS_TANGO = { 55050: 'Comisión Rental - Alquiler', 55051: 'Comisión Rental - Servicios (DTM)', 55055: 'Comisión - Ventas', 55200: 'Vacaciones liquidadas', 90001: 'Dirección (efectivo histórico, hoja Gcia)', 90002: 'Efectivo histórico sin escala (ej. comisión)' };
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -40,6 +40,17 @@
       const dentro = !!(v && v.egreso && String(v.egreso).slice(0, 10) >= ini && !(v.alta && String(v.alta).slice(0, 10) > fin));
       return Object.assign({}, e, { categoria: cat, activo: dentro ? true : e.activo });
     });
+  }
+  /** Meses sin liquidación de Tango: efectivo histórico (hojas Gcia → grupo 'dir', Admin → 'adm') de quien NO tiene escala administrativa ese mes → Map(legajo → {90001|90002: importe}).
+   *  Quien sí tiene escala ya se calcula con la escala (no se suma dos veces). h: [{legajo,grupo,importe}] · catDe: Map(legajo → categoría del mes). */
+  function otrosDeHistorico(h, catDe, escCat, periodo) {
+    const m = new Map();
+    for (const f of h || []) {
+      const l = Number(f.legajo), imp = num(f.importe); if (!imp || (f.grupo !== 'dir' && f.grupo !== 'adm')) continue;
+      if (vigente(escCat, catDe && catDe.get(l), periodo)) continue;
+      const k = f.grupo === 'dir' ? 90001 : 90002, d = m.get(l) || {}; d[k] = r2((d[k] || 0) + imp); m.set(l, d);
+    }
+    return m;
   }
   /** Escala vigente (administrativa) de la categoría: el valor del mes o el último anterior → fila o null. */
   function vigente(escCat, categoria, periodo) {
@@ -112,5 +123,5 @@
   }
   /** Texto corto de las cantidades de una persona (ej. «1,5 hs extra · 2 sáb»). */
   const detalleCant = c => TIPOS_EF.filter(t => c[t] > 0).map(t => String(c[t]).replace('.', ',') + ' ' + ETQ[t]).join(' · ');
-  return { OTROS_TANGO, otrosDeTango, NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, categoriaEn, empDelMes, coparMes, redondear, importeExtra, calcular, detalleCant };
+  return { OTROS_TANGO, otrosDeTango, NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, categoriaEn, empDelMes, otrosDeHistorico, coparMes, redondear, importeExtra, calcular, detalleCant };
 });
