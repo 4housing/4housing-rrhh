@@ -206,7 +206,7 @@
 
   /* ------------------------ qué amerita una decisión ------------------------ */
   // Códigos de novedad que justifican (o ya resuelven) un día sin fichadas.
-  const JUSTIFICACION = { HSENF: 'Enfermedad', LICART: 'Licencia por ART', HSJUS: 'Horas justificadas', HSJUSVA: 'Horas justificadas', VACJOR: 'Vacaciones', VACM: 'Vacaciones', VACPED: 'Vacaciones (pedido sin aprobar)', VACAPR: 'Vacaciones (autorizadas, sin novedad todavía)',
+  const JUSTIFICACION = { HSENF: 'Enfermedad', LICART: 'Licencia por ART', HSJUS: 'Horas justificadas', HSJUSVA: 'Horas justificadas', VACJOR: 'Vacaciones', VACM: 'Vacaciones', HSDESC: 'Descanso compensatorio', VACPED: 'Vacaciones (pedido sin aprobar)', VACAPR: 'Vacaciones (autorizadas, sin novedad todavía)',
     HSINJ: 'Ausencia injustificada (ya cargada)', LICSSDO: 'Licencia sin goce', LICCUIFAM: 'Licencia por cuidado familiar', MATERNIDAD: 'Maternidad', MATRIMONIO: 'Matrimonio', MATRIM: 'Matrimonio',
     NACIMIENTO: 'Nacimiento', PATERNIDAD: 'Paternidad', GREMIAL: 'Licencia gremial', FALLECIM: 'Fallecimiento', EXAMEN: 'Examen', 'MÉDICO': 'Médico', TRAMITE: 'Trámite', SANGRE: 'Donación de sangre', MUDANZA: 'Mudanza', TEMPORAL: 'Temporal', EXCEDENCIA: 'Excedencia' };
   const ACCION = ['ausente', 'fichada_unica', 'mas_de_dos', 'sin_horario', 'dia_sin_horario', 'revisar_feriado', 'salida_temprana', 'tarde'];
@@ -326,7 +326,7 @@
   function ausentismoDia(p) {
     const cero = { inj: 0, just: 0, vac: 0 }, esp = p.esperadoMin || 0;
     if (!esp || (p.marcas || []).includes('feriado')) return cero;
-    if (p.marcas.includes('ausente')) { const k = celdaCalendario(p).clase; return k === 'vac' || k === 'vacped' ? { ...cero, vac: esp } : k === 'justificada' ? { ...cero, just: esp } : { ...cero, inj: esp }; }
+    if (p.marcas.includes('ausente')) { const k = celdaCalendario(p).clase; return k === 'vac' || k === 'vacped' || k === 'desc' ? { ...cero, vac: esp } : k === 'justificada' ? { ...cero, just: esp } : { ...cero, inj: esp }; }
     if (p.n === 1) return cero;
     const falta = Math.max(0, esp - ((p.pagado && p.pagado['NORMAL 1']) || 0));
     return p.resolucion === 'justificada' ? { ...cero, just: falta } : { ...cero, inj: falta };
@@ -340,6 +340,7 @@
       if (cods.includes('VACPED')) return { texto: 'Vac.', clase: 'vacped', extras: '', menos: '' };      // pedido de vacaciones todavía sin novedad generada (naranja)
       if (cods.includes('AVISOA')) return { texto: 'Aviso', clase: 'avisoa', extras: '', menos: '' };       // avisó la ausencia y el supervisor la autorizó: NO la justifica (eso lo decide RRHH)
       if (cods.includes('AVISOP')) return { texto: 'Aviso', clase: 'avisop', extras: '', menos: '' };       // avisó la ausencia, pendiente de autorización
+      if (cods.includes('HSDESC')) return { texto: 'Desc.', clase: 'desc', extras: '', menos: '' };            // descanso compensatorio (p. ej. post montaje): la liquidación lo paga, no es ausencia
       if (cods.includes('HSENF')) return { texto: 'Enf.', clase: 'justificada', extras: '', menos: '' };
       if (cods.includes('LICART')) return { texto: 'ART', clase: 'justificada', extras: '', menos: '' };
       if (!cods.includes('HSINJ') && (p.justificacion || p.resolucion === 'justificada')) return { texto: 'Aus J.', clase: 'justificada', extras: '', menos: '' };
