@@ -58,3 +58,12 @@ test('socios: sin pago en Tango se dan por pagados por asiento (copar de la esca
   assert.equal(r.filas.find(f => f.legajo === 9102).estado, 'sinpago');   // un administrativo común sigue figurando sin pago
   assert.equal(r.totales.dif, 800000);
 });
+
+test('calcular: sin fecha de alta posterior al mes y egreso posterior gana sobre activo=false', () => {
+  const C2 = require('../js/rrhh-copar-admin.js');
+  const esc = [{ grupo: 'administrativo', categoria: 'AAA', periodo: '2025-01', sueldo_recibo: 0, copar: 1000 }];
+  const emp = [{ legajo: 1, activo: true, categoria: 'AAA', fechaAlta: '2025-06-01' }, { legajo: 2, activo: true, categoria: 'AAA', fechaAlta: '2025-04-30' },
+    { legajo: 3, activo: false, categoria: 'AAA', fechaEgreso: '2025-06-06' }, { legajo: 4, activo: false, categoria: 'AAA', fechaEgreso: '2025-03-01' }];
+  const r = C2.calcular({ periodo: '2025-04', emp, escCat: esc, pagadoOC: null, pagadoHist: null });
+  assert.deepEqual(r.filas.map(f => f.legajo), [2, 3]);
+});

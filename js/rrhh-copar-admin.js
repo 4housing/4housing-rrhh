@@ -49,8 +49,10 @@
       const legajo = Number(e.legajo), esc = e.categoria ? vigente(o.escCat, e.categoria, periodo) : null, pag = pagado.has(legajo) ? pagado.get(legajo) : null;
       const hay = pag != null && Math.abs(pag) >= 0.005;
       if (!esc && !hay) continue;                                           // ni escala administrativa ni pago: no es de esta pantalla
-      if (e.activo === false && !hay) continue;                             // egresado sin pago ese mes: no se lista
+      const enVig = !!(e.fechaEgreso && String(e.fechaEgreso).slice(0, 7) >= periodo);   // egresó este mes o después: en el mes trabajaba
+      if (e.activo === false && !hay && !enVig) continue;                             // egresado sin pago ese mes: no se lista
       if (e.fechaEgreso && String(e.fechaEgreso).slice(0, 7) < periodo && !hay) continue; // con fecha de egreso: se incluye hasta ese mes, después no aparece
+      if (e.fechaAlta && String(e.fechaAlta).slice(0, 7) > periodo && !hay) continue;  // todavía no había ingresado en el mes: no se lista (si tiene pago, se lista igual)
       vistos.add(legajo);
       filas.push(armar(legajo, e.nombre, e.categoria || '', esc, pag, fuente, periodo));
     }
