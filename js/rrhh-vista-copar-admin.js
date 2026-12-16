@@ -40,6 +40,7 @@
         let emp; try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,fecha_egreso', ['legajo']); } catch (e0) { try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo', ['legajo']); } catch (e) { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala', ['legajo']); } }
         est.emp = emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, fechaEgreso: e.fecha_egreso || null, categoria: e.categoria_escala || e.categoria_recibo || '' }));
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
+        est.catMes = new Map(); try { (await traerTodo(sb, 'rrhh_legajo_categoria_mes', 'legajo,desde,categoria', ['legajo', 'desde'])).forEach(r => { const l = Number(r.legajo); if (!est.catMes.has(l)) est.catMes.set(l, []); est.catMes.get(l).push({ desde: r.desde, categoria: r.categoria }); }); } catch (e) { /* sin sql/rrhh_94: categoría actual */ }
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
       } catch (e) { msg('No pude cargar: ' + e.message, 'mal'); return; }
       const conOC = est.lotes.filter(l => l.empresa === '4H_OC' && (l.tipo === 'liquidacion' || l.tipo === 'resumen')).map(l => l.periodo).sort();
@@ -54,7 +55,8 @@
         let pagadoOC = null, pagadoHist = null;
         if (hayOC) pagadoOC = C.pagadoDeLiquidacion(await traerTodo(sb, 'rrhh_liquidacion_filas', 'legajo,nro_concepto,importe', ['id'], { periodo: est.mes, empresa: '4H_OC', nro_concepto: C.CONCEPTO_COPAR_ADM }));
         else { try { const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,grupo,importe', ['legajo'], { periodo: est.mes, grupo: 'adm' }); if (h.length) pagadoHist = C.pagadoDeHistorico(h); } catch (e) { /* sin rrhh_22: no hay histórico */ } }
-        est.res = C.calcular({ periodo: est.mes, emp: est.emp, escCat: est.escCat, pagadoOC, pagadoHist });
+        const EM = root.RRHHEfectivoMens, empMes = EM ? est.emp.map(e => Object.assign({}, e, { categoria: EM.categoriaEn(e.categoria, est.catMes && est.catMes.get(Number(e.legajo)), est.mes) })) : est.emp;   // categoría que tenía en el mes
+        est.res = C.calcular({ periodo: est.mes, emp: empMes, escCat: est.escCat, pagadoOC, pagadoHist });
       } catch (e) { msg('No pude cargar ' + mmy(est.mes) + ': ' + e.message, 'mal'); return; }
       pintar();
     }
