@@ -102,7 +102,7 @@
         { k: 'observaciones', titulo: 'Observaciones', cls: 'izq', min: 200, texto: f => f.observaciones || '' },
         { k: 'origen', titulo: 'Origen', cls: 'izq', texto: f => (f.origen === 'fichadas' ? 'Desde Fichadas' : f.origen === 'vacaciones' ? 'Vacaciones' : 'Manual') },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 130, texto: f => (f.exportado_en ? 'Exportada ' + dmy(f.exportado_en.slice(0, 10)) : 'Pendiente'), valor: f => (f.exportado_en ? 1 : 0) },
-        { k: 'acc', titulo: '', cls: 'izq', min: 80, anchoMin: 80, texto: () => '', html: f => (puedeEditar && !f.exportado_en ? '<button type="button" class="btn-mini" data-del="' + esc(f.id) + '">Borrar</button>' : '') }];
+        { k: 'acc', titulo: '', cls: 'izq', min: 80, anchoMin: 80, texto: () => '', html: f => (puedeEditar && !f.exportado_en ? '<button type="button" class="btn-mini" data-obs="' + esc(f.id) + '" title="Cambiar la observación de esta novedad">Editar observación</button> <button type="button" class="btn-mini" data-del="' + esc(f.id) + '">Borrar</button>' : '') }];
       est.grid = Tabla.crear({ el: $('nv-tabla'), id: 'novedades-v1', columnas: cols, esc,
         pie: rows => ['', '', '', 'TOTAL · ' + rows.length + ' renglones', '', '', String(rows.reduce((s, f) => s + Number(f.cantidad), 0)).replace('.', ','), rows.reduce((s, f) => s + Number(f.valor), 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), '', '', '', ''] });
       est.grid.render(visibles());
@@ -112,6 +112,16 @@
     $('nv-f-mes').addEventListener('change', ev => { est.mes = ev.target.value; pintar(); });
 
     $('nv-tabla').addEventListener('click', async ev => {
+      const o = ev.target.closest('button[data-obs]');
+      if (o) {
+        const f = est.filas.find(x => x.id === o.dataset.obs); if (!f || f.exportado_en) return;
+        const nueva = window.prompt('Observación de la novedad ' + f.codigo + ' · legajo ' + f.legajo + ' · ' + dmy(f.fecha) + ' (máx. 200 caracteres; vacío = sin observación):', f.observaciones || '');
+        if (nueva === null) return;
+        const obs = nueva.trim().slice(0, 200);
+        const { error } = await sb.from('rrhh_novedades_carga').update({ observaciones: obs || null }).eq('id', f.id).is('exportado_en', null);
+        if (error) { alert('No se pudo guardar la observación: ' + error.message); return; }
+        f.observaciones = obs || null; pintar(); return;
+      }
       const b = ev.target.closest('button[data-del]'); if (!b) return;
       const f = est.filas.find(x => x.id === b.dataset.del); if (!f || f.exportado_en) return;
       if (!window.confirm('¿Borrar la novedad ' + f.codigo + ' del legajo ' + f.legajo + ' (' + dmy(f.fecha) + ')?')) return;
