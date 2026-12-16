@@ -115,11 +115,12 @@
         const ini = est.mes + '-01', fin = est.mes + '-31', fueraVig = new Set();
         for (const [l, v] of est.vig || []) if ((v.alta && String(v.alta).slice(0, 10) > fin) || (v.egreso && String(v.egreso).slice(0, 10) < ini)) { fueraVig.add(Number(l)); fuera.add(Number(l)); }
         // Meses SIN liquidación de Tango OC: la dirección (hoja Gcia) y quien cobró en efectivo sin tener escala ese mes (por ejemplo, solo comisión) salen del efectivo histórico cargado con el libro del mes
-        const histOtros = new Map();
+        const histOtros = new Map(); let coparPagado = null;
         if (!otros) {
           try {
             const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,grupo,importe', ['legajo'], { periodo: est.mes });
             const catDe = new Map(empMes.map(e => [Number(e.legajo), e.categoria]));
+            coparPagado = E.coparPagadoDeHistorico(h);
             for (const [l, d] of E.otrosDeHistorico(h, catDe, est.escCat, est.mes, new Set([...(est.vig || new Map())].filter(([, v]) => v.egreso && String(v.egreso).slice(0, 7) === est.mes).map(([l]) => Number(l))))) histOtros.set(l, d);
           } catch (e) { /* sin sql/rrhh_22 o sin permiso: esas personas no se agregan */ }
         }
@@ -139,7 +140,7 @@
         const extras = est.extras.filter(x => !fuera.has(Number(x.legajo)));
         const pendExtras = extras.filter(x => x.estado === 'pendiente' && String(x.fecha).slice(0, 7) === est.mes).length;
         if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
-        est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, otros, benef, benefDet, bonos, adelantos: adel, tango });
+        est.res = E.calcular({ periodo: est.mes, emp, escCat: est.escCat, extras, otros, benef, benefDet, bonos, adelantos: adel, tango, coparPagado });
         if (PERM.editar.has('costos') && root.RRHHConciliacion && est.res.filas.length) root.RRHHConciliacion.guardarFoto(sb, { periodo: est.mes, grupo: 'mens', personas: est.res.filas.length, totalApp: est.res.totales.total - est.res.totales.asiento, totalTango: est.res.filas.some(f => f.tango != null) ? est.res.totales.tango : null });
         if (PERM.editar.has('costos') && root.RRHHEfectivoApp && !cerrado(est.mes)) { const bn = new Map(est.ben.beneficios.map(b => [Number(b.id), b.nombre])); root.RRHHEfectivoApp.guardar(sb, { periodo: est.mes, grupo: 'mens', filas: est.res.filas.map(f => root.RRHHEfectivoApp.deFila('mens', f, bn)) }); }
         est.res.fuera = fuera.size; est.res.fueraVig = fueraVig.size; est.extrasMes = extras;
@@ -159,11 +160,11 @@
         + '<br><b>Total a pagar en efectivo: $ ' + ars(t.total) + '</b>' + (hayTango ? ' · Tango liquidó: $ ' + ars(t.tango) + ' · Diferencia: $ ' + ars(t.total - t.tango) + ' (coinciden ' + cuenta('ok') + ', por asiento ' + cuenta('asiento') + ' = $ ' + ars(t.asiento) + ', difieren ' + cuenta('dif') + ', sin escala ' + cuenta('sinescala') + ')' : '')
         + r.avisos.map(a => '<br><span style="color:#a15c00">⚠ ' + esc(a) + '</span>').join('') + '</div></div>';
       const num0 = v => Number(v) || 0, esSac = b => b.modo === 'sac', esAdel = b => /^adelantos? de copar/i.test(String(b.nombre || '').trim()), adelBen = r.benCols.find(esAdel);
-      const num = (k, tit, f, min) => ({ k, titulo: tit, tipo: 'n', min: min || 98, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 });
+      const num = (k, tit, f, min, tip) => Object.assign({ k, titulo: tit, tipo: 'n', min: min || 98, texto: x => mon(f(x) || 0), valor: x => f(x) || 0 }, tip ? { html: x => (tip(x) ? '<span title="' + esc(tip(x)) + '" style="cursor:help;color:#a15c00">' + mon(f(x) || 0) + '</span>' : mon(f(x) || 0)) } : {});
       const cols = [{ k: 'leg', titulo: 'Leg.', tipo: 'n', cls: 'izq', sticky: true, min: 38, texto: f => String(f.legajo), valor: f => f.legajo },
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 100, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón') + (f.categoria ? ' · ' + f.categoria : '')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre },
         { k: 'base', titulo: 'Base', tipo: 'n', min: 90, texto: f => mon(f.base), html: f => '<span title="Bruto de recibo $ ' + ars(f.sueldo / E.NETO) + ' (sueldo ' + mon(f.sueldo) + ' ÷ 0,83) + copar $ ' + ars(f.copar) + (f.escalaDesde && f.escalaDesde !== est.mes ? ' · escala de ' + mmy(f.escalaDesde) : '') + '">' + mon(f.base) + '</span>', valor: f => f.base },
-        num('copar', 'Copar', f => f.copar, 90),
+        num('copar', 'Copar', f => f.copar, 90, f => (f.coparEscala > f.copar + 0.5 ? 'Escala: $ ' + ars(f.coparEscala) + ' · se tomó lo pagado (proporcional por días o ajuste): $ ' + ars(f.copar) : '')),
         { k: 'extras', titulo: 'Extras', tipo: 'n', min: 90, texto: f => mon(f.extras), html: f => '<span title="' + esc(E.detalleCant(f.cant)) + '" style="cursor:help">' + mon(f.extras || 0) + '</span>', valor: f => f.extras },
         ...(r.totales.otros ? [{ k: 'otros', titulo: 'Otros\nTango', tipo: 'n', min: 84, texto: f => mon(f.otros || 0), html: f => '<span title="' + esc(Object.entries(f.otrosDet || {}).map(([n, v]) => (E.OTROS_TANGO[n] || n) + ': $ ' + ars(v)).join(' · ')) + '" style="cursor:help">' + mon(f.otros || 0) + '</span>', valor: f => f.otros || 0 }] : []),
         // orden: beneficios comunes · Bono proyecto · SAC · Adelantos de Copar (manual de Beneficios + registro de la solapa Préstamos › Adelantos de Copar)
