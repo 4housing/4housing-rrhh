@@ -24,6 +24,23 @@
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 
+  /** Categoría de un legajo en un mes: la última entrada con desde ≤ periodo; antes de la primera, la primera; sin entradas, la actual. lista = [{desde:'AAAA-MM', categoria}] (cualquier orden). */
+  function categoriaEn(actual, lista, periodo) {
+    const l = (lista || []).filter(x => x && x.categoria && x.desde).slice().sort((a, b) => (a.desde < b.desde ? -1 : a.desde > b.desde ? 1 : 0));
+    if (!l.length) return actual;
+    let c = l[0].categoria; for (const x of l) if (x.desde <= periodo) c = x.categoria;
+    return c;
+  }
+  /** Ajusta el padrón al mes: categoría vigente en ese mes (catMes: Map(legajo → lista)) y, si la persona está dentro de su vigencia por fechas (alta ≤ fin de mes y egreso ≥ inicio), ya no se descarta por «activo = false».
+   *  vig: Map(legajo → {alta, egreso}) | null. Devuelve copias; no toca el original. */
+  function empDelMes(emp, catMes, vig, periodo) {
+    const ini = periodo + '-01', fin = periodo + '-31';
+    return (emp || []).map(e => {
+      const l = Number(e.legajo), v = vig && vig.get(l), cat = categoriaEn(e.categoria, catMes && catMes.get(l), periodo);
+      const dentro = !!(v && v.egreso && String(v.egreso).slice(0, 10) >= ini && !(v.alta && String(v.alta).slice(0, 10) > fin));
+      return Object.assign({}, e, { categoria: cat, activo: dentro ? true : e.activo });
+    });
+  }
   /** Escala vigente (administrativa) de la categoría: el valor del mes o el último anterior → fila o null. */
   function vigente(escCat, categoria, periodo) {
     const cat = String(categoria == null ? '' : categoria).trim(); let mejor = null;
@@ -95,5 +112,5 @@
   }
   /** Texto corto de las cantidades de una persona (ej. «1,5 hs extra · 2 sáb»). */
   const detalleCant = c => TIPOS_EF.filter(t => c[t] > 0).map(t => String(c[t]).replace('.', ',') + ' ' + ETQ[t]).join(' · ');
-  return { OTROS_TANGO, otrosDeTango, NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, coparMes, redondear, importeExtra, calcular, detalleCant };
+  return { OTROS_TANGO, otrosDeTango, NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, categoriaEn, empDelMes, coparMes, redondear, importeExtra, calcular, detalleCant };
 });

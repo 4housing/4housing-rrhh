@@ -47,6 +47,7 @@
         let emp; try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,tipo_pago', ['legajo']); } catch (e) { try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo', ['legajo']); } catch (e2) { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala', ['legajo']); } }
         est.emp = emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, categoria: e.categoria_escala || e.categoria_recibo || '', jornalizado: e.tipo_pago === 'jornalizado' }));
         est.vig = new Map(); try { (await traerTodo(sb, 'rrhh_empleados', 'legajo,ultima_alta,alta_tango,fecha_egreso', ['legajo'])).forEach(e => est.vig.set(Number(e.legajo), { alta: e.ultima_alta || e.alta_tango || null, egreso: e.fecha_egreso || null })); } catch (e) { /* sin fechas de alta y egreso: no se filtra por vigencia */ }
+        est.catMes = new Map(); try { (await traerTodo(sb, 'rrhh_legajo_categoria_mes', 'legajo,desde,categoria', ['legajo', 'desde'])).forEach(r => { const l = Number(r.legajo); if (!est.catMes.has(l)) est.catMes.set(l, []); est.catMes.get(l).push({ desde: r.desde, categoria: r.categoria }); }); } catch (e) { /* sin sql/rrhh_94: se usa la categoría actual */ }
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
         est.ben = { beneficios: await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']), valores: (await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor,grupo', ['periodo', 'beneficio_id'])).filter(v => (v.grupo || 'mens') === 'mens'),
@@ -104,12 +105,13 @@
         if (bens.length) { const r = B.armar({ periodo: est.mes, beneficios: bens, valores: est.ben.valores, usos: est.ben.usos, emp: est.emp, copar: E.coparMes(est.emp, est.escCat, est.mes) }); for (const f of r.filas) { if (Math.abs(f.impacto) > 0.004) benef.set(Number(f.legajo), f.impacto); const d = {}; for (const b of r.beneficios) if (f.marcas[b.id]) d[b.id] = B.aporte(b, f); if (Object.keys(d).length) benefDet.set(Number(f.legajo), d); } }
         if (faltan.length) avisos.push('Beneficios sin guardar en ' + mmy(est.mes) + ': ' + faltan.map(b => b.nombre).join(', ') + ' (no se cuentan; guardalos en la solapa Beneficios).');
         if (est.extrasError) avisos.push('No pude leer las extras (' + est.extrasError + '): no se cuentan. Hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación».');
+        const empMes = E.empDelMes(est.emp, est.catMes, est.vig, est.mes);   // categoría vigente en el mes y vigencia por fechas
         // los jornalizados no van acá (se liquidan con jornales): se sacan salvo que tengan escala administrativa (legajos 1000 a 1003, socios)
-        const fuera = new Set(est.emp.filter(e => e.jornalizado && !E.vigente(est.escCat, e.categoria, est.mes)).map(e => Number(e.legajo)));
+        const fuera = new Set(empMes.filter(e => e.jornalizado && !E.vigente(est.escCat, e.categoria, est.mes)).map(e => Number(e.legajo)));
         // quien todavía no había ingresado en el mes, o ya se había ido, no se liquida (según las fechas de alta y egreso del padrón; sin fecha se asume vigente)
         const ini = est.mes + '-01', fin = est.mes + '-31', fueraVig = new Set();
         for (const [l, v] of est.vig || []) if ((v.alta && String(v.alta).slice(0, 10) > fin) || (v.egreso && String(v.egreso).slice(0, 10) < ini)) { fueraVig.add(Number(l)); fuera.add(Number(l)); }
-        const emp = est.emp.filter(e => !fuera.has(Number(e.legajo)));
+        const emp = empMes.filter(e => !fuera.has(Number(e.legajo)));
         const bonos = est.pagosBono ? Be.mapaMes(est.pagosBono, est.mes) : null;
         const adel = est.adelantos ? Ade.mapaMes(est.adelantos, est.mes) : null;
         if (est.adelError && !/does not exist|schema cache|relation/i.test(est.adelError)) avisos.push('No pude leer los adelantos de copar (' + est.adelError + '): no se cuentan. Hace falta permiso Ver en «Liquidación».');
