@@ -34,8 +34,8 @@
     const $ = id => document.getElementById(id), puede = PERM.editar.has('costos'), hoy = new Date(), mesHoy = hoy.getFullYear() + '-' + pad(hoy.getMonth() + 1);
     const est = { beneficios: [], valores: [], usos: [], emp: [], escCat: [], mes: mesHoy, res: null, grid: null, sucio: false, sub: 'resumen', soloCon: true, grupo: grupoFijo || 'mens', gr: new Map() };
     $main.innerHTML = '<div id="be-fijo" style="position:sticky;top:0;z-index:15;background:var(--bg,#eceae1);padding-bottom:4px"><div class="barra"><label>Mes <select id="be-mes"></select></label><label>Grupo <select id="be-grupo"><option value="mens">Mensualizados</option><option value="ope">Operarios</option></select></label><span class="sp"></span>'
-      + (puede ? '<button type="button" class="btn" id="be-guardar" disabled>Guardar mes</button>' : '') + '<button type="button" class="btn sec" id="be-xlsx">Exportar a Excel</button></div>'
-      + '<div class="barra" id="be-tabs" style="margin:6px 0"></div><div class="est" id="be-msg" style="margin:6px 0"></div><div id="be-cab"></div></div><div id="be-tabla"></div><div id="be-pie"></div>'
+      + (puede ? '<button type="button" class="btn" id="be-guardar" disabled>Guardar mes</button>' : '') + (puede ? '<button type="button" class="btn sec" id="be-copart" title="Carga Combo Hogar, Justino, Cochera, Viáticos, SAC y Adicionales desde los Excel de Copar">Importar de Copar</button> ' : '') + '<button type="button" class="btn sec" id="be-xlsx">Exportar a Excel</button></div>'
+      + '<div class="barra" id="be-tabs" style="margin:6px 0"></div><div class="est" id="be-msg" style="margin:6px 0"></div><div id="be-cab"></div></div><div id="be-copart-c"></div><div id="be-tabla"></div><div id="be-pie"></div>'
       + '<p class="nota">Un mes sin guardar muestra como propuesta lo del último mes guardado; tocá «Guardar mes» para que valga. '
       + '<b>Combo Hogar</b>: un valor por mes y una casilla «Usa» por persona («Bonificado» = lo usa y no lo paga). <b>SAC</b>: tildá a quién le corresponde; se paga el 50% de su copar del mes. '
       + '<b>Los demás</b>: tildá a la persona y escribí su importe. El impacto es lo que se descuenta (−) o se paga (+) en la «Liquidación».</p>';
@@ -44,7 +44,7 @@
 
     function meses() {
       const s = new Set([mesHoy, est.mes]); est.valores.forEach(v => s.add(v.periodo));
-      for (let i = 0, d = new Date(hoy.getFullYear(), hoy.getMonth(), 1); i < 18; i++, d.setMonth(d.getMonth() - 1)) s.add(d.getFullYear() + '-' + pad(d.getMonth() + 1));
+      for (let i = 0, d = new Date(hoy.getFullYear(), hoy.getMonth(), 1); i < 36; i++, d.setMonth(d.getMonth() - 1)) s.add(d.getFullYear() + '-' + pad(d.getMonth() + 1));
       return [...s].sort().reverse();
     }
     function pintarMeses() { $('be-mes').innerHTML = meses().map(m => '<option value="' + m + '"' + (m === est.mes ? ' selected' : '') + '>' + mmy(m) + '</option>').join(''); }
@@ -134,7 +134,7 @@
       if (b) pintarBeneficio(b); else pintarResumen();
       const n = $('be-pie'); if (n) n.innerHTML = ''; fijarArriba();
       const g = $('be-guardar'); if (g) g.disabled = !(est.sucio || est.res.beneficios.some(x => !x.guardado));
-      if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button> <button type="button" class="btn sec" id="be-copart">Importar de Copar</button></div><div id="be-copart-c"></div>';
+      if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>';
     }
 
     if (grupoFijo) { $('be-grupo').value = grupoFijo; $('be-grupo').closest('label').style.display = 'none'; }      // cada solapa de efectivo trabaja solo su grupo
@@ -182,8 +182,12 @@
         } catch (e) { msg('No pude guardar: ' + e.message + '. Volvé a tocar «Guardar mes» (los tildes se reescriben completos).', 'mal'); $('be-guardar').disabled = false; return; }
         await cargar(); msg('Guardado ' + mmy(est.mes) + '.', 'ok');
       });
+      $('be-copart').addEventListener('click', async () => {
+        const c = $('be-copart-c'); if (c.innerHTML) { c.innerHTML = ''; return; }   // segundo clic = cerrar
+        if (!root.RRHHVistaBeneficiosCopart || !root.RRHHBeneficiosCopart) { msg('Falta cargar el importador de Copar: recargá la página.', 'mal'); return; }
+        await root.RRHHVistaBeneficiosCopart.montar({ sb, $el: c, esc, XLSX, Cop: root.RRHHBeneficiosCopart, alTerminar: cargar }); c.scrollIntoView({ block: 'nearest' });
+      });
       $('be-pie').addEventListener('click', async ev => {
-        if (ev.target.closest('#be-copart')) { if (!root.RRHHVistaBeneficiosCopart) return; await root.RRHHVistaBeneficiosCopart.montar({ sb, $el: $('be-copart-c'), esc, XLSX, Cop: root.RRHHBeneficiosCopart, alTerminar: cargar }); return; }
         if (!ev.target.closest('#be-nuevo-b')) return;
         const n = $('be-nuevo-n').value.trim(); if (!n) { msg('Escribí el nombre del beneficio.', 'warn'); return; }
         if (est.sucio && !confirm('Hay cambios sin guardar; al agregar el beneficio se pierden. ¿Seguir?')) return;
