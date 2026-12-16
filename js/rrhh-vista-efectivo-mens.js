@@ -110,7 +110,7 @@
         if (est.extrasError) avisos.push('No pude leer las extras (' + est.extrasError + '): no se cuentan. Hace falta permiso Ver en «Autorizar solicitudes» o «Liquidación».');
         const empMes = E.empDelMes(est.emp, est.catMes, est.vig, est.mes);   // categoría vigente en el mes y vigencia por fechas
         // los jornalizados no van acá (se liquidan con jornales): se sacan salvo que tengan escala administrativa (legajos 1000 a 1003, socios)
-        const fuera = new Set(empMes.filter(e => e.jornalizado && !E.vigente(est.escCat, e.categoria, est.mes)).map(e => Number(e.legajo)));
+        const fuera = new Set(empMes.filter(e => (e.jornalizado || /^(op|opc|operario)\b/i.test(String(e.categoria || '').trim())) && !E.vigente(est.escCat, e.categoria, est.mes)).map(e => Number(e.legajo)));
         // quien todavía no había ingresado en el mes, o ya se había ido, no se liquida (según las fechas de alta y egreso del padrón; sin fecha se asume vigente)
         const ini = est.mes + '-01', fin = est.mes + '-31', fueraVig = new Set();
         for (const [l, v] of est.vig || []) if ((v.alta && String(v.alta).slice(0, 10) > fin) || (v.egreso && String(v.egreso).slice(0, 10) < ini)) { fueraVig.add(Number(l)); fuera.add(Number(l)); }

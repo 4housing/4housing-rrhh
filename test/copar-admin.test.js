@@ -67,3 +67,15 @@ test('calcular: sin fecha de alta posterior al mes y egreso posterior gana sobre
   const r = C2.calcular({ periodo: '2025-04', emp, escCat: esc, pagadoOC: null, pagadoHist: null });
   assert.deepEqual(r.filas.map(f => f.legajo), [2, 3]);
 });
+
+test('calcular: en meses sin Tango, lo pagado menor que la escala es «Proporcional» y no hay diferencia', () => {
+  const C3 = require('../js/rrhh-copar-admin.js');
+  const e = [{ grupo: 'administrativo', categoria: 'AAA', periodo: '2025-01', sueldo_recibo: 0, copar: 1000 }];
+  const emp = [{ legajo: 1, activo: true, categoria: 'AAA' }, { legajo: 2, activo: true, categoria: 'AAA' }];
+  const r = C3.calcular({ periodo: '2025-05', emp, escCat: e, pagadoOC: null, pagadoHist: new Map([[1, 400], [2, 1000]]) });
+  const f = Object.fromEntries(r.filas.map(x => [x.legajo, x]));
+  assert.equal(f[1].estado, 'prorrata'); assert.equal(f[1].dif, 0); assert.equal(f[1].copar, 400); assert.equal(f[1].coparEscala, 1000);
+  assert.equal(f[2].estado, 'ok');
+  const t = C3.calcular({ periodo: '2025-05', emp, escCat: e, pagadoOC: new Map([[1, 400], [2, 1000]]), pagadoHist: null });
+  assert.equal(t.filas[0].estado, 'dif');   // con Tango sigue siendo una diferencia real
+});

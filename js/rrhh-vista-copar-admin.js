@@ -18,7 +18,7 @@
     }
     return out;
   }
-  const ESTADO_COLOR = { ok: ['#d9f0de', '#1e6b32'], dif: ['#fff1c2', '#8a6a00'], sinpago: ['#f8d7d4', '#a5271f'], sinescala: ['#f8d7d4', '#a5271f'], asiento: ['#d9f0de', '#1e6b32'], sinfuente: ['#eceff1', '#5f6368'] };
+  const ESTADO_COLOR = { ok: ['#d9f0de', '#1e6b32'], prorrata: ['#d9f0de', '#1e6b32'], dif: ['#fff1c2', '#8a6a00'], sinpago: ['#f8d7d4', '#a5271f'], sinescala: ['#f8d7d4', '#a5271f'], asiento: ['#d9f0de', '#1e6b32'], sinfuente: ['#eceff1', '#5f6368'] };
 
   async function montar(ctx) {
     const { sb, $main, esc, PERM, XLSX, Copar: C, Tabla, titulo } = ctx;
@@ -72,7 +72,7 @@
         { k: 'persona', titulo: 'Persona', cls: 'izq', sticky: true, min: 116, texto: f => corto(f.nombre) || '(sin padrón)', html: f => '<span title="' + esc(f.legajo + ' · ' + (f.nombre || 'sin padrón')) + '">' + esc(corto(f.nombre) || '(sin padrón)') + '</span>', valor: f => f.nombre },
         { k: 'cat', titulo: 'Categoría', cls: 'izq', min: 64, texto: f => f.categoria, valor: f => f.categoria },
         { k: 'desde', titulo: 'Escala de', min: 60, texto: f => (f.escalaDesde ? mmy(f.escalaDesde) : ''), html: f => (f.escalaDesde && f.escalaDesde !== est.mes ? '<span title="No hay escala de ' + esc(mmy(est.mes)) + ' para esta categoría: se usa la del último mes anterior" style="color:#a15c00">' + esc(mmy(f.escalaDesde)) + '</span>' : esc(f.escalaDesde ? mmy(f.escalaDesde) : '')), valor: f => f.escalaDesde || '' },
-        { k: 'copar', titulo: 'Copar escala', tipo: 'n', min: 84, texto: f => mon(f.copar), valor: f => f.copar },
+        { k: 'copar', titulo: 'Copar escala', tipo: 'n', min: 84, texto: f => mon(f.copar), html: f => (f.coparEscala ? '<span title="' + esc('Escala completa: $ ' + mon(f.coparEscala) + ' · se pagó proporcional (días de ingreso o egreso): $ ' + mon(f.copar)) + '" style="cursor:help;color:#a15c00">' + mon(f.copar) + '</span>' : mon(f.copar)), valor: f => f.copar },
         { k: 'pagado', titulo: 'Pagado', tipo: 'n', min: 84, texto: f => mon(f.pagado), valor: f => f.pagado },
         { k: 'dif', titulo: 'Diferencia', tipo: 'n', min: 78, texto: f => mon(f.dif), valor: f => f.dif },
         { k: 'estado', titulo: 'Estado', cls: 'izq', min: 92, texto: f => C.ESTADOS[f.estado], html: f => { const c = ESTADO_COLOR[f.estado]; return '<span style="background:' + c[0] + ';color:' + c[1] + ';padding:1px 6px;border-radius:4px;font-weight:600">' + esc(C.ESTADOS[f.estado]) + '</span>'; }, valor: f => C.ESTADOS[f.estado] }];
