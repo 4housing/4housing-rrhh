@@ -52,6 +52,13 @@
     }
     return m;
   }
+  /** Meses sin Tango: lo que se PAGÓ de copar (hoja Admin del efectivo histórico, grupo 'adm') por legajo → Map(legajo → importe). En calcular({coparPagado}) se usa solo cuando es MENOR que la escala
+   *  (proporcional por días de ingreso o egreso, ajustes a la baja): el copar del mes pasa a ser lo pagado. Si es mayor (aguinaldo) no se toca: el SAC lo agrega el beneficio. */
+  function coparPagadoDeHistorico(h) {
+    const m = new Map();
+    for (const f of h || []) if (f.grupo === 'adm') m.set(Number(f.legajo), r2((m.get(Number(f.legajo)) || 0) + num(f.importe)));
+    return m;
+  }
   /** Escala vigente (administrativa) de la categoría: el valor del mes o el último anterior → fila o null. */
   function vigente(escCat, categoria, periodo) {
     const cat = String(categoria == null ? '' : categoria).trim(); let mejor = null;
@@ -91,7 +98,7 @@
     for (const l of [...ext.keys(), ...otr.keys(), ...ben.keys(), ...bon.keys(), ...ade.keys(), ...(tan ? tan.keys() : [])]) if (mov(l)) legajos.add(Number(l));
     for (const l of [...legajos].sort((a, b) => a - b)) {
       const e = nombres.get(l) || { nombre: '', categoria: '', activo: true };
-      const esc = vigente(o.escCat, e.categoria, periodo), sueldo = esc ? num(esc.sueldo_recibo) : 0, socio = /^socios?$/i.test(String(e.categoria || '').trim()), copar = esc ? num(esc.copar) : 0, bruto = r2(sueldo / NETO), base = r2(bruto + copar);
+      const esc = vigente(o.escCat, e.categoria, periodo), sueldo = esc ? num(esc.sueldo_recibo) : 0, socio = /^socios?$/i.test(String(e.categoria || '').trim()), coparEsc = esc ? num(esc.copar) : 0, pagH = o.coparPagado ? o.coparPagado.get(l) : null, copar = (esc && pagH != null && pagH < coparEsc - 0.5) ? r2(pagH) : coparEsc, bruto = r2(sueldo / NETO), base = r2(bruto + coparEsc);
       if (e.activo === false && !mov(l)) continue;
       const cant = ext.get(l) || { extra50oc: 0, sabado: 0, feriado: 0, vacaciones: 0 };
       const extras = r2(TIPOS_EF.reduce((s, t) => s + importeExtra(t, base, cant[t], bruto), 0));
@@ -103,7 +110,7 @@
       let estado;
       if (!esc) { estado = 'sinescala'; if (tieneExtras) sinEscalaConExtras++; }
       else if (tango == null) estado = 'sintango'; else estado = Math.abs(dif) <= 0.5 ? 'ok' : (socio && dif > 0.5 ? 'asiento' : 'dif');   // socios: lo que no liquidó Tango se paga por asiento contable → diferencia explicada
-      filas.push({ legajo: l, nombre: e.nombre || '', categoria: e.categoria || '', escalaDesde: esc ? esc.periodo : null, sueldo, copar, bruto, base, cant, extras, otros, otrosDet: od, benef, bono, ben: (o.benefDet && o.benefDet.get(l)) || {}, adelantos, subtotal, redondeo, total, tango, dif, estado });
+      filas.push({ legajo: l, nombre: e.nombre || '', categoria: e.categoria || '', escalaDesde: esc ? esc.periodo : null, sueldo, copar, coparEscala: coparEsc, bruto, base, cant, extras, otros, otrosDet: od, benef, bono, ben: (o.benefDet && o.benefDet.get(l)) || {}, adelantos, subtotal, redondeo, total, tango, dif, estado });
     }
     const t = filas.reduce((s, f) => ({ copar: s.copar + f.copar, extras: s.extras + f.extras, otros: s.otros + f.otros, benef: s.benef + f.benef, bono: s.bono + f.bono, adelantos: s.adelantos + f.adelantos, redondeo: s.redondeo + f.redondeo, total: s.total + f.total, tango: s.tango + (f.tango || 0) }), { copar: 0, extras: 0, otros: 0, benef: 0, bono: 0, adelantos: 0, redondeo: 0, total: 0, tango: 0 });
     const desf = filas.filter(f => f.escalaDesde && f.escalaDesde !== periodo).length;
@@ -123,5 +130,5 @@
   }
   /** Texto corto de las cantidades de una persona (ej. «1,5 hs extra · 2 sáb»). */
   const detalleCant = c => TIPOS_EF.filter(t => c[t] > 0).map(t => String(c[t]).replace('.', ',') + ' ' + ETQ[t]).join(' · ');
-  return { OTROS_TANGO, otrosDeTango, NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, categoriaEn, empDelMes, otrosDeHistorico, coparMes, redondear, importeExtra, calcular, detalleCant };
+  return { OTROS_TANGO, otrosDeTango, NETO, VAC_DIAS, TIPOS_EF, FACTOR, vigente, categoriaEn, empDelMes, otrosDeHistorico, coparPagadoDeHistorico, coparMes, redondear, importeExtra, calcular, detalleCant };
 });

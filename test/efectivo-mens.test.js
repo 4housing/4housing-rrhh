@@ -130,3 +130,19 @@ test('otrosDeHistorico: el pago de la hoja Gcia a quien se fue ese mes es liquid
   assert.equal(r.get(5)[90003], 700);
   assert.equal(r.get(6)[90001], 300);
 });
+
+test('calcular: si se pagó menos copar que la escala (proporcional por días) se toma lo pagado; si se pagó más (aguinaldo) no', () => {
+  const esc = [{ grupo: 'administrativo', categoria: 'AAA', periodo: '2025-01', sueldo_recibo: 830000, copar: 1000000 }];
+  const emp = [{ legajo: 1, nombre: 'A', activo: true, categoria: 'AAA' }, { legajo: 2, nombre: 'B', activo: true, categoria: 'AAA' }, { legajo: 3, nombre: 'C', activo: true, categoria: 'AAA' }];
+  const r = E.calcular({ periodo: '2025-05', emp, escCat: esc, extras: [], coparPagado: new Map([[1, 325000], [2, 1000000], [3, 1500000]]) });
+  const f = Object.fromEntries(r.filas.map(x => [x.legajo, x]));
+  assert.equal(f[1].copar, 325000); assert.equal(f[1].coparEscala, 1000000); assert.equal(f[1].total, 325000);
+  assert.equal(f[2].copar, 1000000);
+  assert.equal(f[3].copar, 1000000);   // el exceso (aguinaldo) lo agrega el beneficio SAC, no se toma de acá
+  const sin = E.calcular({ periodo: '2025-05', emp, escCat: esc, extras: [] });
+  assert.equal(sin.filas[0].copar, 1000000);
+});
+test('coparPagadoDeHistorico: suma el grupo adm por legajo', () => {
+  const m = E.coparPagadoDeHistorico([{ legajo: 1, grupo: 'adm', importe: 100 }, { legajo: 1, grupo: 'adm', importe: 50 }, { legajo: 1, grupo: 'dir', importe: 999 }]);
+  assert.equal(m.get(1), 150); assert.equal(m.size, 1);
+});
