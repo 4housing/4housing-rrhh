@@ -124,3 +124,9 @@ test('otrosDeHistorico: dirección y quien cobró sin escala salen del históric
   assert.equal(r.get(2)[90002], 500);
   assert.equal(r.get(3)[90001], 2000);
 });
+
+test('otrosDeHistorico: el pago de la hoja Gcia a quien se fue ese mes es liquidación final', () => {
+  const r = E.otrosDeHistorico([{ legajo: 5, grupo: 'dir', importe: 700 }, { legajo: 6, grupo: 'dir', importe: 300 }], new Map(), [], '2025-04', new Set([5]));
+  assert.equal(r.get(5)[90003], 700);
+  assert.equal(r.get(6)[90001], 300);
+});

@@ -120,7 +120,7 @@
           try {
             const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,grupo,importe', ['legajo'], { periodo: est.mes });
             const catDe = new Map(empMes.map(e => [Number(e.legajo), e.categoria]));
-            for (const [l, d] of E.otrosDeHistorico(h, catDe, est.escCat, est.mes)) histOtros.set(l, d);
+            for (const [l, d] of E.otrosDeHistorico(h, catDe, est.escCat, est.mes, new Set([...(est.vig || new Map())].filter(([, v]) => v.egreso && String(v.egreso).slice(0, 7) === est.mes).map(([l]) => Number(l))))) histOtros.set(l, d);
           } catch (e) { /* sin sql/rrhh_22 o sin permiso: esas personas no se agregan */ }
         }
         const emp = empMes.filter(e => !fuera.has(Number(e.legajo)) || histOtros.has(Number(e.legajo)));
