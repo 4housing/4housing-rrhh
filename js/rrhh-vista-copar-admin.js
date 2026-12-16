@@ -37,8 +37,8 @@
     async function cargar() {
       msg('Cargando…');
       try {
-        let emp; try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,fecha_egreso', ['legajo']); } catch (e0) { try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo', ['legajo']); } catch (e) { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala', ['legajo']); } }
-        est.emp = emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, fechaEgreso: e.fecha_egreso || null, categoria: e.categoria_escala || e.categoria_recibo || '' }));
+        let emp; try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,fecha_egreso,ultima_alta,alta_tango', ['legajo']); } catch (e0) { try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,fecha_egreso', ['legajo']); } catch (e00) { emp = null; } if (!emp) { try { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo', ['legajo']); } catch (e) { emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala', ['legajo']); } } }
+        est.emp = emp.map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, fechaEgreso: e.fecha_egreso || null, fechaAlta: e.ultima_alta || e.alta_tango || null, categoria: e.categoria_escala || e.categoria_recibo || '' }));
         est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo'], { grupo: 'administrativo' });
         est.catMes = new Map(); try { (await traerTodo(sb, 'rrhh_legajo_categoria_mes', 'legajo,desde,categoria', ['legajo', 'desde'])).forEach(r => { const l = Number(r.legajo); if (!est.catMes.has(l)) est.catMes.set(l, []); est.catMes.get(l).push({ desde: r.desde, categoria: r.categoria }); }); } catch (e) { /* sin sql/rrhh_94: categoría actual */ }
         est.lotes = await traerTodo(sb, 'rrhh_lotes', 'periodo,empresa,tipo', ['periodo', 'empresa', 'tipo']).catch(() => []);
