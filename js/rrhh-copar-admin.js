@@ -74,10 +74,12 @@
     else if (!esc) estado = 'sinescala';
     else if (Math.abs(pagado) < 0.005 && /^socios?$/i.test(String(categoria).trim()) && copar > 0) { estado = 'asiento'; return { legajo, nombre: nombre || '', categoria, escalaDesde: esc.periodo, copar, pagado: copar, dif: 0, estado }; }   // socios: el copar se paga por asiento contable, no por Tango → se da por pagado
     else if (Math.abs(pagado) < 0.005) estado = copar > 0 ? 'sinpago' : 'ok';
+    else if (fuente === 'historico' && pagado > 0 && copar - pagado > TOLERANCIA) estado = 'prorrata';   // meses sin Tango: lo pagado MENOR que la escala = proporcional por días (o ajuste): lo que RRHH pidió a Tesorería manda, no hay diferencia
     else estado = Math.abs(dif) <= TOLERANCIA ? 'ok' : 'dif';
+    if (estado === 'prorrata') return { legajo, nombre: nombre || '', categoria, escalaDesde: esc.periodo, copar: pagado, coparEscala: copar, pagado, dif: 0, estado };
     return { legajo, nombre: nombre || '', categoria, escalaDesde: esc ? esc.periodo : null, copar, pagado, dif, estado };
   }
 
-  const ESTADOS = { ok: 'Coincide', dif: 'Difiere', sinpago: 'Sin pago', sinescala: 'Sin escala', asiento: 'Pagado (asiento)', sinfuente: 'Sin pago para comparar' };
+  const ESTADOS = { ok: 'Coincide', prorrata: 'Proporcional', dif: 'Difiere', sinpago: 'Sin pago', sinescala: 'Sin escala', asiento: 'Pagado (asiento)', sinfuente: 'Sin pago para comparar' };
   return { CONCEPTO_COPAR_ADM, TOLERANCIA, ESTADOS, vigente, pagadoDeLiquidacion, pagadoDeHistorico, calcular };
 });
