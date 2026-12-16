@@ -20,7 +20,7 @@
   const VAC_DIAS = 25;                                                   // vacaciones trabajadas: bruto de recibo ÷ 25 por día (como «Vacaciones Liquidadas M» de Tango; verificado con 1 caso, verificalo con RRHH)
   // Conceptos que Tango liquida en efectivo y esta pantalla no calcula: se toman TAL CUAL LO LIQUIDÓ Tango cuando hay liquidación del mes («lo liquidado es lo que se pagó»).
   // 55051 «Comisión Rental - Servicios» es también la comisión DTM (decisión de administración). Las vacaciones se toman de Tango solo si la persona no tiene vacaciones cargadas en las novedades (evita contarlas dos veces).
-  const OTROS_TANGO = { 55050: 'Comisión Rental - Alquiler', 55051: 'Comisión Rental - Servicios (DTM)', 55055: 'Comisión - Ventas', 55200: 'Vacaciones liquidadas', 90001: 'Dirección (efectivo histórico, hoja Gcia)', 90002: 'Efectivo histórico sin escala (ej. comisión)' };
+  const OTROS_TANGO = { 55050: 'Comisión Rental - Alquiler', 55051: 'Comisión Rental - Servicios (DTM)', 55055: 'Comisión - Ventas', 55200: 'Vacaciones liquidadas', 90001: 'Dirección (efectivo histórico, hoja Gcia)', 90002: 'Efectivo histórico sin escala (ej. comisión)', 90003: 'Liquidación final en efectivo (histórico)' };
   const num = x => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   const r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -41,14 +41,14 @@
       return Object.assign({}, e, { categoria: cat, activo: dentro ? true : e.activo });
     });
   }
-  /** Meses sin liquidación de Tango: efectivo histórico (hojas Gcia → grupo 'dir', Admin → 'adm') de quien NO tiene escala administrativa ese mes → Map(legajo → {90001|90002: importe}).
+  /** Meses sin liquidación de Tango: efectivo histórico (hojas Gcia → grupo 'dir', Admin → 'adm') de quien NO tiene escala administrativa ese mes → Map(legajo → {90001|90002|90003: importe}); 90003 = pago de la hoja Gcia a quien se fue ese mes (egresoMes: Set de legajos) = liquidación final.
    *  Quien sí tiene escala ya se calcula con la escala (no se suma dos veces). h: [{legajo,grupo,importe}] · catDe: Map(legajo → categoría del mes). */
-  function otrosDeHistorico(h, catDe, escCat, periodo) {
+  function otrosDeHistorico(h, catDe, escCat, periodo, egresoMes) {
     const m = new Map();
     for (const f of h || []) {
       const l = Number(f.legajo), imp = num(f.importe); if (!imp || (f.grupo !== 'dir' && f.grupo !== 'adm')) continue;
       if (vigente(escCat, catDe && catDe.get(l), periodo)) continue;
-      const k = f.grupo === 'dir' ? 90001 : 90002, d = m.get(l) || {}; d[k] = r2((d[k] || 0) + imp); m.set(l, d);
+      const k = f.grupo === 'dir' ? (egresoMes && egresoMes.has(l) ? 90003 : 90001) : 90002, d = m.get(l) || {}; d[k] = r2((d[k] || 0) + imp); m.set(l, d);
     }
     return m;
   }
