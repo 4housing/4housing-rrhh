@@ -53,7 +53,8 @@
       try {
         est.beneficiosTodos = await traerTodo(sb, 'rrhh_beneficio', 'id,nombre,signo,modo,activo,orden', ['orden', 'id']);
         est.valoresTodos = await traerTodo(sb, 'rrhh_beneficio_mes', 'beneficio_id,periodo,valor,grupo', ['periodo', 'beneficio_id']);
-        est.usosTodos = await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado', ['periodo', 'beneficio_id', 'legajo']);
+        try { est.usosTodos = await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado,nota', ['periodo', 'beneficio_id', 'legajo']); est.conNota = true; }
+        catch (e) { est.conNota = false; est.usosTodos = await traerTodo(sb, 'rrhh_beneficio_uso', 'beneficio_id,periodo,legajo,importe,bonificado', ['periodo', 'beneficio_id', 'legajo']); }   // sin sql/rrhh_93_beneficio_uso_nota.sql todavía
         est.emp = await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo', ['legajo']);
         est.escCat = []; try { est.emp = (await traerTodo(sb, 'rrhh_empleados', 'legajo,nombre,activo,categoria_escala,categoria_recibo,tipo_pago', ['legajo'])).map(e => ({ legajo: e.legajo, nombre: e.nombre, activo: e.activo, categoria: e.categoria_escala || e.categoria_recibo || '', jornalizado: e.tipo_pago === 'jornalizado' })); est.gr = new Map(est.emp.map(e => [Number(e.legajo), e.jornalizado ? 'Operario' : 'Mensualizado'])); est.escCat = await traerTodo(sb, 'rrhh_escala_categoria', 'grupo,categoria,periodo,sueldo_recibo,copar', ['grupo', 'categoria', 'periodo']); } catch (e) { /* sin escala: el SAC queda en cero */ }
       } catch (e) { msg('No pude cargar: ' + e.message + ' (¿ya corriste sql/rrhh_52_beneficios.sql y sql/rrhh_82_beneficio_grupo.sql?)', 'mal'); return; }
@@ -112,6 +113,8 @@
       else if (sac) cols.push({ k: 'copar', titulo: 'Copar\ndel mes', tipo: 'n', min: 104, texto: f => (f.copar ? ars(f.copar) : ''), valor: f => f.copar || null });
       else cols.push({ k: 'imp', titulo: 'Importe', tipo: 'n', min: 126, texto: f => (f.marcas[b.id] ? ars(f.importes[b.id]) : ''), valor: f => (f.marcas[b.id] ? f.importes[b.id] : null),
         html: f => (f.marcas[b.id] ? '<input type="text" inputmode="decimal" data-bi="' + b.id + '" data-l="' + f.legajo + '" value="' + (f.importes[b.id] ? num2(f.importes[b.id]) : '') + '" placeholder="$0,00" style="width:112px;text-align:right;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '') });
+      if (!uni && !sac && est.conNota) cols.push({ k: 'nota', titulo: 'Nota', cls: 'izq', min: 150, texto: f => (f.marcas[b.id] ? (f.notas[b.id] || '') : ''), valor: f => (f.notas[b.id] || ''),
+        html: f => (f.marcas[b.id] ? '<input type="text" maxlength="200" data-bn="' + b.id + '" data-l="' + f.legajo + '" value="' + esc(f.notas[b.id] || '') + '" placeholder="(nota)" style="width:140px;' + INPUT + '"' + (puede ? '' : ' disabled') + '>' : '') });
       cols.push({ k: 'aporte', titulo: 'Impacto', tipo: 'n', min: 104, texto: f => (f.marcas[b.id] ? ars(B.aporte(b, f)) : ''), valor: f => (f.marcas[b.id] ? B.aporte(b, f) : null) });
       cols.forEach(c => { c.fijo = true; });
       est.grid = Tabla.crear({ el: $('be-tabla'), id: 'beneficios-' + b.id + '-v3', columnas: cols, esc, compacta: true, vacio: 'No hay personas en el padrón.',
@@ -131,7 +134,7 @@
       if (b) pintarBeneficio(b); else pintarResumen();
       const n = $('be-pie'); if (n) n.innerHTML = ''; fijarArriba();
       const g = $('be-guardar'); if (g) g.disabled = !(est.sucio || est.res.beneficios.some(x => !x.guardado));
-      if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button></div>';
+      if (puede && est.sub === 'resumen') $('be-pie').innerHTML = '<div class="barra" style="margin:8px 0"><input id="be-nuevo-n" type="text" maxlength="60" placeholder="Nuevo beneficio (ej. Gimnasio)" style="min-width:200px"> <select id="be-nuevo-s"><option value="1">Se paga a la persona</option><option value="-1">Se descuenta a la persona</option></select> <select id="be-nuevo-m"><option value="individual">Importe por persona</option><option value="uniforme">Mismo valor para todos</option></select> <button type="button" class="btn sec" id="be-nuevo-b">Agregar beneficio</button> <button type="button" class="btn sec" id="be-copart">Importar de Copar</button></div><div id="be-copart-c"></div>';
     }
 
     if (grupoFijo) { $('be-grupo').value = grupoFijo; $('be-grupo').closest('label').style.display = 'none'; }      // cada solapa de efectivo trabaja solo su grupo
@@ -160,8 +163,9 @@
       tocar(b, null);
     });
     $('be-tabla').addEventListener('change', ev => {
-      const t = ev.target, d = t.dataset || {}, id = d.bf || d.bb || d.bi; if (!id || !puede) return;
+      const t = ev.target, d = t.dataset || {}, id = d.bf || d.bb || d.bi || d.bn; if (!id || !puede) return;
       const f = est.res.filas.find(x => String(x.legajo) === d.l), b = est.res.beneficios.find(x => String(x.id) === id); if (!f || !b) return;
+      if (d.bn) { f.notas[id] = t.value.trim(); tocar(b, f); return; }
       if (d.bf) { f.marcas[id] = t.checked; if (!t.checked) f.bonif[id] = false; else if (b.modo === 'individual' && !(f.importes[id] > 0)) f.importes[id] = B.importeSugerido(est.usos, b.id, f.legajo, est.mes); }
       else if (d.bb) { f.bonif[id] = t.checked; if (t.checked) f.marcas[id] = true; }
       else { const v = aMonto(t.value); if (v == null || v < 0) { t.value = f.importes[id] ? num2(f.importes[id]) : ''; return; } f.importes[id] = Math.round(v * 100) / 100; f.marcas[id] = true; }
@@ -179,6 +183,7 @@
         await cargar(); msg('Guardado ' + mmy(est.mes) + '.', 'ok');
       });
       $('be-pie').addEventListener('click', async ev => {
+        if (ev.target.closest('#be-copart')) { if (!root.RRHHVistaBeneficiosCopart) return; await root.RRHHVistaBeneficiosCopart.montar({ sb, $el: $('be-copart-c'), esc, XLSX, Cop: root.RRHHBeneficiosCopart, alTerminar: cargar }); return; }
         if (!ev.target.closest('#be-nuevo-b')) return;
         const n = $('be-nuevo-n').value.trim(); if (!n) { msg('Escribí el nombre del beneficio.', 'warn'); return; }
         if (est.sucio && !confirm('Hay cambios sin guardar; al agregar el beneficio se pierden. ¿Seguir?')) return;
