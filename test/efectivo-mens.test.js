@@ -94,3 +94,23 @@ test('socios: cobran el copar de la escala; lo que Tango no liquidó se paga por
   const r3 = E.calcular({ periodo: '2026-11', emp: [{ legajo: 9002, nombre: 'Prueba, Otro', activo: true, categoria: 'CAT Z' }], escCat: [{ grupo: 'administrativo', categoria: 'CAT Z', periodo: '2026-11', copar: 500000 }], extras: [], otros: new Map(), tango: new Map([[9002, 300000]]) });
   assert.equal(r3.filas[0].estado, 'dif');                  // un administrativo común con diferencia sigue difiriendo
 });
+
+test('categoriaEn: la categoría vigente al mes; antes de la primera, la primera; sin lista, la actual', () => {
+  const E = require('../js/rrhh-efectivo-mens.js');
+  const l = [{ desde: '2025-10', categoria: 'COO II' }, { desde: '2025-05', categoria: 'COO I' }];
+  assert.equal(E.categoriaEn('COO II', l, '2025-04'), 'COO I');
+  assert.equal(E.categoriaEn('COO II', l, '2025-09'), 'COO I');
+  assert.equal(E.categoriaEn('COO II', l, '2025-10'), 'COO II');
+  assert.equal(E.categoriaEn('X', [], '2025-10'), 'X');
+  assert.equal(E.categoriaEn('X', undefined, '2025-10'), 'X');
+});
+test('empDelMes: categoría del mes y vigencia por fechas gana sobre activo=false', () => {
+  const E = require('../js/rrhh-efectivo-mens.js');
+  const emp = [{ legajo: 1, activo: false, categoria: 'B' }, { legajo: 2, activo: false, categoria: 'B' }, { legajo: 3, activo: true, categoria: 'B' }];
+  const vig = new Map([[1, { alta: '2024-01-02', egreso: '2025-06-06' }], [2, { alta: '2024-01-02', egreso: '2025-03-01' }]]);
+  const r = E.empDelMes(emp, new Map([[3, [{ desde: '2025-01', categoria: 'A' }]]]), vig, '2025-04');
+  assert.equal(r[0].activo, true);   // egreso posterior al mes: entra
+  assert.equal(r[1].activo, false);  // egreso anterior: sigue sin entrar
+  assert.equal(r[2].categoria, 'A');
+  assert.equal(emp[0].activo, false); // no muta el original
+});
