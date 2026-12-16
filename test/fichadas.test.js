@@ -352,3 +352,12 @@ test('calendario: pedido pendiente = naranja, autorizado = azul; el aviso de aus
   assert.deepStrictEqual(F.ausentismoDia(dia('AVISOA')), { inj: 480, just: 0, vac: 0 });      // el aviso, aunque esté autorizado, no justifica: lo decide RRHH
   assert.ok(!F.JUSTIFICACION.AVISOP && !F.JUSTIFICACION.AVISOA);
 });
+
+test('descanso compensatorio (HSDESC): celda «Desc.», no es ausencia injustificada ni cuenta como ausentismo', () => {
+  const p = { fecha: '2030-03-04', pagado: {}, marcas: ['ausente'], n: 0, esperadoMin: 480, codigos: ['HSDESC'] };
+  const c = F.celdaCalendario(p);
+  assert.equal(c.texto, 'Desc.'); assert.equal(c.clase, 'desc');
+  assert.deepEqual(F.ausentismoDia(p), { inj: 0, just: 0, vac: 480 });
+  assert.equal(F.clasificar({ marcas: ['ausente'], pagado: {} }, ['HSDESC'], null).clase, 'ok');
+  assert.equal(F.celdaCalendario({ ...p, codigos: [] }).clase, 'injustificada');            // sin novedad sigue igual
+});
