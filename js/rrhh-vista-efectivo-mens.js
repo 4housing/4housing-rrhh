@@ -114,11 +114,28 @@
         // quien todavía no había ingresado en el mes, o ya se había ido, no se liquida (según las fechas de alta y egreso del padrón; sin fecha se asume vigente)
         const ini = est.mes + '-01', fin = est.mes + '-31', fueraVig = new Set();
         for (const [l, v] of est.vig || []) if ((v.alta && String(v.alta).slice(0, 10) > fin) || (v.egreso && String(v.egreso).slice(0, 10) < ini)) { fueraVig.add(Number(l)); fuera.add(Number(l)); }
-        const emp = empMes.filter(e => !fuera.has(Number(e.legajo)));
+        // Meses SIN liquidación de Tango OC: la dirección (hoja Gcia) y quien cobró en efectivo sin tener escala ese mes (por ejemplo, solo comisión) salen del efectivo histórico cargado con el libro del mes
+        const histOtros = new Map();
+        if (!otros) {
+          try {
+            const h = await traerTodo(sb, 'rrhh_efectivo_hist', 'legajo,grupo,importe', ['legajo'], { periodo: est.mes });
+            const catDe = new Map(empMes.map(e => [Number(e.legajo), e.categoria]));
+            for (const [l, d] of E.otrosDeHistorico(h, catDe, est.escCat, est.mes)) histOtros.set(l, d);
+          } catch (e) { /* sin sql/rrhh_22 o sin permiso: esas personas no se agregan */ }
+        }
+        const emp = empMes.filter(e => !fuera.has(Number(e.legajo)) || histOtros.has(Number(e.legajo)));
         const bonos = est.pagosBono ? Be.mapaMes(est.pagosBono, est.mes) : null;
         const adel = est.adelantos ? Ade.mapaMes(est.adelantos, est.mes) : null;
         if (est.adelError && !/does not exist|schema cache|relation/i.test(est.adelError)) avisos.push('No pude leer los adelantos de copar (' + est.adelError + '): no se cuentan. Hace falta permiso Ver en «Liquidación».');
         for (const m of [benef, benefDet, tango, bonos, adel, otros]) if (m) for (const l of [...m.keys()]) if (fuera.has(Number(l))) m.delete(l);
+        if (histOtros.size) {
+          const idsCom2 = est.ben.beneficios.filter(bn => /comision rental/.test(String(bn.nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase())).map(bn => String(bn.id));
+          otros = otros || new Map();
+          for (const [l, d] of histOtros) {
+            if (d[90002] && idsCom2.some(i => benefDet.get(l) && benefDet.get(l)[i] != null)) delete d[90002];   // la comisión ya está cargada como beneficio: no se cuenta dos veces
+            if (Object.keys(d).length) otros.set(l, Object.assign({}, otros.get(l) || {}, d));
+          }
+        }
         const extras = est.extras.filter(x => !fuera.has(Number(x.legajo)));
         const pendExtras = extras.filter(x => x.estado === 'pendiente' && String(x.fecha).slice(0, 7) === est.mes).length;
         if (pendExtras) avisos.push(pendExtras + ' novedad(es) de extras pendiente(s) de autorización en ' + mmy(est.mes) + ': no se cuentan hasta que se autoricen (solapa Extras › Novedades).');
