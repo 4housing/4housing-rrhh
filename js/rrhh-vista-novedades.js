@@ -56,6 +56,7 @@
         <label>Mostrar<select id="nv-filtro"><option value="pend">Pendientes de exportar</option><option value="todas">Todas</option></select></label>
         <span class="sp"></span>
         <button type="button" class="btn" id="nv-exportar" ${puedeEditar ? '' : 'disabled'} title="Baja el Excel de lo pendiente de la empresa y el mes elegidos, y lo marca como exportado. Delta se importa por empresa: elegí una.">Exportar pendientes para Delta</button>
+        <button type="button" class="btn sec" id="nv-vacplan" ${puedeEditar ? '' : 'disabled'} title="Genera las novedades de vacaciones (VACJOR / VACM) de los tramos del plan anual que empiezan en el mes elegido. Muestra la lista y pide confirmación; no duplica las que ya existen.">Generar vacaciones del plan</button>
         <button type="button" class="btn sec" id="nv-xlsx" title="Lo que se ve en la tabla, con filtros y orden, sin marcar nada">Exportar la tabla a Excel</button>
       </div>
       <div class="est" id="nv-est" style="margin-bottom:8px"></div>
@@ -91,6 +92,7 @@
       $('nv-est').className = 'est ' + (pend.length ? 'av' : 'ok');
       $('nv-est').innerHTML = pend.length ? 'Pendientes de exportar a Delta (todos los meses): ' + Object.entries(N.EMPRESAS).map(([k, v]) => '<b>' + pe(k) + '</b> en ' + esc(v)).join(' · ') + '.' : 'No hay novedades pendientes de exportar.';
       const cols = [
+        { k: 'acc', titulo: '', cls: 'izq', sticky: true, fijo: true, min: 150, anchoMin: 150, texto: () => '', html: f => (puedeEditar && !f.exportado_en ? '<button type="button" class="btn-mini" data-obs="' + esc(f.id) + '" title="Cambiar la observación de esta novedad">Editar obs.</button> <button type="button" class="btn-mini" data-del="' + esc(f.id) + '">Borrar</button>' : '') },
         { k: 'fecha', titulo: 'Fecha', cls: 'izq', sticky: true, min: 90, texto: f => dmy(f.fecha), valor: f => f.fecha },
         { k: 'empresa', titulo: 'Empresa', cls: 'izq', min: 90, texto: f => (f.empresa === '4H_OC' ? '4H OC' : f.empresa) },
         { k: 'legajo', titulo: 'Legajo', tipo: 'n', cls: 'izq', min: 60, texto: f => String(f.legajo) },
@@ -101,10 +103,9 @@
         { k: 'valor', titulo: 'Valor', tipo: 'n', texto: f => (Number(f.valor) ? Number(f.valor).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : ''), valor: f => Number(f.valor) },
         { k: 'observaciones', titulo: 'Observaciones', cls: 'izq', min: 200, texto: f => f.observaciones || '' },
         { k: 'origen', titulo: 'Origen', cls: 'izq', texto: f => (f.origen === 'fichadas' ? 'Desde Fichadas' : f.origen === 'vacaciones' ? 'Vacaciones' : 'Manual') },
-        { k: 'estado', titulo: 'Estado', cls: 'izq', min: 130, texto: f => (f.exportado_en ? 'Exportada ' + dmy(f.exportado_en.slice(0, 10)) : 'Pendiente'), valor: f => (f.exportado_en ? 1 : 0) },
-        { k: 'acc', titulo: '', cls: 'izq', min: 80, anchoMin: 80, texto: () => '', html: f => (puedeEditar && !f.exportado_en ? '<button type="button" class="btn-mini" data-obs="' + esc(f.id) + '" title="Cambiar la observación de esta novedad">Editar observación</button> <button type="button" class="btn-mini" data-del="' + esc(f.id) + '">Borrar</button>' : '') }];
-      est.grid = Tabla.crear({ el: $('nv-tabla'), id: 'novedades-v1', columnas: cols, esc,
-        pie: rows => ['', '', '', 'TOTAL · ' + rows.length + ' renglones', '', '', String(rows.reduce((s, f) => s + Number(f.cantidad), 0)).replace('.', ','), rows.reduce((s, f) => s + Number(f.valor), 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), '', '', '', ''] });
+        { k: 'estado', titulo: 'Estado', cls: 'izq', min: 130, texto: f => (f.exportado_en ? 'Exportada ' + dmy(f.exportado_en.slice(0, 10)) : 'Pendiente'), valor: f => (f.exportado_en ? 1 : 0) }];
+      est.grid = Tabla.crear({ el: $('nv-tabla'), id: 'novedades-v2', columnas: cols, esc,
+        pie: rows => ['', '', '', '', 'TOTAL · ' + rows.length + ' renglones', '', '', String(rows.reduce((s, f) => s + Number(f.cantidad), 0)).replace('.', ','), rows.reduce((s, f) => s + Number(f.valor), 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), '', '', ''] });
       est.grid.render(visibles());
     }
     $('nv-filtro').addEventListener('change', ev => { est.filtro = ev.target.value; pintar(); });
@@ -128,6 +129,30 @@
       const { error } = await sb.from('rrhh_novedades_carga').delete().eq('id', f.id);
       if (error) { alert('No se pudo borrar: ' + error.message); return; }
       est.filas = est.filas.filter(x => x.id !== f.id); pintar();
+    });
+
+    const vacplan = $('nv-vacplan');
+    if (vacplan) vacplan.addEventListener('click', async () => {
+      const V = root.RRHHVacaciones;
+      if (!V || !V.novedadesDeTramos) { alert('Falta cargar el módulo de Vacaciones.'); return; }
+      if (est.mes === 'todos') { alert('Elegí un mes en el filtro «Mes» para generar las vacaciones de ese mes.'); return; }
+      const d = est.mes + '-01', h = est.mes + '-' + pad(new Date(Number(est.mes.slice(0, 4)), Number(est.mes.slice(5, 7)), 0).getDate());
+      vacplan.disabled = true;
+      try {
+        const lejos = new Date(Date.parse(d + 'T12:00:00Z') - 120 * 86400000).toISOString().slice(0, 10);
+        const [tr, imp] = await Promise.all([traerTodo(sb, 'rrhh_vac_tango_tramos', 'legajo,desde,hasta', ['legajo', 'desde']), traerTodo(sb, 'rrhh_novedades', 'legajo,fecha,cod_novedad,cantidad', ['fecha', 'legajo', 'id'])]);
+        const existentes = est.filas.filter(f => /^VAC/.test(f.codigo)).map(f => ({ legajo: f.legajo, fecha: f.fecha, cantidad: f.cantidad, fuente: 'novedad de la app' }))
+          .concat(imp.filter(n => /^VAC/.test(String(n.cod_novedad || '').trim().toUpperCase()) && n.fecha >= lejos).map(n => ({ legajo: n.legajo, fecha: n.fecha, cantidad: n.cantidad, fuente: 'novedad de Delta' })));
+        const r = V.novedadesDeTramos(tr, est.empleados, existentes, d, h, '4H');
+        if (!r.nuevas.length) { alert('No hay vacaciones del plan para generar en ' + est.mes.split('-').reverse().join('/') + '.' + (r.omitidas.length ? '\n\nYa estaban cargadas: ' + r.omitidas.length + '.' : '')); return; }
+        const lista = r.nuevas.map(n => '· ' + n.legajo + ' ' + (est.nombres.get(n.legajo) || '') + ' — ' + n.codigo + ' desde ' + dmy(n.fecha) + ', ' + n.cantidad + ' días').join('\n');
+        const om = r.omitidas.length ? '\n\nOmitidas porque ya tienen una novedad de vacaciones: ' + r.omitidas.map(o => o.legajo + ' (' + dmy(o.desde) + ')').join(', ') : '';
+        if (!window.confirm('Se van a generar ' + r.nuevas.length + ' novedades en la empresa 4H, pendientes de exportar:\n\n' + lista + om + '\n\n¿Generarlas?')) return;
+        const filas = r.nuevas.map(n => ({ ...n, observaciones: n.observaciones, origen: 'vacaciones' }));
+        const { data, error } = await sb.from('rrhh_novedades_carga').insert(filas).select(); if (error) throw new Error(error.message);
+        est.filas.push(...data); est.filas.sort((a, b) => a.fecha.localeCompare(b.fecha) || a.legajo - b.legajo); pintar();
+        msg('Generadas ' + data.length + ' novedades de vacaciones.', 'ok');
+      } catch (e) { alert('No se pudieron generar las vacaciones: ' + e.message); } finally { vacplan.disabled = false; }
     });
 
     llenarCodigos(); if ($('nv-empresa')) $('nv-empresa').addEventListener('change', llenarCodigos);

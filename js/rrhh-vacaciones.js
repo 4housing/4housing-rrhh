@@ -75,6 +75,25 @@
     (f.novedades || []).forEach(n => { const h = hastaDe(n.fecha, Math.max(1, Number(n.cantidad) || 1)); if (h) rangos.push({ fuente: n.fuente || 'Novedades', desde: n.fecha, hasta: h }); });
     return rangos.filter(r => r.desde <= hasta && r.hasta >= desde).sort((a, b) => (a.desde < b.desde ? -1 : 1));
   }
+  /**
+   * Novedades de vacaciones a partir de los tramos del plan (export de Tango): una por tramo, con la fecha de inicio y los DÍAS CORRIDOS (hasta − desde + 1).
+   * Solo los tramos que EMPIEZAN dentro de [desde, hasta] (el mes elegido). VACM para mensualizados y VACJOR para el resto.
+   * Se omiten los que ya tienen una novedad de vacaciones que se superpone (`existentes`: [{ fecha, cantidad, legajo }]).
+   * tramos: [{ legajo, desde, hasta }] · empleados: [{ legajo, tipo_pago }] → { nuevas:[novedad], omitidas:[{ legajo, desde, hasta, motivo }] }
+   */
+  function novedadesDeTramos(tramos, empleados, existentes, desde, hasta, empresa) {
+    const tipo = new Map((empleados || []).map(e => [e.legajo, e.tipo_pago])), nuevas = [], omitidas = [];
+    const ordenados = (tramos || []).filter(t => t && fechaOk(t.desde || '') && fechaOk(t.hasta || '') && t.desde >= desde && t.desde <= hasta).slice().sort((a, b) => a.legajo - b.legajo || (a.desde < b.desde ? -1 : 1));
+    for (const t of ordenados) {
+      const dias = Math.round((Date.parse(t.hasta + 'T12:00:00Z') - Date.parse(t.desde + 'T12:00:00Z')) / 86400000) + 1;
+      if (!(dias > 0)) continue;
+      const ya = solapes(t.desde, t.hasta, { novedades: (existentes || []).filter(n => n.legajo === t.legajo) });
+      if (ya.length) { omitidas.push({ legajo: t.legajo, desde: t.desde, hasta: t.hasta, motivo: 'ya hay una novedad de vacaciones (' + ya[0].fuente + ' ' + ya[0].desde + ' al ' + ya[0].hasta + ')' }); continue; }
+      if (nuevas.some(n => n.legajo === t.legajo && n.fecha === t.desde)) continue;
+      nuevas.push({ empresa: empresa || '4H', fecha: t.desde, legajo: t.legajo, codigo: tipo.get(t.legajo) === 'mensualizado' ? 'VACM' : 'VACJOR', cantidad: dias, valor: 0, observaciones: 'Vacaciones (plan anual)', origen: 'vacaciones' });
+    }
+    return { nuevas, omitidas };
+  }
   function novedadesDePedido(ped) {
     const errores = [];
     if (ped.estado !== 'aprobado') errores.push('El pedido tiene que estar aprobado.');
@@ -164,5 +183,5 @@
     const d = String(departamento || '').toUpperCase();
     return !d ? null : /OPERACIONES/.test(d) ? 'operario' : 'administrativo';
   }
-  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, hastaDe, reincorporacion, solapes, novedadesDePedido, resumen, antiguedad, diasPorAntiguedad, diasDelAnio, ESCALA_LEY, grupoDe };
+  return { ESTADOS, TRANSICIONES, puedePasar, normalizarSaldo, validarSaldo, normalizarPedido, validarPedido, rango, sugerirFechas, hastaDe, reincorporacion, solapes, novedadesDeTramos, novedadesDePedido, resumen, antiguedad, diasPorAntiguedad, diasDelAnio, ESCALA_LEY, grupoDe };
 });

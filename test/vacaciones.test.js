@@ -117,3 +117,13 @@ test('solapes: vacaciones ya cargadas en Tango, Delta o la app (inicio + días c
   assert.deepStrictEqual(V.solapes('2030-01-01', '2030-12-31', f).length, 3);
   assert.deepStrictEqual(V.solapes('2030-03-10', '2030-03-12', {}), []);
 });
+
+test('novedadesDeTramos: una novedad por tramo que empieza en el mes, VACM/VACJOR, sin duplicar las existentes', () => {
+  const V = require('../js/rrhh-vacaciones.js');
+  const emp = [{ legajo: 1, tipo_pago: 'jornalizado' }, { legajo: 2, tipo_pago: 'mensualizado' }, { legajo: 3, tipo_pago: 'jornalizado' }];
+  const tr = [{ legajo: 1, desde: '2030-12-14', hasta: '2030-12-20' }, { legajo: 2, desde: '2030-12-02', hasta: '2030-12-06' }, { legajo: 3, desde: '2030-12-10', hasta: '2030-12-12' },
+    { legajo: 1, desde: '2030-11-25', hasta: '2030-12-03' }, { legajo: 1, desde: '2031-01-04', hasta: '2031-01-09' }];
+  const r = V.novedadesDeTramos(tr, emp, [{ legajo: 3, fecha: '2030-12-10', cantidad: 3, fuente: 'novedad de la app' }], '2030-12-01', '2030-12-31', '4H');
+  assert.deepEqual(r.nuevas.map(n => [n.legajo, n.fecha, n.codigo, n.cantidad, n.origen, n.empresa]), [[1, '2030-12-14', 'VACJOR', 7, 'vacaciones', '4H'], [2, '2030-12-02', 'VACM', 5, 'vacaciones', '4H']]);
+  assert.equal(r.omitidas.length, 1); assert.equal(r.omitidas[0].legajo, 3);
+});
