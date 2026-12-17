@@ -125,6 +125,12 @@
           for (const n of vac) { const cod = String(n.cod_novedad || '').trim().toUpperCase(); if (!/^VAC/.test(cod) || !(Number(n.cantidad) > 1)) continue;
             for (let i = 1; i < Math.min(Math.round(Number(n.cantidad)), 90); i++) { const k = n.legajo + '|' + sumar(n.fecha, i); if (!est.vacExp.has(k)) est.vacExp.set(k, []); est.vacExp.get(k).push(cod); } }
         } catch (e) { /* sin novedades importadas */ }
+        // Vacaciones del plan anual (tramos del export de Tango): cada día del tramo figura de vacaciones aunque todavía no haya novedad ni pedido en la app.
+        try {
+          const sumarT = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+          (await traerTodo(sb, 'rrhh_vac_tango_tramos', 'legajo,desde,hasta', q => q.lte('desde', hasta).gte('hasta', desde))).forEach(t => {
+            for (let f = t.desde < desde ? desde : t.desde; f <= t.hasta && f <= hasta; f = sumarT(f, 1)) { const k = t.legajo + '|' + f; if (!est.vacExp.has(k)) est.vacExp.set(k, []); est.vacExp.get(k).push('VACJOR'); } });
+        } catch (e) { /* sin tramos del plan */ }
         est.vacPed = new Map();   // pedidos de vacaciones de la app (pedido, aprobado por el jefe o aprobado) sin novedad generada todavía: cada día del período se ve en naranja y justifica la ausencia
         try {
           const sumarP = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
